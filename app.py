@@ -4441,6 +4441,22 @@ CANCEL_CHANNEL = "stellar_cancellations"
 GENERATION_TTL = 60
 GENERATION_HEARTBEAT = 20
 
+# Self-healing, section 4: when each running turn started and how long it may
+# take (its time budget plus a grace period). The doctor stops a turn that runs
+# past that: something inside it is hanging, and it holds the chat busy.
+TURNS_STARTED = "turns:started"
+STUCK_TURN_GRACE = 5 * 60
+
+
+def note_turn_started(redis_url: str | None, chat_id: int, query_id: str, limit_seconds: float) -> None:
+    if not (redis_url and query_id):
+        return
+    try:
+        _redis_client(redis_url).hset(TURNS_STARTED, query_id, json.dumps(
+            {"chat_id": int(chat_id), "t": time.time(), "limit": limit_seconds + STUCK_TURN_GRACE}))
+    except Exception as exc:
+        logger.warning("Could not note the turn's start: %s", exc)
+
 # chat_id -> (threading.Event, query_id). Process-local ON PURPOSE: an Event
 # is a way to poke a thread in THIS process and means nothing outside it.
 #
@@ -4555,6 +4571,7 @@ def release_generation(chat_id: int, query_id: str,
             try:
                 _script(redis_url, _LUA_CLAIM_RELEASE)(
                     keys=[_k_generating(chat_id)], args=[query_id])
+                _redis_client(redis_url).hdel(TURNS_STARTED, query_id)
             except Exception as exc:
                 logger.warning("Could not clear the generation claim: %s", exc)
     if redis_url and has_app_context():
@@ -10947,7 +10964,9 @@ def run_due_tasks(app) -> int:
                     database.commit()
                 else:
                     _settle_dead_task(database, stale, finished=(state == "finished"))
-            for _ in range(20):
+            # Self-healing, section 4: while every main model is out of quota the doctor
+            # pauses scheduled tasks (they stay pending and run later, rather than fail).
+            for _ in range(0 if scheduled_paused(redis_url) else 20):
                 lock = uuid.uuid4().hex
                 database.execute(
                     "UPDATE scheduled_tasks SET status = 'running', lock_id = ?,"
@@ -13160,6 +13179,12 @@ ERROR_WINDOW_MINUTES = 15
 ERROR_MIN_CALLS = 10
 ERROR_RATE_WARN = 0.5
 _DOCTOR_LAST_RUN = [0.0]
+# Section 4, safe fixes: each may run at most this often per check, then the problem goes to a person.
+FIX_LIMIT_PER_HOUR = 3
+PAUSE_SCHEDULED_KEY = "doctor:pause-scheduled"
+PAUSE_SCHEDULED_SECONDS = 30 * 60
+BACKUP_KEEP_DAYS = 14          # the same rule as deploy/backup_db.py
+BACKUP_KEEP_AT_LEAST = 3
 
 
 def _finding(key: str, ok: bool, title: str, detail: str = "", severity: str = "warn", hint: str = "") -> dict:
@@ -13188,6 +13213,16 @@ def doctor_checks(app) -> list[dict]:
     found.append(_finding("redis", redis_ok, "Redis is down",
                           "Replies cannot stream, stop does not work and schedules are not shared.", "critical",
                           "Start Redis. On the live site auto_pull restarts it within 30 seconds."))
+    if redis_ok:
+        try:
+            stuck = stuck_turns(app.config["REDIS_URL"])
+            found.append(_finding("stuck_turns", not stuck, f"{len(stuck)} replies ran past their time limit",
+                                  "A turn that runs past its budget is stuck on something (usually a hanging tool) "
+                                  "and keeps its chat busy.", "warn",
+                                  "Stellar stops them by itself. If this keeps coming back, a tool is hanging: "
+                                  "see Tool reliability."))
+        except Exception as exc:
+            logger.warning("doctor: stuck turn check failed: %s", exc)
 
     try:
         import docker
@@ -13313,13 +13348,156 @@ def record_findings(db, findings: list[dict]) -> list[tuple[str, dict]]:
 def _alert_admins(db, kind: str, incident: dict) -> None:
     """One push to every admin's devices, and the time it went out."""
     title = (f"Stellar: {incident['title']}" if kind == "opened" else f"Back to normal: {incident['title']}")
-    body = (" ".join(x for x in (incident.get("detail", ""), incident.get("hint", "")) if x) if kind == "opened"
-            else "The doctor saw it recover on its own.")
+    tried = f"Already tried: {incident['tried']}." if incident.get("tried") else ""
+    body = (" ".join(x for x in (incident.get("detail", ""), tried, incident.get("hint", "")) if x)
+            if kind == "opened" else "The doctor saw it recover.")
     for row in db.execute("SELECT id FROM users WHERE is_admin = 1").fetchall():
         notify_user(row["id"], title, body, url="/admin", tag=f"incident-{incident.get('check_key', '')}",
                     urgency="high" if incident.get("severity") == "critical" and kind == "opened" else "normal")
     db.execute("UPDATE incidents SET notified_at = datetime('now') WHERE id = ?", (incident["id"],))
     db.commit()
+
+
+def scheduled_paused(redis_url: str | None) -> bool:
+    """Has the doctor paused scheduled tasks (every main model out of quota)?"""
+    if not redis_url:
+        return False
+    try:
+        return bool(_redis_client(redis_url).exists(PAUSE_SCHEDULED_KEY))
+    except Exception:
+        return False
+
+
+def stuck_turns(redis_url: str) -> list[dict]:
+    """Turns still holding their chat after their time budget and grace. Forgets turns that have ended."""
+    r = _redis_client(redis_url)
+    now, stuck = time.time(), []
+    for qid, raw in r.hgetall(TURNS_STARTED).items():
+        try:
+            info = json.loads(raw)
+            chat_id = int(info["chat_id"])
+        except (ValueError, KeyError, TypeError):
+            r.hdel(TURNS_STARTED, qid)
+            continue
+        if r.get(_k_generating(chat_id)) != qid:
+            r.hdel(TURNS_STARTED, qid)              # finished (or its worker died): nothing to stop
+            continue
+        if now - float(info.get("t", now)) > float(info.get("limit", DEEP_TURN_SECONDS + STUCK_TURN_GRACE)):
+            stuck.append({"query_id": qid, "chat_id": chat_id, "minutes": round((now - info["t"]) / 60)})
+    return stuck
+
+
+def _free_bytes(app) -> int:
+    import shutil
+    return shutil.disk_usage(Path(app.config["DATABASE"]).resolve().parent).free
+
+
+def _prune_backups(folder: Path) -> int:
+    """Copies older than BACKUP_KEEP_DAYS, always keeping the newest few."""
+    copies = sorted(folder.glob("stellar-*.db"), key=lambda p: p.stat().st_mtime) if folder.is_dir() else []
+    cutoff = time.time() - BACKUP_KEEP_DAYS * 86400
+    old = [c for c in copies[:-BACKUP_KEEP_AT_LEAST] if c.stat().st_mtime < cutoff]
+    for c in old:
+        c.unlink()
+    return len(old)
+
+
+def _fix_disk(app) -> str:
+    """Only what retention rules already allow: idle sandboxes, old backups, Docker leftovers.
+    Never a user's files, chats, outputs or projects."""
+    before = _free_bytes(app)
+    done = reap_sandboxes(app, force=True)
+    parts = [f"sandboxes stopped {done.get('stopped', 0)}, removed {done.get('removed', 0)}"]
+    parts.append(f"old backups removed {_prune_backups(PROJECT_ROOT / 'backups')}")
+    try:
+        client = _docker()
+        images = client.images.prune(filters={"dangling": True}) or {}
+        cache = client.api.prune_builds(filters={"until": "168h"}) or {}
+        parts.append(f"Docker leftovers {((images.get('SpaceReclaimed') or 0) + (cache.get('SpaceReclaimed') or 0)) / 1e9:.1f} GB")
+    except Exception:
+        parts.append("Docker not reachable, skipped")
+    return f"Cleaned up ({'; '.join(parts)}): {(_free_bytes(app) - before) / 1e9:.1f} GB freed"
+
+
+def _fix_backups(app) -> str:
+    """Make a backup now with SQLite's online backup API, and prove it opens."""
+    src = Path(app.config["DATABASE"]).resolve()
+    usage_free = _free_bytes(app)
+    if usage_free < 2 * src.stat().st_size:
+        raise RuntimeError("not enough free disk for a copy")
+    folder = PROJECT_ROOT / "backups"
+    folder.mkdir(parents=True, exist_ok=True)
+    dest = folder / f"stellar-{time.strftime('%Y%m%d-%H%M%S')}.db"
+    live, copy = sqlite3.connect(src), sqlite3.connect(dest)
+    try:
+        live.backup(copy)
+        ok = copy.execute("PRAGMA quick_check").fetchone()[0]
+    finally:
+        copy.close()
+        live.close()
+    if ok != "ok":
+        dest.unlink(missing_ok=True)
+        raise RuntimeError(f"the new copy failed its check: {ok}")
+    try:
+        os.chmod(dest, 0o600)          # it holds password hashes and every chat
+    except OSError:
+        pass
+    _prune_backups(folder)
+    return f"Made a backup now ({dest.name}, {dest.stat().st_size / 1e6:.0f} MB) and checked that it opens"
+
+
+def _fix_stuck_turns(app) -> str:
+    redis_url = app.config["REDIS_URL"]
+    stuck = stuck_turns(redis_url)
+    for turn in stuck:
+        signal_cancel(redis_url, turn["chat_id"], turn["query_id"])
+        _redis_client(redis_url).hdel(TURNS_STARTED, turn["query_id"])
+    return f"Stopped {len(stuck)} stuck replies (" + ", ".join(
+        f"chat {t['chat_id']} after {t['minutes']} min" for t in stuck) + ")"
+
+
+def _fix_quota(app, finding: dict) -> str | None:
+    if finding["severity"] != "critical":
+        return None                          # some models spent: routing already moves to the rest
+    _redis_client(app.config["REDIS_URL"]).set(PAUSE_SCHEDULED_KEY, "1", ex=PAUSE_SCHEDULED_SECONDS)
+    return "Paused scheduled tasks for 30 minutes (they wait instead of failing)"
+
+
+SAFE_FIXES = {
+    "disk": lambda app, f: _fix_disk(app),
+    "backups": lambda app, f: _fix_backups(app),
+    "stuck_turns": lambda app, f: _fix_stuck_turns(app),
+    "quota": _fix_quota,
+}
+
+
+def _fix_allowed(db, key: str) -> bool:
+    n = db.execute("SELECT COUNT(*) FROM doctor_actions WHERE check_key = ? AND created_at >= datetime('now', '-1 hour')",
+                   (key,)).fetchone()[0]
+    return n < FIX_LIMIT_PER_HOUR
+
+
+def apply_safe_fixes(app, db, findings: list[dict]) -> dict[str, tuple[int, str]]:
+    """Try the known safe fix for each failing check, within its limit. Writes every attempt down.
+    Returns {check: (action id, what was done)}."""
+    tried = {}
+    db.commit()                              # hold no write while fixes open their own connections
+    for f in findings:
+        fix = SAFE_FIXES.get(f["key"])
+        if f["ok"] or fix is None or not _fix_allowed(db, f["key"]):
+            continue
+        try:
+            text, ok = fix(app, f), True
+        except Exception as exc:
+            text, ok = f"Tried a safe fix, it failed: {type(exc).__name__}: {exc}"[:300], False
+        if text is None:
+            continue
+        cur = db.execute("INSERT INTO doctor_actions (check_key, action, ok) VALUES (?, ?, ?)",
+                         (f["key"], text[:500], int(ok)))
+        db.commit()                          # before the next fix: some open their own connection
+        tried[f["key"]] = (cur.lastrowid, text)
+        logger.warning("doctor fixed %s: %s", f["key"], text)
+    return tried
 
 
 def run_doctor(app, force: bool = False):
@@ -13336,7 +13514,16 @@ def run_doctor(app, force: bool = False):
         pass                                 # Redis down: run anyway, this is how it gets noticed
     with app.app_context():
         db = get_db()
-        told = record_findings(db, doctor_checks(app))
+        findings = doctor_checks(app)
+        tried = apply_safe_fixes(app, db, findings)
+        if tried:                            # look again: did the fixes help?
+            findings = doctor_checks(app)
+            for f in findings:
+                if f["key"] in tried:
+                    db.execute("UPDATE doctor_actions SET helped = ? WHERE id = ?", (int(f["ok"]), tried[f["key"]][0]))
+            db.commit()
+            findings = [{**f, "tried": tried[f["key"]][1]} if f["key"] in tried else f for f in findings]
+        told = record_findings(db, findings)
         for kind, incident in told:
             try:
                 _alert_admins(db, kind, incident)
@@ -13353,7 +13540,9 @@ def doctor_report(db) -> dict:
     return {"open": [dict(r) for r in db.execute(
                 f"SELECT {cols} FROM incidents WHERE status = 'open' ORDER BY severity = 'critical' DESC, id DESC").fetchall()],
             "recent": [dict(r) for r in db.execute(
-                f"SELECT {cols} FROM incidents WHERE status = 'resolved' ORDER BY id DESC LIMIT 10").fetchall()]}
+                f"SELECT {cols} FROM incidents WHERE status = 'resolved' ORDER BY id DESC LIMIT 10").fetchall()],
+            "actions": [dict(r) for r in db.execute(
+                "SELECT check_key, action, ok, helped, created_at FROM doctor_actions ORDER BY id DESC LIMIT 10").fetchall()]}
 
 
 # The longest a Gemini request may go without sending anything. Seen live:
@@ -14704,6 +14893,7 @@ def _generate_turn(r: redis.Redis, args: dict):
     turn_started = time.monotonic()
     turn_seconds = (BACKGROUND_TURN_SECONDS if args.get("background") else
                     DEEP_TURN_SECONDS if handin else TURN_SECONDS)
+    note_turn_started(redis_url, chat_id, query_id, BACKGROUND_TURN_SECONDS if build else turn_seconds)
     followups_left = MAX_FOLLOWUP_ROUNDS
     build_nudges = 0
     iteration = 0

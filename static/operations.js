@@ -41,6 +41,14 @@
     const open = doctor.open || [];
     document.getElementById("operations-incidents").replaceChildren(...(open.length
       ? open.map(inc => incident(inc, false)) : [element("li", "No open incidents.")]));
+    const actions = doctor.actions || [];
+    const actionList = document.getElementById("operations-actions");
+    if (actionList) actionList.replaceChildren(...(actions.length ? actions.map(a => {
+      const li = element("li", undefined, `incident ${!a.ok || a.helped === 0 ? "is-warn" : "is-resolved"}`);
+      li.append(element("strong", `${a.ok ? (a.helped === 0 ? "Did not help" : "Fixed") : "Fix failed"} · ${a.check_key}`),
+        element("span", ` ${a.created_at} UTC`), element("p", a.action));
+      return li;
+    }) : [element("li", "Nothing needed fixing yet.")]));
     const recent = doctor.recent || [];
     document.getElementById("operations-resolved").replaceChildren(...(recent.length
       ? recent.map(inc => incident(inc, true)) : [element("li", "Nothing yet.")]));

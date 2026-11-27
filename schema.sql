@@ -428,6 +428,16 @@ CREATE TABLE IF NOT EXISTS incidents (
 );
 CREATE INDEX IF NOT EXISTS idx_incidents_key ON incidents (check_key, status);
 CREATE INDEX IF NOT EXISTS idx_incidents_recent ON incidents (id DESC);
+-- What the doctor did by itself (self-healing, section 4): every safe fix it tried, and whether it helped.
+CREATE TABLE IF NOT EXISTS doctor_actions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    check_key TEXT NOT NULL,
+    action TEXT NOT NULL,
+    ok INTEGER NOT NULL DEFAULT 1,
+    helped INTEGER,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_doctor_actions_key ON doctor_actions (check_key, created_at);
 
 CREATE TABLE IF NOT EXISTS push_subscriptions (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,

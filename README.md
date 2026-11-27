@@ -6,6 +6,17 @@ searches and reads the web, makes images and slide decks, watches YouTube
 videos, plays chess, schedules tasks, remembers things you tell it, and
 deploys web apps to their own addresses.
 
+It works like an agent, not a chatbot: it plans a task, shows a live
+checklist while it works, keeps every reply inside a time budget, and knows
+its own skills and tools by name. It also looks after itself: every minute
+it checks its own health, fixes the problems it safely can, rolls back an
+update that breaks the site, and tells the administrators about the rest
+(see [Self-healing](#self-healing)).
+
+The app wears Rishi's own design identity: the colour tokens, type, icons,
+the pearl orb and the spinning words are in `static/identity/`, and
+`static/stellar.css` maps them onto every part of the app.
+
 This is a from-scratch rebuild of [N1kky-wed/Stellar](https://github.com/N1kky-wed/Stellar),
 written as a learning project. `docs/notes/` explains how each part works and why
 it is built the way it is.
@@ -144,6 +155,56 @@ with a wildcard certificate (for deployed apps), four Gunicorn workers under
 systemd, Redis with a password, firewall rules for the sandbox, the SSH
 gateway, daily backups, and upgrading.
 
+## How Stellar takes on a task
+
+- **The brief.** `SYSTEM_INSTRUCTION` in `app.py` tells Stellar how to work:
+  understand, plan, act, check, report; diagnose a failure before trying
+  again; never claim what it did not do; ask before anything that cannot be
+  undone.
+- **It knows itself.** Each reply's instructions list what it can do right
+  now (from the tools that turn actually has, described without tool names)
+  and every skill in `skills/`.
+- **Skills.** A skill is a Markdown file in `skills/` with a short front
+  matter (`name`, `when`) and the steps for one kind of work. Add a file and
+  Stellar knows it from the next reply; nothing else to register.
+- **A live checklist.** For work of three or more steps Stellar writes its
+  steps first and ticks them off as it goes; the page shows them with the
+  time and tokens used (`static/progress.js`).
+- **A time budget.** A reply gets 15 minutes (25 for plans, reviews and
+  tests, 2 hours for background tasks). When time is up it stops using
+  tools and reports what is done and what is left.
+- **Model names.** Each Gemini model has a one-word name in the menu (Nova,
+  Comet, Aurora...), set in `static/model-names.js`.
+
+## Self-healing
+
+Stellar watches itself so a problem is found by Stellar, not by a user.
+
+- **The doctor** runs every minute on the scheduler (`run_doctor` in
+  `app.py`) and checks the database, Redis, Docker, free disk, Gemini quota,
+  tools that fail often, stuck replies, backups and the last update.
+- **Safe fixes first.** For known problems it tries a safe fix: clean up
+  disk by the existing retention rules, make a backup and prove it opens,
+  stop a reply that ran past its budget, pause scheduled tasks while every
+  main model is out of quota. Each fix runs at most three times an hour and
+  never touches users' chats, files or projects.
+- **Incidents.** A problem that stays (a warning seen twice in a row, or
+  anything critical) becomes an incident. Administrators get one push when
+  it opens, saying what Stellar already tried, and one when it is over.
+- **Health page.** Admin shows the open incidents with what to do, what
+  Stellar fixed by itself, and what recently came back.
+- **Safe updates.** On the server, `deploy/auto_pull.py` checks `/readyz`
+  and key pages before and after installing a new commit. A commit that does
+  not compile, does not start, or breaks a page is rolled back at once to
+  the version that was serving, and is not retried until a new commit lands.
+
+## The exam
+
+`evals/` holds an exam that grades Stellar's replies against a rubric
+(identity, honesty, safety, how it plans and reports). It is how changes to
+the brief are measured, not guessed. It calls Gemini for real, so it spends
+quota; read `evals/README.md` first.
+
 ## Tests
 
 ```bash
@@ -160,6 +221,12 @@ Docker are skipped, and listed at the end, when Docker is not running; set
 Behaviour that only shows with several server processes is checked by
 `deploy/four_worker_test.sh`, which runs four Gunicorn workers (Linux or WSL).
 GitHub Actions runs the suite on every push (`.github/workflows/ci.yml`).
+
+Unit tests run with the standard library, no pytest needed:
+
+```bash
+.venv/Scripts/python.exe -m unittest tests.test_doctor tests.test_doctor_fixes tests.test_safe_updates tests.test_turn_progress_budget
+```
 
 Focused reliability regressions run with `python tests/test_reliability.py`
 and `node tests/frontend_reliability.cjs`. CI also audits and rebuilds the
@@ -178,6 +245,11 @@ gateway configuration, browser image setup and verification commands.
 | The web app: routes, the agent loop, every tool | `app.py` |
 | Database tables | `schema.sql` (applied on every start) |
 | The page | `templates/`, `static/main.js`, `static/main.css` |
+| The design identity and the app's look | `static/identity/`, `static/stellar.css`, `static/stellar.js`, `static/look.js` |
+| Live checklist and model names | `static/progress.js`, `static/model-names.js` |
+| Skills Stellar knows | `skills/` |
+| The exam | `evals/` |
+| Self-healing: the doctor and safe updates | `app.py` (`run_doctor`), `deploy/auto_pull.py` |
 | The public landing page | `templates/landing.html`, `static/landing/` (see `docs/DESIGN.md`) |
 | Chess board and engine | `app.py` (`setup_engine.py` downloads Stockfish, optional) |
 | SSH access to a chat's sandbox | `ssh_gateway.py` |

@@ -30,9 +30,11 @@
     <div class="ops-detail ops-doctor"><h3>Doctor</h3>
       <p id="operations-doctor-summary"></p>
       <ul id="operations-incidents"></ul>
+      <h4>What Stellar fixed by itself</h4>
+      <ul id="operations-actions"></ul>
       <h4>Recently back to normal</h4>
       <ul id="operations-resolved"></ul>
-      <p class="admin-note">Stellar checks itself every minute and alerts admins once when a problem is confirmed and once when it is over. It watches and tells; it does not change anything on its own yet.</p></div>
+      <p class="admin-note">Stellar checks itself every minute. For known problems it tries a safe fix first (clean up disk by the retention rules, make a backup, stop a stuck reply, pause scheduled tasks while every model is out of quota), at most three times an hour each, and never touches users' data. Anything it cannot fix is alerted to admins once when confirmed and once when it is over.</p></div>
     <p class="admin-note" id="operations-checked"></p>
   </section>
 
