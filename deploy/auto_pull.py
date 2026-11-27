@@ -41,22 +41,38 @@ it. Gunicorn then moves to 127.0.0.1:5002 (it serves the landing pages while
 the runner is away) and the relay takes port 5000. Remove RELAY_SECRET and
 it moves back. On the runner itself this script runs with
 STELLAR_RELAY_ROLE=runner (and STELLAR_BIND=127.0.0.1), and serves as usual.
+
+Safe updates (self-healing, section 3): before pulling, it asks the running
+site for /readyz and a few pages; after the upgrade it asks again. A new
+commit that does not compile, whose new Gunicorn dies while loading, or that
+turns a page that answered into one that fails is rolled back at once to the
+commit that was serving (code you already approved), and that commit is not
+tried again until main moves on. What happened is written to
+auto_pull.state.json, which Stellar's doctor reads and turns into an
+incident and an alert to the admins.
 """
 
 from __future__ import annotations
 
-import fcntl
+import json
 import os
 import signal
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 LOG = ROOT / "auto_pull.log"
 LOCK = Path("/tmp/stellar_auto_pull.lock")
+STATE = ROOT / "auto_pull.state.json"   # read by the doctor in app.py (check "updates")
+# What must keep answering after an update; checked before and after.
+PROBE_PATHS = ("/readyz", "/", "/auth/login")
+PROBE_TRIES = 3             # a failing page is asked again, this many times in all,
+PROBE_WAIT = 10             # this many seconds apart, before the update counts as bad
 # How long a new Gunicorn gets to import the app before the old one goes.
 WARMUP = 15
 EVERY = 30
@@ -291,8 +307,10 @@ def alive(pid: int) -> bool:
         return False
 
 
-def upgrade_gunicorn(master: int) -> None:
-    """Move Gunicorn onto the new code with no gap in service."""
+def upgrade_gunicorn(master: int) -> int | None:
+    """Move Gunicorn onto the new code with no gap in service. Returns the
+    new master, or None when the new code never came up (the old one keeps
+    serving)."""
     os.kill(master, signal.SIGUSR2)
     new = None
     for _ in range(30):
@@ -306,13 +324,14 @@ def upgrade_gunicorn(master: int) -> None:
             break
     if not new:
         log(f"Gunicorn (pid {master}) did not start a new master; it keeps serving the old code")
-        return
+        return None
     time.sleep(WARMUP)
     if not alive(new):
         log(f"The new Gunicorn (pid {new}) died while loading; the old one keeps serving (see app.log)")
-        return
+        return None
     os.kill(master, signal.SIGTERM)
     log(f"Upgraded Gunicorn onto the new code: pid {new} serves, old pid {master} finishing its requests")
+    return new
 
 
 def compiles() -> bool:
@@ -324,13 +343,101 @@ def compiles() -> bool:
     return r.returncode == 0
 
 
+def probe_base() -> str:
+    host, port = gunicorn_bind().rsplit(":", 1)
+    return f"http://{'127.0.0.1' if host in ('0.0.0.0', '') else host}:{port}"
+
+
+def probe(base: str) -> dict[str, int]:
+    """The HTTP status of each page that must keep answering (0: no answer)."""
+    found = {}
+    for path in PROBE_PATHS:
+        try:
+            with urllib.request.urlopen(base + path, timeout=10) as r:
+                found[path] = r.status
+        except urllib.error.HTTPError as exc:
+            found[path] = exc.code
+        except (OSError, ValueError):
+            found[path] = 0
+    return found
+
+
+def broken(before: dict[str, int], after: dict[str, int]) -> list[str]:
+    """Pages that answered before the update and fail after it. A page that
+    was already failing is not the new commit's fault."""
+    def ok(code: int) -> bool:
+        return 0 < code < 500
+    return [f"{p} {after.get(p, 0) or 'no answer'}" for p in before
+            if ok(before[p]) and not ok(after.get(p, 0))]
+
+
+def check_after_update(base: str, before: dict[str, int]) -> list[str]:
+    """Ask again a few times: workers can take a moment to warm up."""
+    failed = []
+    for attempt in range(PROBE_TRIES):
+        failed = broken(before, probe(base))
+        if not failed:
+            return []
+        if attempt + 1 < PROBE_TRIES:
+            time.sleep(PROBE_WAIT)
+    return failed
+
+
+def read_state() -> dict:
+    try:
+        return json.loads(STATE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def write_state(**fields) -> None:
+    try:
+        STATE.write_text(json.dumps({**fields, "at": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())}))
+    except OSError as exc:
+        log(f"Could not write {STATE.name}: {exc}")
+
+
+def restore_files(good: str) -> bool:
+    """Put the working tree back on the commit that was serving. --keep
+    leaves local edits alone (and refuses rather than lose them)."""
+    r = git("reset", "--keep", good)
+    if r.returncode:
+        git("stash", "push", "--quiet", "-m", f"auto_pull rollback {time.strftime('%Y-%m-%d %H:%M')}")
+        r = git("reset", "--keep", good)
+    if r.returncode:
+        log("Could not put the files back on the last good commit: " + r.stderr.strip()[-500:])
+    return r.returncode == 0
+
+
+def roll_back(good: str, bad: str, reason: str, serving: int | None = None) -> None:
+    """Return to the commit that was serving: code already approved and live.
+    Only the files when the old workers never stopped (serving is None);
+    the workers too when the new ones had taken over."""
+    log(f"Rolling back {bad[:7]} -> {good[:7]}: {reason}")
+    restored = restore_files(good)
+    if restored and serving:
+        new = upgrade_gunicorn(serving)
+        if not new:
+            log("Gunicorn did not move back onto the last good commit: it needs a person now")
+            restored = False
+    write_state(good=good, bad=bad, reason=reason, rolled_back=restored)
+    log(f"Rolled back to {good[:7]}; {bad[:7]} is not tried again until main moves on" if restored
+        else f"Rollback from {bad[:7]} did NOT complete: the site may be serving broken code")
+
+
 def update() -> None:
-    """Pull origin/main if it moved, and reload Gunicorn onto it."""
+    """Pull origin/main if it moved, and reload Gunicorn onto it, then check
+    the site still answers; roll back if it does not."""
     if git("fetch", "--quiet", "origin", BRANCH).returncode:
         return                  # offline for now; try next time
     head, remote = git("rev-parse", "HEAD").stdout.strip(), git("rev-parse", f"origin/{BRANCH}").stdout.strip()
     if not remote or head == remote:
         return
+    if read_state().get("bad") == remote:
+        note(f"origin/main is still {remote[:7]}, which was rolled back; waiting for a new commit")
+        return
+    base = probe_base()
+    before = probe(base) if gunicorn_master() else {}
     changed = git("diff", "--name-only", head, remote).stdout.split()
     pulled = git("pull", "--ff-only", "--quiet", "origin", BRANCH)
     if pulled.returncode:
@@ -347,10 +454,20 @@ def update() -> None:
         log("requirements.txt changed: " + ("installed" if r.returncode == 0 else
                                             "install FAILED: " + r.stderr.strip()[-500:]))
     if not compiles():
+        roll_back(head, remote, "the new code does not compile")
         return
     master = gunicorn_master()
     if master:
-        upgrade_gunicorn(master)
+        new = upgrade_gunicorn(master)
+        if not new:
+            roll_back(head, remote, "the new Gunicorn did not come up (see app.log)")
+            return
+        failed = check_after_update(base, before)
+        if failed:
+            roll_back(head, remote, "after the update these stopped answering: " + ", ".join(failed), new)
+            return
+        log(f"Checked after the update: {', '.join(PROBE_PATHS)} still answer")
+    write_state(good=remote, bad="", reason="", rolled_back=False)
     relay = relay_pid()
     if relay and "deploy/relay.py" in changed:
         log("relay.py changed: restarting the relay front onto it")
@@ -395,6 +512,7 @@ def main() -> None:
     if "--once" in sys.argv:
         check()
         return
+    import fcntl                        # Linux only; imported here so tests run anywhere
     lock = LOCK.open("w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

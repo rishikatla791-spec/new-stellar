@@ -13257,6 +13257,23 @@ def doctor_checks(app) -> list[dict]:
                           (f"The newest copy is {age / 3600:.0f} hours old." if copies else
                            "No copies in backups/. A lost disk would lose every chat and account."), "warn",
                           "Install deploy/stellar-backup.timer (deploy guide), then keep a copy off this machine."))
+
+    # Safe updates (self-healing, section 3): deploy/auto_pull.py writes what its last update did.
+    try:
+        update = json.loads((PROJECT_ROOT / "auto_pull.state.json").read_text())
+    except (OSError, ValueError):
+        update = {}
+    if update:
+        bad, good = str(update.get("bad") or "")[:7], str(update.get("good") or "")[:7]
+        done = bool(update.get("rolled_back"))
+        found.append(_finding(
+            "updates", not bad,
+            f"A new release was rolled back ({bad})" if done else f"A new release failed and rollback did not finish ({bad})",
+            f"{update.get('reason', '')}. The site is on {good}, the last good version." if done else
+            f"{update.get('reason', '')}. The site may be serving broken code.",
+            "critical",
+            f"Fix commit {bad} and push again; main is retried as soon as it moves on." if done else
+            "Check app.log and auto_pull.log on the server now."))
     return found
 
 

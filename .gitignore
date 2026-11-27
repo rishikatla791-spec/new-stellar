@@ -73,6 +73,8 @@ genui/node_modules/
 # Runner state, the relay secret's go-live note, and the logs.
 .relay/
 relay.log
+# what auto_pull's last update did (safe updates; read by the doctor)
+auto_pull.state.json
 
 # The full-stack audit maps live weaknesses: kept local, never published
 docs/STELLAR_AUDIT.md
