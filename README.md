@@ -179,21 +179,19 @@ gateway, daily backups, and upgrading.
 
 ## Projects in the identity
 
-Websites and apps Stellar builds can wear the same identity as Stellar itself. `brand_kit/` is a snapshot of
-[rishikatla791-spec/brandidentity](https://github.com/rishikatla791-spec/brandidentity) plus the self-hosted fonts,
-a guide (`BRAND.md`) and a working starter page (`start.html`). `repo_control(action='brand_kit')` copies it into a
-project's `brand/` folder (never overwriting the project's own edits).
+Websites and apps Stellar builds can wear the same identity as Stellar itself, taken from
+[rishikatla791-spec/brandidentity](https://github.com/rishikatla791-spec/brandidentity).
+`repo_control(action='brand_kit')` fetches the latest of that repository into the project's `brand/` folder (never
+overwriting the project's own edits) and adds only what it leaves out: the fonts as files (`brand_kit/fonts/`) and
+`themes.css`, made on the spot from the repo's `palette.css` by `brand_kit/tools/make_themes.py`. Stellar then reads
+the repo's README and rulebook and takes only what the project needs (skill: `skills/brand-identity.md`).
 
-- **Whose look:** projects for the owner's account always wear the identity; anyone else is asked once at the
-  start of a web project; a brand, colours or style the user names always win.
-- **Not only violet:** `themes.css` lets a page lead with any of twelve other soft families (sky, peach, pink,
-  mauve, lilac, cobalt, stone...) with `<html data-soft="ice">`. Every family's button, text and border colours
-  are chosen by contrast (WCAG AA for buttons and borders, AAA for text) by `brand_kit/tools/make_themes.py`.
-  The nine dark inks never change; dark cards and sections use them.
-- **Skill:** `skills/brand-identity.md` tells Stellar how to choose the family and where the darks go.
-
-To refresh the kit after changing the identity repo: copy its files into `brand_kit/`, then run
-`python brand_kit/tools/make_themes.py`.
+- **Whose look:** projects for the owner's account always wear the identity; anyone else is asked first; a brand,
+  colours or style the user names always win.
+- **Not only violet:** a page can lead with any of twelve other soft families (sky, peach, pink, mauve, lilac,
+  cobalt, stone...) with `<html data-soft="ice">`. Each family's button, text and border colours are picked by
+  contrast (WCAG AA for buttons and borders, AAA for text). The nine dark inks never change.
+- A change to the identity repo reaches the next project by itself. `STELLAR_BRAND_REPO` points at another copy.
 
 ## Self-healing
 
@@ -280,7 +278,7 @@ gateway configuration, browser image setup and verification commands.
 | The design identity and the app's look | `static/identity/`, `static/stellar.css`, `static/stellar.js`, `static/look.js` |
 | Live checklist and model names | `static/progress.js`, `static/model-names.js` |
 | Skills Stellar knows | `skills/` |
-| The identity kit for projects | `brand_kit/` |
+| Identity for projects (fonts, themes generator) | `brand_kit/`, `skills/brand-identity.md` |
 | The exam | `evals/` |
 | Self-healing: the doctor, safe updates, self-repair | `app.py` (`run_doctor`), `deploy/auto_pull.py`, `heal.py` |
 | The public landing page | `templates/landing.html`, `static/landing/` (see `docs/DESIGN.md`) |

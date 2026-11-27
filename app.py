@@ -2141,8 +2141,9 @@ user's requirements to concrete acceptance conditions and executable checks.
 The plan is a proposal, never evidence that a requirement has passed.
 Inspect existing code and preserve working features. For a web UI, settle the
 look first (DESIGN IDENTITY FOR WEB PROJECTS): when the project wears Stellar's
-identity, run repo_control brand_kit, read brand/BRAND.md and build with its
-tokens, components and a soft family chosen for this product. Then call
+identity, run repo_control brand_kit, read brand/README.md and the rulebook
+sections it needs, and build with the parts that fit and a soft family chosen
+for this product. Then call
 design_research for the product category (layout, hierarchy and interactions;
 the identity, or the user's own brand, decides colour and type), follow
 relevant individual reference links with fetch_url, and write a project
@@ -2813,25 +2814,60 @@ def _ability(fn) -> str:
     return first.split(". ")[0].rstrip(".") if first else fn.__name__.replace("_", " ")
 
 
+# Rishi's brand identity lives in its own repository; Stellar fetches it fresh for each project, so a change
+# there reaches the next project. Stellar adds only what the repo leaves out: the fonts as files (the repo loads
+# them from Google Fonts) and themes.css (the soft families, generated from the repo's own palette.css).
+import subprocess as _subprocess  # noqa: E402
+BRAND_REPO = os.environ.get("STELLAR_BRAND_REPO", "https://github.com/rishikatla791-spec/brandidentity.git")
 BRAND_KIT_DIR = PROJECT_ROOT / "brand_kit"
-BRAND_KIT_SKIP = {"tools"}                   # the generator stays with Stellar, not in every project
+BRAND_REPO_SKIP = {".git", ".gitattributes", ".gitignore", "tools"}     # the palette scripts stay in the repo
 
 
-def install_brand_kit(project_dir: Path) -> tuple[list[str], list[str]]:
-    """Copy the brand kit into <project>/brand/. Never overwrites: a file the project already has (perhaps
-    edited for this product) is kept. Writes through sandbox_write, which refuses links planted in the folder.
-    Returns (written, kept) as paths relative to brand/."""
+def fetch_brand_repo(dest: Path) -> str:
+    """Shallow clone of the identity repo into dest. Returns its commit (short)."""
+    run = lambda *a: _subprocess.run(["git", *a], capture_output=True, text=True, timeout=120)
+    cloned = run("clone", "-q", "--depth", "1", BRAND_REPO, str(dest))
+    if cloned.returncode:
+        raise RuntimeError(f"could not fetch the brand identity repo: {cloned.stderr.strip()[-200:]}")
+    return run("-C", str(dest), "rev-parse", "--short", "HEAD").stdout.strip()
+
+
+def _brand_files(root: Path, skip: set) -> list[tuple[str, Path]]:
+    return [(src.relative_to(root).as_posix(), src) for src in sorted(root.rglob("*"))
+            if src.is_file() and not (set(src.relative_to(root).parts) & (skip | {"__pycache__"}))]
+
+
+def install_brand_kit(project_dir: Path, fetch=None) -> tuple[list[str], list[str], str, str]:
+    """Put the identity into <project>/brand/: the repo as it is today, the font files, and themes.css made from
+    the repo's palette. Never overwrites: a file the project already has (perhaps edited for this product) is kept.
+    Writes through sandbox_write, which refuses links planted in the folder.
+    Returns (written, kept, commit, the repo's README text)."""
+    import tempfile
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("make_themes", BRAND_KIT_DIR / "tools" / "make_themes.py")
+    themes = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(themes)
     written, kept = [], []
-    for src in sorted(BRAND_KIT_DIR.rglob("*")):
-        rel = src.relative_to(BRAND_KIT_DIR)
-        if not src.is_file() or rel.parts[0] in BRAND_KIT_SKIP or "__pycache__" in rel.parts:
-            continue
+
+    def put(rel: str, data: bytes) -> None:
         try:
-            sandbox_write(project_dir, f"brand/{rel.as_posix()}", src.read_bytes(), exclusive=True)
-            written.append(rel.as_posix())
+            sandbox_write(project_dir, f"brand/{rel}", data, exclusive=True)
+            written.append(rel)
         except FileExistsError:
-            kept.append(rel.as_posix())
-    return written, kept
+            kept.append(rel)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "brandidentity"
+        commit = (fetch or fetch_brand_repo)(repo)
+        for rel, src in _brand_files(repo, BRAND_REPO_SKIP):
+            put(rel, src.read_bytes())
+        for rel, src in _brand_files(BRAND_KIT_DIR, {"tools"}):
+            put(rel, src.read_bytes())
+        palette = repo / "palette.css"
+        if palette.exists():
+            put("themes.css", themes.themes_css(palette.read_text(encoding="utf-8"))[0].encode("utf-8"))
+        readme = (repo / "README.md").read_text(encoding="utf-8", errors="replace") if (repo / "README.md").exists() else ""
+    return written, kept, commit, readme
 
 
 def brand_identity_prompt(owner: bool | None) -> str:
@@ -2839,11 +2875,13 @@ def brand_identity_prompt(owner: bool | None) -> str:
     is asked once; a brand the user names always wins."""
     rule = ("\n\n### DESIGN IDENTITY FOR WEB PROJECTS\n"
             "Stellar has a design identity: Rishi's brand identity (soft colour grounds, his nine exact dark inks, the "
-            "pearl mark, Bricolage Grotesque, Plus Jakarta Sans and Geist Mono, calm spring motion). Its kit goes into a "
-            "project with repo_control(action='brand_kit'); then read brand/BRAND.md and follow it. It has many soft "
-            "families, not only violet: pick the one that fits the product (sky, peach, pink, mauve, cobalt, stone...) "
-            "and use the dark inks where a dark card or section helps. A brand, colours or style the user names for "
-            "a project always win over the identity.\n")
+            "pearl mark, Bricolage Grotesque, Plus Jakarta Sans and Geist Mono, calm spring motion), kept in his "
+            "brandidentity repository. repo_control(action='brand_kit') fetches the latest of it into the project's "
+            "brand/ folder; then follow the skill 'Design in the identity': read brand/README.md and the parts of "
+            "brand/docs/identity-rishi.md this project needs, and take only what fits it. It has many soft families, "
+            "not only violet: pick the one that fits the product (sky, peach, pink, mauve, cobalt, stone...) and use "
+            "the dark inks where a dark card or section helps. A brand, colours or style the user names for a project "
+            "always win over the identity.\n")
     if owner is True:
         return rule + ("This account is Rishi's, Stellar's owner: every website, web app, landing page or interface "
                        "you build for him wears his identity, without asking, unless he names another brand or "
@@ -12077,10 +12115,11 @@ def repo_control(
             'snapshot' - save a checkpoint now.
             'rename', 'stop', 'restart' - as named; 'restart' also wakes a
                 sleeping app.
-            'brand_kit' - put Rishi's brand identity into /app/brand/ (tokens,
-                soft colour families, components, motion, orb, icons, fonts,
-                BRAND.md, start.html). Use it before building the UI of a web
-                project that wears the identity; then read /app/brand/BRAND.md.
+            'brand_kit' - fetch Rishi's brand identity repository into
+                /app/brand/ (tokens, palettes, components, motion, orb,
+                icons, its rulebook in docs/), plus the font files and
+                themes.css (soft colour families). Use it before building
+                the UI of a web project that wears the identity.
         status: A short present-tense line shown to the user while this runs,
             for example 'Deploying web application' or 'Starting web server'.
         timeout: Seconds an 'execute' command may run (default 60, up to 600).
@@ -12251,15 +12290,20 @@ def repo_control(
 
     if action == "brand_kit":
         try:
-            written, kept = install_brand_kit(_deployment_dir(user_id, p_id))
-        except (OSError, SandboxPathError) as exc:
-            return ToolFailure(f"Could not put the brand kit into the project: {exc}")
-        return (f"Brand kit is in /app/brand/ ({len(written)} files"
+            written, kept, commit, readme = install_brand_kit(_deployment_dir(user_id, p_id))
+        except (OSError, SandboxPathError, RuntimeError, _subprocess.SubprocessError) as exc:
+            return ToolFailure(f"Could not put the brand identity into the project: {exc}")
+        return (f"Rishi's brand identity (brandidentity @ {commit}) is in /app/brand/: {len(written)} files"
                 + (f"; kept the project's own version of {len(kept)}: {', '.join(kept[:6])}" if kept else "")
-                + "). Read it before designing: repo_control(action='execute', command='cat brand/BRAND.md'). "
-                "Pick the soft family that fits this product (data-soft on <html>), keep his nine dark colours "
-                "exact, load fonts.css, tokens.css, palette.css, themes.css, brand.css (and orb.css, brand.js, "
-                "orb.js), and serve the brand/ folder with the app's static files. brand/start.html is a working page.")
+                + ". Added for projects: fonts.css with fonts/ (link it instead of Google Fonts) and themes.css "
+                "(soft families: data-soft on <html>).\n\nNEXT, before writing any page: read the rulebook sections "
+                "this project needs from brand/docs/identity-rishi.md (repo_control execute, e.g. "
+                "\"grep -n '^## ' brand/docs/identity-rishi.md\" then sed -n the sections: colour, components, motion, "
+                "words, and always 14, the checklist). Then copy ONLY the files your pages link into the app's static "
+                "folder: tokens.css always; palette.css + themes.css for a soft family; brand.css + brand.js for "
+                "components and motion; orb.css for the pearl mark; orb.js only for a 3D orb; motion-plus only for "
+                "an effect you use; icons.svg for icons. index.html and the demo pages are references, never part "
+                "of the site.\n\nThe repo's README:\n" + readme[:4000])
 
     if action == "rename":
         if not project_name:
