@@ -1306,6 +1306,8 @@ function settleBubble(turn, id) {
 }
 
 function handleEvent(turn, ev) {
+  // Every turn event, for the live checklist and the time/tokens line (static/progress.js).
+  document.dispatchEvent(new CustomEvent("stellar:turn-event", { detail: { turn, ev } }));
   switch (ev.type) {
     case "user_message":
       if (!el.messages.querySelector(`.msg[data-id="${ev.id}"]`)) {
@@ -1413,6 +1415,7 @@ function handleEvent(turn, ev) {
 function finishTurn(turn, { done = false } = {}) {
   if (turn.finished) return;
   turn.finished = true;
+  document.dispatchEvent(new CustomEvent("stellar:turn-end", { detail: { turn, done } }));
   if (turn.source) turn.source.close();
   if (turn.lostTimer) clearTimeout(turn.lostTimer);
   dropStatus(turn);

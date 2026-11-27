@@ -369,6 +369,45 @@ svg:not(.ln-i) { display: inline-block; vertical-align: middle; }
 .ln-verb.is-waiting { display: flex; align-items: center; gap: 10px; color: var(--brand-text); font-size: 13.5px; }
 .ln-verb.is-waiting .ln-spin { width: 16px; height: 16px; }
 
+/* the time and tokens beside the spinner's words (progress.js) */
+.status-meta { margin-left: 2px; font: 500 11.5px/1 var(--font-mono); color: var(--ink-faint); }
+.status-meta::before { content: "·"; margin-right: 8px; }
+
+/* the live checklist, like Claude's (work_steps tool -> progress.js) */
+.work-card {
+  max-width: 760px; margin: 6px auto 12px; border-radius: var(--r-lg); background: #fff; box-shadow: var(--lift-1);
+  overflow: hidden; animation: work-in var(--spring-calm-ms) var(--spring-calm) both;
+}
+@keyframes work-in { from { opacity: 0; transform: translateY(8px); } }
+.work-head {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 0 14px 0 16px; border: 0;
+  background: none; cursor: pointer; text-align: left; font: 600 13.5px/1.2 var(--font-text); color: var(--ink);
+}
+.work-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--soft-700); animation: work-pulse 1.6s var(--ease-inout) infinite; }
+.work-card.is-finished .work-dot { background: var(--ok); animation: none; box-shadow: 0 0 0 3px var(--ok-soft); }
+@keyframes work-pulse { 50% { opacity: .35; transform: scale(.8); } }
+.work-title { flex: 1; min-width: 0; }
+.work-meta { font: 500 11.5px/1 var(--font-mono); color: var(--ink-faint); white-space: nowrap; }
+.work-chev { display: grid; color: var(--ink-faint); transition: transform var(--t-panel) var(--ease-out); }
+.work-card.is-open .work-chev { transform: rotate(180deg); }
+.work-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--t-panel) var(--ease-out); }
+.work-card.is-open .work-body { grid-template-rows: 1fr; }
+.work-steps { min-height: 0; overflow: hidden; list-style: none; margin: 0; padding: 0 16px; }
+.work-card.is-open .work-steps { padding-bottom: 10px; }
+.work-steps li { display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 11px; align-items: center; padding: 7px 0;
+  font-size: 13.5px; color: var(--ink-body); border-top: 1px solid var(--line); }
+.work-ico { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font: 700 11px/1 var(--font-text); }
+.work-steps li.is-done .work-ico { background: var(--ok-soft); color: var(--ok); }
+.work-steps li.is-done .work-text { color: var(--ink-soft); }
+.work-steps li.is-in_progress .work-ico { border: 2px solid var(--soft-200); border-top-color: var(--soft-700); animation: work-spin .8s linear infinite; }
+.work-steps li.is-in_progress .work-text { color: var(--ink); font-weight: 600; }
+.work-steps li.is-pending .work-ico { border: 1.5px dashed var(--line-strong); }
+.work-steps li.is-pending .work-text { color: var(--ink-faint); }
+.work-steps li.is-blocked .work-ico { background: var(--warn-soft); color: var(--warn); }
+@keyframes work-spin { to { transform: rotate(1turn); } }
+.work-note { grid-column: 2; margin-top: 2px; font: 500 11.5px/1.35 var(--font-mono); color: var(--ink-faint); }
+.work-card.is-finished .work-steps li.is-in_progress .work-ico { animation: none; border-color: var(--line-strong); }
+
 /* a reply's actions: copy is an icon, then the model's one-word name */
 .reply-actions { display: flex; align-items: center; gap: 8px; }
 .copy-btn.copy-icon {

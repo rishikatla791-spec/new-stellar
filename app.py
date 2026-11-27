@@ -2681,6 +2681,18 @@ BACKGROUND_NOTE = (
     "steps as it takes (you have up to " + str(BACKGROUND_TOOL_ITERATIONS) + "), and do not stop to "
     "ask questions or wait for answers - make sensible choices and say which. Finish with a short "
     "summary of what you did and where the results are; it is sent to their devices.")
+# Self-healing, section 1 (2026-11-28): a time budget for every reply, beside
+# the step budget above. Steps alone did not bound time: eight rounds of eight
+# tool calls, each allowed minutes, could hold a server thread for hours and,
+# enough of them, stop everyone chatting. When the time is up the model gets
+# one last call with no tools and writes what is done, what is left and how to
+# continue. Builds keep their own budget (BUILD_SECONDS).
+TURN_SECONDS = 15 * 60
+DEEP_TURN_SECONDS = 25 * 60
+BACKGROUND_TURN_SECONDS = 2 * 3600
+TIME_UP_NOTE = ("[SYSTEM] This reply has used its time budget. Do not call any tools. Write the user a short "
+                "wrap-up now: what is done (with any real links or files), what is not done yet, and the one "
+                "message they can send to continue from here.")
 # Extra model calls a turn may make to answer follow-ups typed while it ran,
 # on top of the tool iterations. They used to come out of the same eight.
 MAX_FOLLOWUP_ROUNDS = 4
@@ -2712,7 +2724,8 @@ so never claim it (no email to other people, no access to other users, no servic
 ### HOW YOU WORK
 1. Understand the goal. If one key detail is missing and a wrong guess would waste real work, ask one or two \
 short questions; otherwise pick a sensible default, say which, and start.
-2. For anything with several steps, plan first, then do the steps.
+2. For anything with three or more steps, plan first and show the plan to the user as a live checklist; \
+tick each step off as soon as you have finished and checked it, so they can watch the work move.
 3. Act with your tools. When a task can be done, do it rather than describe how. When the answer depends on \
 current or real-world facts (prices, weather, news, versions, anything recent), look it up instead of \
 answering from memory.
@@ -13052,6 +13065,78 @@ def collect_keys(*names: str) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+# ---------------------------------------------------------------------------
+# A live checklist for multi-step work (Rishi, 2026-11-28: "make the stellar
+# also do those like Claude"). Stellar lays out its steps, ticks each off once
+# checked, and the chat shows the list updating live (static/progress.js).
+# Kept per chat for the current turn only; a new turn starts a fresh list.
+# Registered here, after the tool list exists, so the shared list's own line
+# is left as it is.
+# ---------------------------------------------------------------------------
+_WORK_STEPS: dict = {}
+_WORK_STEPS_LOCK = threading.Lock()
+WORK_STEPS_MAX = 12
+
+
+def work_steps(status: str, steps: str = "", finished: int = 0, blocked: int = 0, note: str = "") -> str:
+    """Show the user a live checklist of the steps you are working through, and keep it current.
+
+    Use it for any task with three or more steps. First call it with the steps (one short line
+    each, in order); the first is shown as in progress. After you finish a step AND have checked
+    it, call it again with finished=<that step's number>; the next step is shown as in progress.
+    If a step cannot be done, call it with blocked=<number> and say why in note.
+
+    Args:
+        status: A short present-tense line, for example 'Laying out the steps'.
+        steps: The steps, one per line, to start the checklist (or replace it). Empty to update.
+        finished: The number of the step you just finished and checked (1 is the first).
+        blocked: The number of a step you cannot do.
+        note: Why a step is blocked, or short evidence for a finished one.
+
+    Returns:
+        The checklist as it now stands.
+    """
+    chat_id = getattr(g, "lab_chat_id", None)
+    with _WORK_STEPS_LOCK:
+        items = _WORK_STEPS.get(chat_id) or []
+        lines = [ln.strip(" -*0123456789.)\t") for ln in str(steps or "").splitlines()]
+        lines = [ln[:120] for ln in lines if ln][:WORK_STEPS_MAX]
+        if lines:
+            items = [{"text": ln, "state": "in_progress" if i == 0 else "pending", "note": ""}
+                     for i, ln in enumerate(lines)]
+        if not items:
+            return "No checklist yet: call this with steps (one per line) first."
+        for number, state in ((_as_int(finished), "done"), (_as_int(blocked), "blocked")):
+            if number and 1 <= number <= len(items):
+                items[number - 1] = {**items[number - 1], "state": state, "note": _str(note, 160)}
+        if not any(it["state"] == "in_progress" for it in items):
+            nxt = next((it for it in items if it["state"] == "pending"), None)
+            if nxt:
+                nxt["state"] = "in_progress"
+        _WORK_STEPS[chat_id] = items
+    done = sum(1 for it in items if it["state"] == "done")
+    marks = {"done": "[x]", "in_progress": "[>]", "pending": "[ ]", "blocked": "[!]"}
+    return f"{done} of {len(items)} done.\n" + "\n".join(
+        f"{marks[it['state']]} {n}. {it['text']}" for n, it in enumerate(items, 1))
+
+
+def work_steps_payload(name: str, chat_id) -> dict:
+    """The checklist for the browser, added to the tool_end event of a work_steps call."""
+    if name != "work_steps":
+        return {}
+    with _WORK_STEPS_LOCK:
+        return {"steps": [dict(it) for it in _WORK_STEPS.get(chat_id) or []]}
+
+
+def reset_work_steps(chat_id) -> None:
+    with _WORK_STEPS_LOCK:
+        _WORK_STEPS.pop(chat_id, None)
+
+
+AVAILABLE_TOOLS.append(work_steps)
+TOOLS_BY_NAME[work_steps.__name__] = work_steps
+
+
 # The longest a Gemini request may go without sending anything. Seen live:
 # a request that stalled on Google's side held a turn for over five minutes
 # with no error; with no timeout it would have waited for ever. Long enough
@@ -13292,7 +13377,7 @@ def _openrouter_turn(database, chat_id: int, user_msg_id: int, user_text: str,
             tool_row_ids.append(row_id)
             _observe_build_result(build,database,getattr(g,'lab_user_id',None),name,targs,result,is_error)
             yield {"type": "tool_end", "id": row_id, "name": name, "ms": ms,
-                   "is_error": is_error, "preview": result[:300]}
+                   "is_error": is_error, "preview": result[:300], **work_steps_payload(name, chat_id)}
             messages.append({"role": "tool", "tool_call_id": call_id,
                              "content": json.dumps({'result':_model_view(result, row_id)[:20000], 'is_error':bool(is_error)})})
         if build:
@@ -14205,6 +14290,7 @@ def _generate_turn(r: redis.Redis, args: dict):
     system_instruction += time_prompt(database, args.get("user_id"))
     # Who Stellar is, where its apps live, and what it can do this turn (generated, so new tools and skills count).
     system_instruction += stellar_identity_prompt(allowed_tools)
+    reset_work_steps(chat_id)          # each turn starts with an empty checklist
     system_instruction += _tool_digest(database, chat_id)
     if args.get("background"):
         system_instruction += BACKGROUND_NOTE
@@ -14250,7 +14336,8 @@ def _generate_turn(r: redis.Redis, args: dict):
             thinking_config=None if no_thinking[0] else thinking_config_for(m, route_thinking[0]),
             # Passing the functions themselves: google-genai builds the schema
             # from each signature and docstring.
-            tools=[TOOLS_BY_NAME[handin]] if final else turn_tools,
+            # Out of time: no tools at all, so the last call can only write the wrap-up.
+            tools=[TOOLS_BY_NAME[handin]] if final else (None if time_up[0] else turn_tools),
             tool_config=types.ToolConfig(function_calling_config=types.FunctionCallingConfig(
                 mode="ANY", allowed_function_names=[handin])) if final else None,
             # The whole point. With AFC enabled the SDK runs tools internally and
@@ -14332,6 +14419,7 @@ def _generate_turn(r: redis.Redis, args: dict):
                     return m, k
         return None, None
 
+    time_up = [False]                  # set when the reply's time budget runs out (config_for reads it)
     client = gemini_client(keys[key_idx])
     chat_session = client.chats.create(model=model, history=history,
                                        config=config_for(model))
@@ -14363,6 +14451,7 @@ def _generate_turn(r: redis.Redis, args: dict):
     last_error: Exception | None = None
     hit_limit = True                 # cleared by the normal exit below
     prompt_tokens = None             # what the model reports a request cost
+    turn_tokens = 0                  # what this whole turn has cost so far, shown live (static/progress.js)
     trimmed = False                  # history halved once after an overflow
     turn_ended = False               # claim released; nothing was queued
 
@@ -14392,6 +14481,10 @@ def _generate_turn(r: redis.Redis, args: dict):
               DEEP_TOOL_ITERATIONS if handin else MAX_TOOL_ITERATIONS)
     if build:
         budget = BUILD_STEPS
+    # The time budget (self-healing, section 1): builds keep their own.
+    turn_started = time.monotonic()
+    turn_seconds = (BACKGROUND_TURN_SECONDS if args.get("background") else
+                    DEEP_TURN_SECONDS if handin else TURN_SECONDS)
     followups_left = MAX_FOLLOWUP_ROUNDS
     build_nudges = 0
     iteration = 0
@@ -14426,10 +14519,13 @@ def _generate_turn(r: redis.Redis, args: dict):
                 # errors walk straight past the limit.
                 KEY_MANAGER.record_request(keys[key_idx], model)
 
+                call_tokens = 0
                 for chunk in chat_session.send_message_stream(next_message):
                     usage = getattr(chunk, "usage_metadata", None)
                     if usage is not None and getattr(usage, "prompt_token_count", None):
                         prompt_tokens = usage.prompt_token_count
+                    if usage is not None and getattr(usage, "total_token_count", None):
+                        call_tokens = usage.total_token_count
                     for part in _iter_parts(chunk):
                         # Thinking blocks are internal reasoning; surfacing
                         # them would leak scratch work into the transcript.
@@ -14450,6 +14546,9 @@ def _generate_turn(r: redis.Redis, args: dict):
                         if fc:
                             calls.append(fc)
                 succeeded = True
+                turn_tokens += call_tokens
+                if call_tokens:
+                    yield {"type": "usage", "tokens": turn_tokens}
                 # An error this call recovered from (a rotated key, a retry,
                 # a trimmed history) is not an interruption. Left set, it
                 # stamped "[Response interrupted]" on complete replies.
@@ -14764,6 +14863,7 @@ def _generate_turn(r: redis.Redis, args: dict):
                 "ms": ms,
                 "is_error": is_error,
                 "preview": result[:300],
+                **work_steps_payload(name, chat_id),   # the live checklist, for static/progress.js
             }
 
             responses.append(types.Part.from_function_response(
@@ -14791,6 +14891,16 @@ def _generate_turn(r: redis.Redis, args: dict):
         elif forced_handin[0] and handin in called_tools and forced_handin[0] != "done":
             # Handed in: the requirement lifts, so the model can close.
             forced_handin[0] = "done"
+            client, chat_session = rebuild(model, key_idx)
+
+        # Out of time (and not a build, which has its own budget): one last call with no tools, for the wrap-up.
+        if (not build and not time_up[0] and not cancelled()
+                and time.monotonic() - turn_started >= turn_seconds):
+            time_up[0] = True
+            logger.info("Chat %s used its %ds time budget; wrapping up", chat_id, turn_seconds)
+            responses.append(types.Part.from_text(text=TIME_UP_NOTE))
+            yield {"type": "status", "text": "Wrapping up: this reply has used its time…"}
+            budget = iteration + 1
             client, chat_session = rebuild(model, key_idx)
 
         # Feeding the results back IS the next request. This is the loop.
