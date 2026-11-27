@@ -75,6 +75,8 @@ genui/node_modules/
 relay.log
 # what auto_pull's last update did (safe updates; read by the doctor)
 auto_pull.state.json
+# self-repair workspaces (git worktrees of a proposed fix)
+.heal/
 
 # The full-stack audit maps live weaknesses: kept local, never published
 docs/STELLAR_AUDIT.md

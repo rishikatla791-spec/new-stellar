@@ -438,6 +438,38 @@ CREATE TABLE IF NOT EXISTS doctor_actions (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_doctor_actions_key ON doctor_actions (check_key, created_at);
+-- Self-repair (section 6): crashes that look like bugs in our code, grouped by kind and function.
+CREATE TABLE IF NOT EXISTS crashes (
+    signature TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    path TEXT NOT NULL,
+    function TEXT NOT NULL,
+    line INTEGER,
+    message TEXT,
+    trace TEXT,
+    count INTEGER NOT NULL DEFAULT 1,
+    first_seen TEXT NOT NULL DEFAULT (datetime('now')),
+    last_seen TEXT NOT NULL DEFAULT (datetime('now')),
+    muted_until TEXT
+);
+-- A proposed fix for one crash: queued, working, waiting_sandbox, ready (waits for an admin),
+-- approved (branch pushed for review), rejected, not_fixed, needs_person (security code).
+CREATE TABLE IF NOT EXISTS repair_jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    signature TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'queued',
+    title TEXT NOT NULL,
+    diagnosis TEXT,
+    branch TEXT,
+    diff TEXT,
+    proof TEXT,
+    why TEXT,
+    decided_by INTEGER,
+    decided_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_repair_jobs_signature ON repair_jobs (signature, status);
 
 CREATE TABLE IF NOT EXISTS push_subscriptions (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,

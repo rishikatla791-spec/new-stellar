@@ -35,6 +35,11 @@
       <h4>Recently back to normal</h4>
       <ul id="operations-resolved"></ul>
       <p class="admin-note">Stellar checks itself every minute. For known problems it tries a safe fix first (clean up disk by the retention rules, make a backup, stop a stuck reply, pause scheduled tasks while every model is out of quota), at most three times an hour each, and never touches users' data. Anything it cannot fix is alerted to admins once when confirmed and once when it is over.</p></div>
+    <div class="ops-detail ops-doctor" id="repairs"><h3>Self-repair</h3>
+      <p class="admin-note">When the same crash in Stellar's code happens three times, Stellar writes a test that reproduces it and the smallest fix, and proves both in a locked-down container. The fix waits here for you. Approve pushes its branch for review; nothing is merged or deployed until you merge it. It never touches sign-in, keys, sessions, permissions or the sandbox walls.</p>
+      <ul id="repairs-jobs"></ul>
+      <h4>Crashes it has noticed</h4>
+      <ul id="repairs-crashes"></ul></div>
     <p class="admin-note" id="operations-checked"></p>
   </section>
 
@@ -151,6 +156,7 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='operations.js') }}"></script>
+<script src="{{ url_for('static', filename='repairs.js') }}"></script>
 <script>
 (function () {
   const CSRF = document.querySelector('meta[name="csrf-token"]').content;

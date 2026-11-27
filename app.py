@@ -13553,6 +13553,10 @@ def apply_safe_fixes(app, db, findings: list[dict]) -> dict[str, tuple[int, str]
 
 def run_doctor(app, force: bool = False):
     """One round of checks, at most once a minute across all workers. Returns what it told the admins."""
+    try:
+        flush_crashes(app)                   # every worker writes down its own crashes (section 6)
+    except Exception:
+        logger.warning("could not write down crashes", exc_info=False)
     now = time.time()
     if not force and now - _DOCTOR_LAST_RUN[0] < DOCTOR_INTERVAL:
         return None
@@ -13582,6 +13586,10 @@ def run_doctor(app, force: bool = False):
                 logger.exception("doctor: could not alert about %s", incident.get("check_key"))
         if told:
             logger.warning("doctor: %s", "; ".join(f"{k} {i.get('check_key')}" for k, i in told))
+    try:
+        heal_tick(app)                       # self-repair, section 6
+    except Exception:
+        logger.warning("self-repair tick failed", exc_info=False)
     return told
 
 
@@ -13594,6 +13602,215 @@ def doctor_report(db) -> dict:
                 f"SELECT {cols} FROM incidents WHERE status = 'resolved' ORDER BY id DESC LIMIT 10").fetchall()],
             "actions": [dict(r) for r in db.execute(
                 "SELECT check_key, action, ok, helped, created_at FROM doctor_actions ORDER BY id DESC LIMIT 10").fetchall()]}
+
+
+# ---------------------------------------------------------------------
+# Self-repair (self-healing, section 6): recurring crashes become proposed
+# fixes, proven in a locked-down container, that an administrator approves.
+# The mechanics are in heal.py; this wires them to the database, Gemini,
+# the scheduler and the Admin page. Nothing here merges or deploys.
+# ---------------------------------------------------------------------
+import collections as _collections  # noqa: E402
+import heal as HEAL  # noqa: E402
+
+_CRASH_QUEUE: _collections.deque = _collections.deque(maxlen=200)
+HEAL_RETRY_WAITING = 30 * 60          # a job waiting for the sandbox is tried again after this
+
+
+class CrashRecorder(logging.Handler):
+    """Notices logged exceptions that look like bugs in our code. Only queues them (cheap, no
+    database): the scheduler writes them down, so a crash mid-transaction cannot deadlock here."""
+
+    def __init__(self):
+        super().__init__(logging.ERROR)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            exc = record.exc_info[1] if record.exc_info else None
+            if exc is not None:
+                crash = HEAL.crash_from_exception(exc, PROJECT_ROOT)
+                if crash is not None:
+                    _CRASH_QUEUE.append(crash)
+        except Exception:
+            pass                                 # a recorder must never break logging
+
+
+def flush_crashes(app) -> int:
+    """Write queued crashes into the crashes table (every worker, every scheduler tick)."""
+    taken = []
+    while _CRASH_QUEUE:
+        try:
+            taken.append(_CRASH_QUEUE.popleft())
+        except IndexError:
+            break
+    if not taken:
+        return 0
+    with app.app_context():
+        db = get_db()
+        for c in taken:
+            db.execute(
+                "INSERT INTO crashes (signature, kind, path, function, line, message, trace) VALUES (?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT(signature) DO UPDATE SET count = count + 1, last_seen = datetime('now'),"
+                " line = excluded.line, message = excluded.message, trace = excluded.trace",
+                (c.signature, c.kind, c.path, c.function, c.line, redact_secrets(c.message), redact_secrets(c.trace)))
+        db.commit()
+    return len(taken)
+
+
+def _crash_of(row) -> "HEAL.Crash":
+    return HEAL.Crash(row["signature"], row["kind"], row["path"], row["function"], row["line"] or 0,
+                      row["message"] or "", row["trace"] or "")
+
+
+def _heal_set(db, job_id: int, **fields) -> None:
+    cols = ", ".join(f"{k} = ?" for k in fields)
+    db.execute(f"UPDATE repair_jobs SET {cols}, updated_at = datetime('now') WHERE id = ?", (*fields.values(), job_id))
+    db.commit()
+
+
+def _heal_mute(db, signature: str, days: int = HEAL.MUTE_DAYS) -> None:
+    db.execute("UPDATE crashes SET muted_until = datetime('now', ?) WHERE signature = ?", (f"+{days} days", signature))
+    db.commit()
+
+
+def _heal_tell(db, title: str, body: str) -> None:
+    for row in db.execute("SELECT id FROM users WHERE is_admin = 1").fetchall():
+        try:
+            notify_user(row["id"], title, body, url="/admin", tag="self-repair")
+        except Exception:
+            logger.exception("self-repair: could not notify admin %s", row["id"])
+
+
+def _heal_ask(prompt: str) -> dict:
+    """One JSON answer from the main model, with the usual key discipline."""
+    def call(client, model):
+        return client.models.generate_content(model=model, contents=prompt, config=types.GenerateContentConfig(
+            system_instruction=HEAL.SYSTEM, response_mime_type="application/json"))
+    return HEAL.parse_json(_tool_model_call(TIER_MODELS["core"][0], call, fallback=TIER_MODELS["swift"][0]).text)
+
+
+def _committed_source(path: str) -> str:
+    """The file as committed: the healer works on approved code, never on uncommitted edits."""
+    return HEAL.git(PROJECT_ROOT, "show", f"HEAD:{path}")
+
+
+def open_repair_jobs(db) -> list[int]:
+    """Queue a repair for each crash seen often enough, within the daily limit. Returns new job ids."""
+    made = []
+    today = db.execute("SELECT COUNT(*) FROM repair_jobs WHERE created_at >= datetime('now', '-1 day')").fetchone()[0]
+    rows = db.execute(
+        "SELECT c.* FROM crashes c WHERE c.count >= ? AND (c.muted_until IS NULL OR c.muted_until < datetime('now'))"
+        " AND NOT EXISTS (SELECT 1 FROM repair_jobs j WHERE j.signature = c.signature"
+        "                 AND j.status IN ('queued', 'working', 'waiting_sandbox', 'ready', 'approved', 'needs_person'))"
+        " ORDER BY c.count DESC", (HEAL.REPEATS_BEFORE_REPAIR,)).fetchall()
+    for row in rows:
+        if today + len(made) >= HEAL.MAX_REPAIRS_PER_DAY:
+            break
+        title = f"{row['kind']} in {row['function']} ({row['count']} times)"
+        cur = db.execute("INSERT INTO repair_jobs (signature, title) VALUES (?, ?)", (row["signature"], title))
+        made.append(cur.lastrowid)
+    db.commit()
+    return made
+
+
+def run_repair_job(app, job_id: int, ask=None, sandbox=None) -> str:
+    """Take one job as far as it can go. Returns the status it ended in."""
+    ask = ask or _heal_ask
+    with app.app_context():
+        db = get_db()
+        job = db.execute("SELECT * FROM repair_jobs WHERE id = ?", (job_id,)).fetchone()
+        row = db.execute("SELECT * FROM crashes WHERE signature = ?", (job["signature"],)).fetchone()
+        crash = _crash_of(row)
+        try:
+            source = _committed_source(crash.path)
+        except RuntimeError as exc:
+            _heal_set(db, job_id, status="not_fixed", why=f"could not read {crash.path}: {exc}"[:500])
+            return "not_fixed"
+        func = HEAL.function_source(source, crash.function)
+        if func is None:
+            _heal_set(db, job_id, status="not_fixed", why=f"{crash.function} is not in the committed {crash.path}")
+            _heal_mute(db, crash.signature)
+            return "not_fixed"
+        if HEAL.touches_security(crash.function, func):
+            _heal_set(db, job_id, status="needs_person",
+                      why="This function deals with sign-in, keys, sessions, permissions or the sandbox walls, "
+                          "so the healer does not touch it. A person should look at the crash.")
+            _heal_tell(db, f"Stellar: a crash needs you ({job['title']})",
+                       "It is in security-related code, which Stellar never repairs itself. Details in Admin.")
+            return "needs_person"
+        run = sandbox or HEAL.docker_sandbox(_docker, PROJECT_ROOT)
+        _heal_set(db, job_id, status="working")
+        try:
+            if sandbox is None:
+                _docker().ping()                 # no sandbox, no model call: nothing would be proven
+            proposal = ask(HEAL.build_prompt(crash, func))
+        except Exception as exc:
+            _heal_set(db, job_id, status="waiting_sandbox", why=f"waiting: {type(exc).__name__}: {exc}"[:500])
+            return "waiting_sandbox"
+        why, patched = HEAL.check_proposal(proposal, crash, source)
+        diagnosis = str(proposal.get("diagnosis") or "")[:2000] if isinstance(proposal, dict) else ""
+        if why:
+            _heal_set(db, job_id, status="not_fixed", why=why, diagnosis=diagnosis)
+            _heal_mute(db, crash.signature)
+            return "not_fixed"
+        work, branch = HEAL.make_workspace(PROJECT_ROOT, job_id, crash)
+        try:
+            result = HEAL.prove(work, crash, patched, proposal["test_code"], job_id, run)
+        except Exception as exc:
+            HEAL.remove_workspace(PROJECT_ROOT, work, branch)
+            _heal_set(db, job_id, status="waiting_sandbox", diagnosis=diagnosis,
+                      why=f"the sandbox could not run the tests: {type(exc).__name__}: {exc}"[:500])
+            return "waiting_sandbox"
+        proof = json.dumps({k: v for k, v in result.items() if k != "ok"})[:12000]
+        if not result["ok"]:
+            HEAL.remove_workspace(PROJECT_ROOT, work, branch)
+            _heal_set(db, job_id, status="not_fixed", why=result["why"], diagnosis=diagnosis, proof=proof)
+            _heal_mute(db, crash.signature)
+            return "not_fixed"
+        try:
+            diff = HEAL.commit_fix(PROJECT_ROOT, work, branch, crash, diagnosis)
+        finally:
+            HEAL.remove_workspace(PROJECT_ROOT, work, branch, delete_branch=False)
+        _heal_set(db, job_id, status="ready", diagnosis=diagnosis, proof=proof, branch=branch, diff=diff)
+        _heal_tell(db, f"Stellar fixed a recurring crash: {job['title']}",
+                   "The fix and its proof are waiting for your approval in Admin. Nothing is live until you merge it.")
+        return "ready"
+
+
+def heal_tick(app) -> None:
+    """Called by the doctor once a minute: queue repairs, start at most one."""
+    with app.app_context():
+        db = get_db()
+        open_repair_jobs(db)
+        if db.execute("SELECT 1 FROM repair_jobs WHERE status = 'working' AND updated_at >= datetime('now', '-1 hour')"
+                      ).fetchone():
+            return                               # one at a time
+        job = db.execute(
+            "SELECT id FROM repair_jobs WHERE status = 'queued' OR (status = 'waiting_sandbox'"
+            " AND updated_at < datetime('now', ?)) ORDER BY id LIMIT 1", (f"-{HEAL_RETRY_WAITING} seconds",)).fetchone()
+        if not job:
+            return
+        _heal_set(db, job["id"], status="working")
+    threading.Thread(target=_run_repair_safely, args=(app, job["id"]), name=f"heal-{job['id']}", daemon=True).start()
+
+
+def _run_repair_safely(app, job_id: int) -> None:
+    try:
+        run_repair_job(app, job_id)
+    except Exception as exc:
+        logger.warning("self-repair job %s failed: %s", job_id, exc)
+        with app.app_context():
+            _heal_set(get_db(), job_id, status="not_fixed", why=f"the healer itself failed: {type(exc).__name__}"[:500])
+
+
+def repairs_report(db) -> dict:
+    jobs = [dict(r) for r in db.execute(
+        "SELECT id, status, title, diagnosis, branch, diff, why, created_at, updated_at, decided_at"
+        " FROM repair_jobs ORDER BY id DESC LIMIT 20").fetchall()]
+    crashes = [dict(r) for r in db.execute(
+        "SELECT kind, path, function, message, count, last_seen, muted_until FROM crashes ORDER BY last_seen DESC LIMIT 10"
+    ).fetchall()]
+    return {"jobs": jobs, "crashes": crashes, "repeats_before_repair": HEAL.REPEATS_BEFORE_REPAIR}
 
 
 # The longest a Gemini request may go without sending anything. Seen live:
@@ -16817,6 +17034,42 @@ def runtime_capabilities():
     return response
 
 
+@admin_bp.get("/api/admin/repairs")
+@require_admin
+def admin_repairs():
+    return jsonify(repairs_report(get_db()))
+
+
+@admin_bp.post("/api/admin/repairs/<int:job_id>/approve")
+@require_admin
+def admin_repair_approve(job_id: int):
+    """Approve = push the fix's branch for review. It never merges or deploys: a person does."""
+    db = get_db()
+    job = db.execute("SELECT * FROM repair_jobs WHERE id = ?", (job_id,)).fetchone()
+    if job is None or job["status"] != "ready":
+        return jsonify({"error": "Only a fix that is ready can be approved."}), 409
+    note = (f"Pushed {job['branch']} for review. Merge it when you are happy."
+            if HEAL.push_branch(PROJECT_ROOT, job["branch"]) else
+            f"Approved, but the push failed; run: git push origin {job['branch']}")
+    _heal_set(db, job_id, status="approved", decided_by=g.user["id"], decided_at=time.strftime("%Y-%m-%d %H:%M:%S"),
+              why=note)
+    return jsonify({"status": "approved", "note": note})
+
+
+@admin_bp.post("/api/admin/repairs/<int:job_id>/reject")
+@require_admin
+def admin_repair_reject(job_id: int):
+    db = get_db()
+    job = db.execute("SELECT * FROM repair_jobs WHERE id = ?", (job_id,)).fetchone()
+    if job is None or job["status"] not in ("ready", "needs_person", "not_fixed", "waiting_sandbox", "queued"):
+        return jsonify({"error": "This repair cannot be rejected now."}), 409
+    if job["branch"]:
+        HEAL.git(PROJECT_ROOT, "branch", "-D", job["branch"], check=False)
+    _heal_mute(db, job["signature"])
+    _heal_set(db, job_id, status="rejected", decided_by=g.user["id"], decided_at=time.strftime("%Y-%m-%d %H:%M:%S"))
+    return jsonify({"status": "rejected"})
+
+
 @admin_bp.get("/api/admin/health")
 @require_admin
 def operations_health():
@@ -18452,6 +18705,10 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(chat_bp)
     app.register_blueprint(terminal_bp)
     app.register_blueprint(admin_bp)
+    if not any(isinstance(h, CrashRecorder) for h in logger.handlers):
+        logger.addHandler(CrashRecorder())           # self-repair notices our own crashes
+    if not any(isinstance(h, CrashRecorder) for h in app.logger.handlers):
+        app.logger.addHandler(CrashRecorder())       # and unhandled errors in requests
 
     @app.route("/")
     def index():

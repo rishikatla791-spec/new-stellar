@@ -16,7 +16,9 @@
 .system-card.is-limited .system-dot { background: var(--warn); box-shadow: none; }
 .system-card.is-limited .system-line { color: var(--warn); }
 .system-card .system-sub { line-height: 1.5; }
-/* the doctor (self-healing, section 2) */
+/* the doctor (self-healing, section 2) and self-repair (section 6) */
+.ops-doctor .repair-diff { max-height: 320px; overflow: auto; margin: 6px 0; padding: 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); font: 12px/1.5 ui-monospace, monospace; white-space: pre; color: var(--text-dim); }
+.ops-doctor .repair-actions { display: flex; gap: 8px; margin-top: 6px; }
 .ops-doctor h4 { margin: 14px 0 6px; font-size: 13px; font-weight: 600; color: var(--text); }
 .ops-doctor .incident { margin-bottom: 10px; }
 .ops-doctor .incident strong { color: var(--ops-warn); }
