@@ -10,7 +10,8 @@ It works like an agent, not a chatbot: it plans a task, shows a live
 checklist while it works, keeps every reply inside a time budget, and knows
 its own skills and tools by name. It also looks after itself: every minute
 it checks its own health, fixes the problems it safely can, rolls back an
-update that breaks the site, and tells the administrators about the rest
+update that breaks the site, proposes proven fixes for its own recurring
+bugs, and tells the administrators about the rest
 (see [Self-healing](#self-healing)).
 
 The app wears Rishi's own design identity: the colour tokens, type, icons,
@@ -197,6 +198,19 @@ Stellar watches itself so a problem is found by Stellar, not by a user.
   and key pages before and after installing a new commit. A commit that does
   not compile, does not start, or breaks a page is rolled back at once to
   the version that was serving, and is not retried until a new commit lands.
+- **Smarter failures.** When a tool fails, Stellar is told what kind of
+  failure it was (quota, timeout, sandbox down, not found, no permission...)
+  and what to do about it. The exact call that already failed twice in one
+  reply is not run a third time.
+- **Self-repair, with your approval** (`heal.py`). When the same crash in
+  Stellar's own code happens three times, Stellar asks the model for a
+  diagnosis, a test that reproduces the crash and the smallest fix. The fix
+  must stay inside the one function that crashed, and code about sign-in,
+  keys, sessions or permissions is never touched. In a locked-down container
+  (no network, no privileges) the test has to fail before the fix and pass
+  after it, with the core tests still passing. Only then is the fix committed
+  on a `heal/...` branch and shown in Admin. Approve pushes the branch for
+  review; nothing is merged or deployed until a person merges it.
 
 ## The exam
 
@@ -225,7 +239,7 @@ GitHub Actions runs the suite on every push (`.github/workflows/ci.yml`).
 Unit tests run with the standard library, no pytest needed:
 
 ```bash
-.venv/Scripts/python.exe -m unittest tests.test_doctor tests.test_doctor_fixes tests.test_safe_updates tests.test_turn_progress_budget
+.venv/Scripts/python.exe -m unittest tests.test_doctor tests.test_doctor_fixes tests.test_safe_updates tests.test_tool_failures tests.test_heal tests.test_turn_progress_budget
 ```
 
 Focused reliability regressions run with `python tests/test_reliability.py`
@@ -249,7 +263,7 @@ gateway configuration, browser image setup and verification commands.
 | Live checklist and model names | `static/progress.js`, `static/model-names.js` |
 | Skills Stellar knows | `skills/` |
 | The exam | `evals/` |
-| Self-healing: the doctor and safe updates | `app.py` (`run_doctor`), `deploy/auto_pull.py` |
+| Self-healing: the doctor, safe updates, self-repair | `app.py` (`run_doctor`), `deploy/auto_pull.py`, `heal.py` |
 | The public landing page | `templates/landing.html`, `static/landing/` (see `docs/DESIGN.md`) |
 | Chess board and engine | `app.py` (`setup_engine.py` downloads Stockfish, optional) |
 | SSH access to a chat's sandbox | `ssh_gateway.py` |
