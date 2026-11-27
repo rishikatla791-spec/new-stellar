@@ -1,7 +1,9 @@
 /* The pieces of Stellar's look that need a script (main.js stays as it is):
 
-   - Home: the orbit with its star, a greeting for the time of day, and four
-     starter cards. Built into main.js's empty chat when it appears.
+   - Home, in Rishi's brand identity (2026-11-27): the live 3D orb, the date,
+     a greeting with his name that rises word by word, a rolling verb, a slot
+     the composer moves into (stellar.js), and a row of starters. Built into
+     main.js's empty chat when it appears.
    - The star in the composer opens the model menu: search, Auto, and the
      models this server's keys can use, saved as the same preferred_model as
      Settings.
@@ -214,21 +216,79 @@
   }
 
   /* --- Home ---------------------------------------------------------------- */
-  const CARDS = [
-    { key: "build", title: "Build a website", sub: "Turn your ideas into live websites",
-      text: "Build me a website for ", icon: '<path d="M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5M13.5 5l-3 14"/>' },
-    { key: "code", title: "Run code", sub: "Execute and debug instantly",
-      text: "Write and run a Python script that ", icon: '<path d="M4 4.5h16v15H4zM8 9l3 3-3 3"/>' },
-    { key: "image", title: "Create images", sub: "Bring your ideas to life",
-      text: "Make an image of ", icon: '<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><circle cx="9" cy="9.5" r="1.6"/><path d="M4 17l5-5 4 4 2.5-2.5L20 18"/>' },
-    { key: "deploy", title: "Deploy", sub: "Publish your projects",
-      text: "Deploy the site we built so I can share it", icon: '<path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 9.5a4.25 4.25 0 0 1-.25 8.5z"/><path d="M12 13.5v.01"/>' },
+  const ICONS_URL = (document.querySelector('link[href*="identity/brand.css"]') || {}).href
+    ? document.querySelector('link[href*="identity/brand.css"]').href.replace(/brand\.css.*$/, "icons.svg") : "";
+  const STARTERS = [
+    { icon: "i-rocket", title: "Build and host a site", text: "Build and deploy a website for " },
+    { icon: "i-globe", title: "Research with sources", text: "Search the web for " },
+    { icon: "i-layers", title: "Make a slide deck", text: "Make a slide deck about " },
+    { icon: "i-chart", title: "Analyse a spreadsheet", text: "Analyse this spreadsheet and tell me " },
+    { icon: "i-clock", title: "Schedule a task", text: "Every day at 9am, " },
   ];
-  const ARROW = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M5 12h14M13.5 6.5L19 12l-5.5 5.5"/></svg>';
 
   function greeting() {
     const h = new Date().getHours();
     return h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+  }
+
+  /* "Rishi Katla" -> "Rishi"; an email becomes its name part. */
+  function firstName() {
+    const raw = ((document.getElementById("main") || {}).dataset || {}).userName || "";
+    const word = raw.trim().replace(/@.*/, "").split(/[\s._-]+/).filter(Boolean)[0] || "";
+    return word ? word[0].toUpperCase() + word.slice(1) : "";
+  }
+
+  function icon(id) {
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("class", "ln-i is-sm");
+    svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS(SVG, "use");
+    use.setAttribute("href", `${ICONS_URL}#${id}`);
+    svg.appendChild(use);
+    return svg;
+  }
+
+  function orb(cls, kind, style) {
+    const wrap = el("div", `home-orb ${cls}`);
+    wrap.setAttribute("aria-hidden", "true");
+    const o = el("div", "ln-orb3d ln-float");
+    o.dataset.orb = kind || "";
+    o.setAttribute("style", style);
+    wrap.appendChild(o);
+    return wrap;
+  }
+
+  /* Words rise from behind a mask (brand.css .ln-w/.ln-wi), the name in the key gradient. */
+  function splitHeadline(h, parts) {
+    let n = 0;
+    parts.forEach(([text, cls]) => {
+      const host = cls ? el("span", cls) : h;
+      text.split(/\s+/).filter(Boolean).forEach((word, i, all) => {
+        const w = el("span", "ln-w");
+        w.setAttribute("aria-hidden", "true");
+        const wi = el("span", "ln-wi", word);
+        wi.style.setProperty("--n", n++);
+        w.appendChild(wi);
+        host.appendChild(w);
+        if (i < all.length - 1 || !cls) host.appendChild(document.createTextNode(" "));
+      });
+      if (cls) h.appendChild(host);
+    });
+    h.prepend(el("span", "ln-sr", parts.map((p) => p[0]).join(" ")));
+  }
+
+  /* The verb in the subline swaps every few seconds (similar lengths, so nothing jumps). */
+  const VERBS = ["build", "ship", "plan", "fix"];
+  let verbTimer = 0;
+  function rollVerb(span) {
+    clearInterval(verbTimer);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let i = 0;
+    verbTimer = setInterval(() => {
+      if (!span.isConnected) { clearInterval(verbTimer); return; }
+      span.classList.add("is-out");
+      setTimeout(() => { i = (i + 1) % VERBS.length; span.textContent = VERBS[i]; span.classList.remove("is-out"); }, 260);
+    }, 2600);
   }
 
   function prefill(text) {
@@ -244,53 +304,60 @@
     if (empty.dataset.looked) return;
     empty.dataset.looked = "1";
     const stage = el("div", "home-stage");
-    stage.appendChild(el("div", "home-art"));
-    stage.appendChild(el("p", "home-eyebrow", greeting()));
-    const h = el("h1", "home-title", "How can I help ");
-    h.appendChild(el("span", "home-you", "you "));
-    h.appendChild(el("span", "home-today", "today?"));
-    stage.appendChild(h);
-    stage.appendChild(el("p", "home-sub", "Build, code, create, and explore — all in one place."));
-    const grid = el("div", "home-cards");
-    CARDS.forEach((c) => {
-      const b = el("button", `home-card card-${c.key}`);
-      b.type = "button";
-      b.innerHTML = `<svg class="home-card-icon" viewBox="0 0 24 24" aria-hidden="true">${c.icon}</svg>`;
-      b.appendChild(el("span", "home-card-title", c.title));
-      const sub = el("span", "home-card-sub", c.sub);
-      sub.insertAdjacentHTML("beforeend", ARROW);
-      b.appendChild(sub);
-      b.addEventListener("click", () => prefill(c.text));
-      grid.appendChild(b);
-    });
-    stage.appendChild(grid);
-    empty.replaceChildren(stage);
-    fit();
-  }
+    stage.setAttribute("data-depth-scene", "26");
 
-  /* The stage is drawn at the design's own size (1352x765, the area above
-     the composer at 1672x940) and scaled down when the window is smaller. */
-  function fit() {
-    const box = document.getElementById("messages");
-    if (!box || window.matchMedia("(max-width: 767px)").matches) return;
-    const s = Math.min(1, box.clientWidth / 1120, box.clientHeight / 765);
-    box.style.setProperty("--home-scale", s.toFixed(4));
+    const plate = el("div", "home-plate");
+    plate.setAttribute("aria-hidden", "true");
+    plate.append(el("div", "ln-field-bg"), el("div", "ln-horizon"));
+    stage.appendChild(plate);
+    stage.appendChild(orb("orb-night", "night", "--fdur:7s;--fdelay:-3s"));
+    stage.appendChild(orb("orb-tiny", "", "--fdur:6s;--fdelay:-1s;--fy:-10px"));
+
+    const copy = el("div", "home-copy");
+    copy.appendChild(orb("orb-main", "", "--fdur:9s;--fy:-14px"));
+    const date = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+    copy.appendChild(el("p", "ln-eyebrow home-date", date.replace(",", " ·")));
+
+    const h = el("h1", "home-hello");
+    h.setAttribute("data-ln-split", "");
+    h.dataset.lnDone = "1";            // already split here, so brand.js leaves it alone
+    const name = firstName();
+    splitHeadline(h, name ? [[`${greeting()},`], [`${name}.`, "ln-key is-grad"]] : [[`${greeting()}.`]]);
+    copy.appendChild(h);
+
+    const sub = el("p", "ln-lede home-lede", "What should Stellar ");
+    const verb = el("span", "ln-key home-verb", VERBS[0]);
+    sub.append(verb, " next?");
+    copy.appendChild(sub);
+
+    // The composer moves onto this slot while Home shows (stellar.js); the form itself never leaves its place.
+    const slot = el("div", "home-slot");
+    slot.setAttribute("aria-hidden", "true");
+    copy.appendChild(slot);
+
+    const row = el("div", "home-starters");
+    STARTERS.forEach((s) => {
+      const b = el("button", "ln-chip home-starter");
+      b.type = "button";
+      b.append(icon(s.icon), s.title);
+      b.addEventListener("click", () => prefill(s.text));
+      row.appendChild(b);
+    });
+    copy.appendChild(row);
+    stage.appendChild(copy);
+    empty.replaceChildren(stage);
+
+    requestAnimationFrame(() => requestAnimationFrame(() => h.classList.add("is-in")));
+    rollVerb(verb);
+    if (window.LnOrb) window.LnOrb.scan(stage);
+    document.dispatchEvent(new CustomEvent("stellar:home"));
   }
-  window.addEventListener("resize", fit);
 
   /* Home is lit while the home screen shows and no panel is open. */
-  const homeLink = document.getElementById("new-chat");
+  const homeLink = document.getElementById("nav-home") || document.getElementById("new-chat");
   function markHome() {
     if (homeLink) homeLink.classList.toggle("is-on", !!document.getElementById("empty-state")
       && !document.querySelector(".side-link[data-panel][aria-expanded='true']"));
-  }
-
-  const chat = document.getElementById("main");
-  if (chat && !chat.querySelector(".brand-corner")) {
-    const corner = el("div", "brand-corner");
-    corner.setAttribute("aria-hidden", "true");
-    corner.innerHTML = "<span>STELLAR</span><span>IDEAS &rarr; REALITY</span>";
-    chat.appendChild(corner);
   }
 
   const messages = document.getElementById("messages");
@@ -302,13 +369,12 @@
     };
     new MutationObserver(look).observe(messages, { childList: true });
     look();
-    if (window.ResizeObserver) new ResizeObserver(fit).observe(messages);
   }
 
   /* --- the panel: Chat, Deploy, Files, Tools ------------------------------- */
   const panel = document.getElementById("side-panel");
   const panelTitle = document.getElementById("side-panel-title");
-  const TITLES = { chat: "Chats", deploy: "Deploy", files: "Files", tools: "Tools" };
+  const TITLES = { chat: "Chats", deploy: "Your projects", files: "Files", tools: "Tools" };
   const ICONS = {
     cloud: '<path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 9.5a4.25 4.25 0 0 1-.25 8.5z"/>',
     upload: '<path d="M12 16V5M7.5 9.5L12 5l4.5 4.5M5 19h14"/>',

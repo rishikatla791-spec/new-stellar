@@ -3,16 +3,28 @@
 {# A fixed frame: only its panes scroll (see .app-page in main.css). #}
 {% block html_class %} class="app-page"{% endblock %}
 
+{# The app wears Rishi's brand identity (2026-11-27): the #F6F6FF page, light scheme. #}
+{% block color_scheme %}<meta name="color-scheme" content="light">{% endblock %}
+{% block theme_color %}<meta name="theme-color" content="#F6F6FF">{% endblock %}
+
 {% block head %}
   {# The terminal library loads here only, not on the sign-in pages. #}
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/xterm.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='preview.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='operations.css') }}">
+  {# The identity kit (site-craft, identity/rishi), then Stellar's own layer on top. #}
+  <link rel="stylesheet" href="{{ url_for('static', filename='identity/fonts.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='identity/tokens.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='identity/palette.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='identity/brand.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='identity/orb.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='stellar.css') }}">
 {% endblock %}
 
 {% block body %}
+{% set ICONS = url_for('static', filename='identity/icons.svg') %}
 <a class="skip-link" href="#input">Skip to the message box</a>
-<div class="app">
+<div class="app" data-mode="chat">
 
   {# Phones: the sidebar is a drawer behind this bar's menu button. #}
   <header class="topbar">
@@ -31,55 +43,86 @@
   </header>
   <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
 
+  {# The rail: a white glass panel. It shows the side of the current workspace
+     (Chat or Projects, switched in the top bar by stellar.js). #}
   <aside id="sidebar" class="sidebar" aria-label="Stellar">
-    <div class="sidebar-head">
-      <svg class="logo-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0l1.6 10.4L24 12l-10.4 1.6L12 24l-1.6-10.4L0 12l10.4-1.6z"/></svg>
-      <span class="logo">STELLAR</span>
+    <div class="rail-top">
+      <a class="ln-brand" href="/" aria-label="Stellar home"><span class="ln-mark ln-orb-css" aria-hidden="true"></span>Stellar</a>
     </div>
 
-    <nav class="side-nav" aria-label="Main">
-      <button id="new-chat" class="side-link" type="button">
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 10.2L12 4l8 6.2V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg>
-        <span>Home</span>
-      </button>
-      <button id="nav-chat" class="side-link" type="button" data-panel="chat" aria-controls="side-panel" aria-expanded="false">
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-4 3v-3H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M9 11h.01M15 11h.01"/></svg>
-        <span>Chat</span>
-      </button>
-      <button id="nav-deploy" class="side-link" type="button" data-panel="deploy" aria-controls="side-panel" aria-expanded="false">
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 9.5a4.25 4.25 0 0 1-.25 8.5z"/><path d="M12 13.5v.01"/></svg>
-        <span>Deploy</span>
-      </button>
-      <button id="btn-terminal-toggle" class="side-link" type="button"
-              aria-controls="terminal-drawer" aria-expanded="false">
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="M8.5 10l2.5 2-2.5 2"/></svg>
-        <span>Terminal</span>
-      </button>
-      <button id="nav-preview" class="side-link" type="button" aria-controls="preview-pane" aria-expanded="false">
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg>
-        <span>Preview</span>
-      </button>
-      <button id="nav-files" class="side-link" type="button" data-panel="files" aria-controls="side-panel" aria-expanded="false">
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 7a1 1 0 0 1 1-1h4.5l2 2H19a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/></svg>
-        <span>Files</span>
-      </button>
-      <button id="nav-tools" class="side-link" type="button" data-panel="tools" aria-controls="side-panel" aria-expanded="false">
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="4.5" y="4.5" width="6" height="6" rx="1"/><rect x="13.5" y="4.5" width="6" height="6" rx="1"/><rect x="4.5" y="13.5" width="6" height="6" rx="1"/><rect x="13.5" y="13.5" width="6" height="6" rx="1"/></svg>
-        <span>Tools</span>
-      </button>
-      <button id="nav-settings" class="side-link" type="button">
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="2.8"/><path d="M12 3.5l1.4 2.1 2.5-.5.8 2.4 2.4.8-.5 2.5 2.1 1.4-2.1 1.4.5 2.5-2.4.8-.8 2.4-2.5-.5L12 20.5l-1.4-2.1-2.5.5-.8-2.4-2.4-.8.5-2.5L3.5 12l2.1-1.4-.5-2.5 2.4-.8.8-2.4 2.5.5z"/></svg>
-        <span>Settings</span>
-      </button>
-    </nav>
+    <button id="new-chat" class="ln-btn is-sm rail-new" type="button">
+      <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-plus"/></svg><span>New chat</span>
+    </button>
 
-    {# Green while /healthz answers (look.js). #}
-    <div class="sidebar-foot">
-      <div class="system-card" id="runtime-system-card">
-        <span class="system-line"><span class="system-dot" aria-hidden="true"></span><span id="runtime-system-state">Checking services…</span></span>
-        <span class="system-sub" id="runtime-system-detail">Checking available features.</span>
-        <svg class="system-pulse" viewBox="0 0 32 16" width="28" height="14" aria-hidden="true"><path d="M1 9h9l2.2-6 3.4 11 2.6-8 1.6 3H31"/></svg>
+    {# Chat: talk to Stellar. The chat list stays in view (main.js fills it). #}
+    <div class="rail-mode rail-chat">
+      <nav class="side-nav" aria-label="Chat">
+        <span class="nav-pill" aria-hidden="true"></span>
+        <button id="nav-home" class="side-link" type="button">
+          <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-home"/></svg><span>Home</span>
+        </button>
+        <button id="nav-scheduled" class="side-link" type="button">
+          <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-clock"/></svg><span>Scheduled</span>
+        </button>
+        <button id="nav-tools" class="side-link" type="button" data-panel="tools" aria-controls="side-panel" aria-expanded="false">
+          <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-grid"/></svg><span>Tools</span>
+        </button>
+      </nav>
+      <p class="rail-label">Chats</p>
+      {# Filled by main.js from GET /api/chats. #}
+      <nav class="chat-nav" aria-label="Your chats">
+        <ul id="chat-list" class="chat-list"></ul>
+      </nav>
+    </div>
+
+    {# Projects: what Stellar builds and hosts. #}
+    <div class="rail-mode rail-projects">
+      <nav class="side-nav" aria-label="Projects">
+        <span class="nav-pill" aria-hidden="true"></span>
+        <button id="nav-deploy" class="side-link" type="button" data-panel="deploy" aria-controls="side-panel" aria-expanded="false">
+          <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-rocket"/></svg><span>Your projects</span>
+        </button>
+        <button id="nav-preview" class="side-link" type="button" aria-controls="preview-pane" aria-expanded="false">
+          <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-eye"/></svg><span>Preview</span>
+        </button>
+        <button id="btn-terminal-toggle" class="side-link" type="button"
+                aria-controls="terminal-drawer" aria-expanded="false">
+          <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-terminal"/></svg><span>Terminal</span>
+        </button>
+        <button id="nav-files" class="side-link" type="button" data-panel="files" aria-controls="side-panel" aria-expanded="false">
+          <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-folder"/></svg><span>Files</span>
+        </button>
+      </nav>
+      <p class="rail-note">Everything Stellar builds and hosts lives here. Open <b>Your projects</b> to wake, preview, roll back or delete an app.</p>
+    </div>
+
+    {# The account, with the live service status under the name (operations.js). #}
+    <div class="sidebar-foot rail-foot">
+      <div class="user-menu-wrap">
+        <button id="user-btn" class="user-btn me" type="button"
+                aria-haspopup="menu" aria-expanded="false" aria-controls="user-menu">
+          <span class="avatar" id="avatar" aria-hidden="true"></span>
+          <span class="me-text">
+            <b class="user-name">{{ display_name }}</b>
+            <small class="system-card" id="runtime-system-card"><span class="system-dot ln-dot" aria-hidden="true"></span><span id="runtime-system-state">Checking services…</span></small>
+          </span>
+          <span id="runtime-system-detail" class="sr-only">Checking available features.</span>
+        </button>
+        <div id="user-menu" class="menu user-menu" role="menu" hidden>
+          <button id="menu-settings" class="menu-item" type="button" role="menuitem">Settings</button>
+          {% if g.user and g.user["is_admin"] %}
+            <a class="menu-item" role="menuitem" href="{{ url_for('admin.admin_page') }}">Admin</a>
+          {% endif %}
+          <a class="menu-item" role="menuitem" href="{{ url_for('terminal.device_auth_page') }}">SSH access</a>
+          <form method="post" action="{{ url_for('auth.logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="menu-item" role="menuitem">Sign out</button>
+          </form>
+        </div>
       </div>
+      <button id="nav-settings" class="ibtn" type="button" aria-label="Settings">
+        <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-settings"/></svg>
+      </button>
     </div>
   </aside>
 
@@ -91,39 +134,29 @@
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
     </div>
-    <div class="side-section" data-section="chat">
-      {# Filled by main.js from GET /api/chats. #}
-      <nav class="chat-nav" aria-label="Your chats">
-        <ul id="chat-list" class="chat-list"></ul>
-      </nav>
-    </div>
+    {# Chats now live in the rail; this section stays for look.js's panel switching. #}
+    <div class="side-section" data-section="chat" hidden></div>
     <div class="side-section" data-section="deploy" hidden></div>
     <div class="side-section" data-section="files" hidden></div>
     <div class="side-section" data-section="tools" hidden></div>
   </aside>
 
-  <main class="chat" id="main">
-    <div id="runtime-notice" class="runtime-notice" role="status" hidden></div>
-    {# The account: an avatar at the top right, opening the same menu as before. #}
-    <div class="user-menu-wrap top-user">
-      <button id="user-btn" class="user-btn" type="button"
-              aria-haspopup="menu" aria-expanded="false" aria-controls="user-menu">
-        <span class="avatar" id="avatar" aria-hidden="true"></span>
-        <span class="user-name sr-only">{{ display_name }}</span>
-        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-      </button>
-      <div id="user-menu" class="menu user-menu" role="menu" hidden>
-        <button id="menu-settings" class="menu-item" type="button" role="menuitem">Settings</button>
-        {% if g.user and g.user["is_admin"] %}
-          <a class="menu-item" role="menuitem" href="{{ url_for('admin.admin_page') }}">Admin</a>
-        {% endif %}
-        <a class="menu-item" role="menuitem" href="{{ url_for('terminal.device_auth_page') }}">SSH access</a>
-        <form method="post" action="{{ url_for('auth.logout') }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="menu-item" role="menuitem">Sign out</button>
-        </form>
+  <main class="chat" id="main" data-user-name="{{ display_name }}">
+    {# The desktop top bar: where you are, and the workspace switch (stellar.js). #}
+    <div class="deskbar">
+      <span class="desk-title" id="desk-title">Home</span>
+      <div class="modes" role="tablist" aria-label="Workspace">
+        <span class="modes-pill" aria-hidden="true"></span>
+        <button type="button" role="tab" class="is-on" aria-selected="true" data-mode="chat" data-tip="Chat">
+          <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-chat"/></svg><span class="sr-only">Chat</span>
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-mode="projects" data-tip="Projects">
+          <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-code"/></svg><span class="sr-only">Projects</span>
+        </button>
       </div>
+      <span class="desk-end" aria-hidden="true"></span>
     </div>
+    <div id="runtime-notice" class="runtime-notice" role="status" hidden></div>
 
     {# A log: screen readers read it in order. Streaming text is not
        announced token by token; the status region below says when a reply
@@ -322,4 +355,7 @@
 <script src="{{ url_for('static', filename='look.js') }}"></script>
 <script src="{{ url_for('static', filename='preview.js') }}"></script>
 <script src="{{ url_for('static', filename='operations.js') }}"></script>
+<script src="{{ url_for('static', filename='identity/brand.js') }}"></script>
+<script src="{{ url_for('static', filename='identity/orb.js') }}"></script>
+<script src="{{ url_for('static', filename='stellar.js') }}"></script>
 {% endblock %}
