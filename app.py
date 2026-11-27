@@ -9510,16 +9510,67 @@ def _tool_model_call(model: str, call, fallback: str | None = None):
     raise RuntimeError(str(last)[:300] if last else f"no API key is available for {model}")
 
 
-def _model_view(result: str, row_id: int) -> str:
+# Self-healing, section 5: a failed tool comes back to the model with what kind of
+# failure it was and what to do about it, so it diagnoses instead of guessing.
+# First match wins; the patterns are matched against the lower-cased error text.
+TOOL_FAILURE_KINDS = (
+    ("stopped", ("stopped by the user",),
+     "The user pressed stop. Do not run it again unless they ask."),
+    ("repeated", ("already failed twice in this reply",),
+     "Doing the same thing a third time will fail again. Change the approach or report what is blocking."),
+    ("quota", ("429", "resource_exhausted", "quota", "rate limit", "too many requests"),
+     "This service is out of quota for now. Use another source or tool, or tell the user when it resets; "
+     "do not retry it now."),
+    ("timeout", ("timed out", "timeout", "deadline exceeded"),
+     "It took too long. Try a smaller piece of work or a different way; the same call is unlikely to pass."),
+    ("sandbox_down", ("docker is not", "docker not", "sandbox is not", "sandbox unavailable",
+                      "container is not running", "no runner"),
+     "The sandbox is down. You can still answer from the web and your own knowledge; tell the user code "
+     "cannot run right now."),
+    ("permission", ("permission denied", "forbidden", "not allowed", "unauthorized", "401", "403", "access denied"),
+     "Stellar is not allowed to do this. Do not try to get around it; tell the user what is needed."),
+    ("not_found", ("not found", "no such file", "does not exist", "404", "no such"),
+     "Check the name, path or id first (list or search for it), then try again with the right one."),
+    ("network", ("connection", "name or service not known", "unreachable", "dns", "ssl"),
+     "A network problem. Try once more later or use another source."),
+    ("bad_input", ("invalid", "missing", "required", "must be", "expected", "not a valid", "unknown action"),
+     "The arguments were wrong. Read the message, fix the arguments, then try again."),
+)
+TOOL_FAILURE_DEFAULT = ("unknown", "Read the message, work out why, and try a different way. After two or "
+                                   "three failed tries, stop and tell the user what blocked you.")
+REPEAT_FAILURE_LIMIT = 2
+
+
+def classify_tool_failure(text: str) -> tuple[str, str]:
+    """(kind, what to do) for a failed tool's message."""
+    low = (text or "").lower()
+    for kind, needles, hint in TOOL_FAILURE_KINDS:
+        if any(n in low for n in needles):
+            return kind, hint
+    return TOOL_FAILURE_DEFAULT
+
+
+def _call_fingerprint(name: str, arguments: dict) -> str:
+    """The same tool with the same arguments, whatever the narrated status says."""
+    operation = {k: v for k, v in (arguments or {}).items() if k != "status"}
+    return hashlib.sha256((name + json.dumps(operation, sort_keys=True, default=str)).encode()).hexdigest()
+
+
+def _model_view(result: str, row_id: int, failed_tool: str | None = None) -> str:
     """What the model is shown of a tool result.
 
     The full result is stored; the model sees the first TOOL_OUTPUT_LIMIT
     characters and a note telling it how to read the rest. A page of text
-    the model cannot get back to is a page it never saw.
+    the model cannot get back to is a page it never saw. A failure also
+    says what kind it was and what to do (section 5).
     """
+    note = ""
+    if failed_tool:
+        kind, hint = classify_tool_failure(result[:2000])
+        note = f"\n\n[{failed_tool} failed. Kind: {kind}. {hint}]"
     if len(result) <= TOOL_OUTPUT_LIMIT:
-        return result
-    return (result[:TOOL_OUTPUT_LIMIT]
+        return result + note
+    return note.lstrip() + "\n\n" + (result[:TOOL_OUTPUT_LIMIT]
             + f"\n\n[Output truncated: {len(result) - TOOL_OUTPUT_LIMIT:,} more "
               f"characters. The full output is stored as tool output #{row_id}. "
               f"Call read_tool_output(output_id={row_id}) to page through it, or "
@@ -13787,7 +13838,7 @@ def _openrouter_turn(database, chat_id: int, user_msg_id: int, user_text: str,
             yield {"type": "tool_end", "id": row_id, "name": name, "ms": ms,
                    "is_error": is_error, "preview": result[:300], **work_steps_payload(name, chat_id)}
             messages.append({"role": "tool", "tool_call_id": call_id,
-                             "content": json.dumps({'result':_model_view(result, row_id)[:20000], 'is_error':bool(is_error)})})
+                             "content": json.dumps({'result':_model_view(result, row_id, name if is_error else None)[:20000], 'is_error':bool(is_error)})})
         if build:
             messages.append({'role':'user','content':build.context_note()})
     return None, None
@@ -14272,6 +14323,22 @@ def _run_tool_interruptibly(name: str, arguments: dict, cancelled) -> tuple[str,
     own timeout. The thread gets its own app context, carrying over the
     request-scoped values tools read from g.
     """
+    # The no-locked-door rule (self-healing, section 5): the exact call that
+    # already failed twice in this reply is not run a third time.
+    failed_calls = g.setdefault("failed_calls", {})
+    fingerprint = _call_fingerprint(name, arguments)
+    if failed_calls.get(fingerprint, 0) >= REPEAT_FAILURE_LIMIT:
+        return (f"Not run: this exact {name} call already failed twice in this reply. "
+                "Change the arguments, use another tool, or tell the user what is blocking.", True)
+    result, is_error = _run_tool_thread(name, arguments, cancelled)
+    if is_error:
+        failed_calls[fingerprint] = failed_calls.get(fingerprint, 0) + 1
+    else:
+        failed_calls.pop(fingerprint, None)
+    return result, is_error
+
+
+def _run_tool_thread(name: str, arguments: dict, cancelled) -> tuple[str, bool]:
     app = current_app._get_current_object()
     carried = {k: getattr(g, k) for k in
                ("lab_user_id", "lab_chat_id", "stream_redis_url", "stream_emit",
@@ -14546,6 +14613,7 @@ def _generate_turn(r: redis.Redis, args: dict):
     # Their own key first, when they added one (gemini_keys reads this).
     g.user_gemini_key = user_gemini_key(database, args.get("user_id"))
     g.untrusted_seen = False
+    g.failed_calls = {}                  # the no-locked-door rule counts per reply
 
     query_id = args.get("_query_id") or ""
     redis_url = args.get("_redis_url") or current_app.config["REDIS_URL"]
@@ -15276,7 +15344,7 @@ def _generate_turn(r: redis.Redis, args: dict):
             }
 
             responses.append(types.Part.from_function_response(
-                name=name, response={"result": _model_view(result, row_id), "is_error": is_error}))
+                name=name, response={"result": _model_view(result, row_id, name if is_error else None), "is_error": is_error}))
 
         # Follow-ups typed while the tools ran go in with their results, so
         # the model can change course now instead of after it has finished.
