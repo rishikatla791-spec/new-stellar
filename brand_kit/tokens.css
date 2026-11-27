@@ -1,0 +1,150 @@
+/* Rishi's personal brand identity (created 2026-11-27).
+ *
+ * THE RULES RISHI SET (2026-11-27): the page background is #F6F6FF (soft-50), never dark blue. The soft colours are
+ * the main colour. No star or spark shapes anywhere. His nine dark colours are the ink: text, buttons, links, small panels. They are not page grounds.
+ *
+ * TWO KINDS OF COLOUR LIVE HERE. Keep them apart.
+ *  1. HIS COLOURS (--ln-*): the nine hexes Rishi chose. Written verbatim as sRGB hex. Never re-expressed as oklch(),
+ *     never color-mix()ed into a fill, never "improved". If a design needs another shade, derive a NEW token.
+ *  2. DERIVED COLOURS: the lavender scale, lines and grey-lavender text steps. Computed once in OKLCH (hue 288 for
+ *     lavender, 280 for text), checked with WCAG 2 and APCA on every ground, frozen as hex.
+ */
+
+:root {
+  /* ---------------------------------------------- 1. his colours: exact, never change */
+  --ln-night:   #020921;  /* main ink: headings, primary text, the dark button */
+  --ln-dusk:    #080D23;  /* ink on white cards, dark chips */
+  --ln-ink:     #0B1020;  /* code blocks, dark tooltips */
+  --ln-abyss:   #040515;  /* the night card (a small dark panel, never a page ground) */
+  --ln-void:    #01011A;  /* deepest shadow tint, wells inside a night card */
+  --ln-indigo:  #02024A;  /* deep end of gradients, pressed dark button */
+  --ln-ultra:   #04037A;  /* links, key-word gradient, hover of the dark button */
+  --ln-plum:    #26141D;  /* the one warm panel: a quote or testimonial card */
+  --ln-carbon:  #0C0C0C;  /* frames behind photos and video only */
+
+  /* ---------------------------------------------- 2. the soft colours: the main colour (full ramps of every colour: palette.css) */
+  --soft-50:  #F6F6FF;  /* PAGE BACKGROUND (html, body, theme-color) */
+  --soft-100: #EDECFF;  /* alternate sections, wells */
+  --soft-200: #DFDDFE;  /* soft: hero field, chips, footer */
+  --soft-300: #CECAFD;  /* soft: glow, illustration, selected fills */
+  --soft-400: #BAB4FB;  /* the soft colour itself: orbs, big shapes, button on a night card */
+  --soft-500: #A79DF8;  /* glow core, illustration */
+  --soft-600: #8F7FED;  /* input borders (3.3:1 on white), icons */
+  --soft-700: #7359DB;  /* MAIN BUTTON fill with a white label (5.02:1) */
+  --soft-800: #5639B1;  /* soft-colour TEXT and links (7.5:1 on the ground), button hover */
+  --soft-900: #361F77;  /* button press, deep lavender ink */
+  --soft-950: #1B0E41;  /* deepest soft */
+  --soft: var(--soft-400);
+
+  /* ---------------------------------------------- text on the ground (derived, hue 280; WCAG on #F6F6FF) */
+  --text-1: var(--ln-night);  /* headings, primary labels (18.4:1) */
+  --text-2: #2A2C42;          /* body copy (12.7:1) */
+  --text-3: #434560;          /* secondary, meta (8.7:1) */
+  --text-4: #585B7A;          /* captions, placeholders (6.1:1) */
+
+  /* ---------------------------------------------- lines (derived, hue 288) */
+  --line:        #D5D3F7;  /* hairlines, dividers, card edges */
+  --line-strong: #B4AFEE;  /* chip and control outlines */
+  --line-loud:   #8F7FED;  /* input borders (needs 3:1 against white) */
+
+  /* ---------------------------------------------- accents */
+  --spark: #FF7A45;   /* the warm accent colour: small dots and glows only, never text, never a star shape */
+  --spark-text: #B23A00; /* when ember must be read as text */
+  --ice:   #A8CFF7;   /* cool glint in illustration */
+  --rose:  #F7A8D8;   /* illustration only */
+
+  /* ---------------------------------------------- state (meaning only) */
+  --ok: #006D54;   --ok-soft: #D8F7EB;
+  --warn: #8B4800; --warn-soft: #FFEAD9;
+  --bad: #A91240;  --bad-soft: #FFE8EA;
+
+  /* ---------------------------------------------- roles (what components read) */
+  color-scheme: light;
+  --bg: var(--soft-50);
+  --bg-2: var(--soft-100);
+  --surface: #FFFFFF;
+  --surface-2: var(--soft-50);
+  --well: var(--soft-50);
+  --ink: var(--text-1);
+  --ink-body: var(--text-2);
+  --ink-soft: var(--text-3);
+  --ink-faint: var(--text-4);
+  --brand: var(--soft-700);
+  --brand-hover: var(--soft-800);
+  --brand-press: var(--soft-900);
+  --on-brand: #FFFFFF;
+  --brand-text: var(--soft-800);
+  --brand-soft: rgb(115 89 219 / .1);
+  --focus: var(--soft-800);
+  --pill: var(--ln-night);        /* the sliding nav pill */
+  --on-pill: #FFFFFF;
+
+  /* ---------------------------------------------- light, glass, shade */
+  --glow: 143 127 237;            /* lavender-600 as a triplet, for rgb(var(--glow) / a) */
+  --shade: 54 31 119;             /* lavender-900: every shadow is lavender-tinted, never grey */
+  --glass: rgb(255 255 255 / .66);
+  --glass-line: rgb(115 89 219 / .16);
+  --hairline-top: rgb(255 255 255 / .95);
+  --grain-opacity: .05;
+
+  /* ---------------------------------------------- the signature gradients (always name the space) */
+  --g-field: radial-gradient(ellipse 80% 70% at 50% 0% in oklab, #FFFFFF, transparent 70%),
+             radial-gradient(ellipse 60% 55% at 12% 78% in oklab, rgb(186 180 251 / .75), transparent 70%),
+             radial-gradient(ellipse 55% 60% at 90% 62% in oklab, rgb(206 202 253 / .9), transparent 70%);
+  --g-horizon: radial-gradient(ellipse 70% 46% at 50% 100% in oklab, rgb(167 157 248 / .7), rgb(206 202 253 / .5) 42%, transparent 72%);
+  --g-key: linear-gradient(100deg in oklab, var(--soft-700) 10%, var(--ln-ultra) 95%);
+  --g-orb: radial-gradient(circle at 34% 28% in oklab, #FFFFFF, var(--soft-300) 26%, var(--soft-600) 62%, var(--soft-800));
+
+  /* ---------------------------------------------- type */
+  --font-display: "Bricolage Grotesque", system-ui, sans-serif;
+  --font-text: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+  --fs-hero: clamp(48px, 8.4vw, 124px);
+  --fs-h1: clamp(40px, 5.6vw, 80px);
+  --fs-h2: clamp(32px, 4vw, 56px);
+  --fs-h3: clamp(22px, 2.2vw, 28px);
+  --fs-lede: clamp(17px, 1.4vw, 20px);
+  --fs-body: 16px;
+  --fs-small: 14px;
+  --fs-label: 12px;
+
+  /* ---------------------------------------------- shape and space */
+  --r-sm: 10px; --r-md: 14px; --r-lg: 20px; --r-xl: 28px; --r-pill: 999px;
+  --space-section: clamp(88px, 13svh, 168px);
+  --wrap: min(100% - 40px, 1200px);
+
+  /* ---------------------------------------------- depth: soft lavender-tinted shadows */
+  --lift-1: 0 0 0 1px rgb(var(--shade) / .06), 0 1px 2px rgb(var(--shade) / .08);
+  --lift-2: 0 0 0 1px rgb(var(--shade) / .06), 0 2px 4px rgb(var(--shade) / .05), 0 16px 36px -18px rgb(var(--shade) / .32);
+  --lift-3: 0 0 0 1px rgb(var(--shade) / .07), 0 6px 12px -4px rgb(var(--shade) / .08), 0 34px 70px -28px rgb(var(--shade) / .5);
+  --ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--focus);
+
+  /* ---------------------------------------------- motion: one family, springs sampled into linear() */
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --ease-ui: cubic-bezier(.22, 1, .36, 1);
+  --ease-quick: cubic-bezier(.2, .7, .2, 1);
+  --ease-inout: cubic-bezier(.65, 0, .35, 1);
+  --ease-scrub: cubic-bezier(.45, 0, .2, 1);
+  /* spring(180, 26): calm settle, 622ms. Hero lines, cards landing. */
+  --spring-calm: linear(0, .046, .149, .27, .394, .509, .609, .693, .761, .816, .86, .895, .921, .941, .957, .968, .977, .983, .988, .991, .994, .996, .997, .998, .999, 1);
+  --spring-calm-ms: 622ms;
+  /* spring(300, 30): lively, slight overshoot to 1.004, 503ms. Notifications, pills, toasts. */
+  --spring-pop: linear(0, .051, .163, .304, .441, .566, .674, .764, .833, .886, .925, .953, .973, .986, .994, .999, 1.002, 1.004, 1.004, 1.004, 1.003, 1.003, 1.002, 1.002, 1.001, 1);
+  --spring-pop-ms: 503ms;
+  --t-press: 120ms; --t-ui: 220ms; --t-panel: 360ms; --t-reveal: 860ms;
+}
+
+/* The night card: a SMALL dark panel inside a lavender page (a code block, a feature card, a quote).
+ * Rishi's rule: never a page or section background. Put .ln-night on the card itself. */
+.ln-night {
+  color-scheme: dark;
+  --surface: var(--ln-abyss); --surface-2: var(--ln-ink); --well: var(--ln-void);
+  --ink: #F2F3FC; --ink-body: #D7D9EC; --ink-soft: #B9BCD1; --ink-faint: #9A9DB4;
+  --line: #252D42; --line-strong: #2F374D; --line-loud: #3E475E;
+  --brand: var(--soft-400); --brand-hover: var(--soft-300); --brand-press: var(--soft-500); --on-brand: var(--ln-night);
+  --brand-text: var(--soft-300); --brand-soft: rgb(186 180 251 / .12); --focus: var(--soft-400);
+  --glass: rgb(11 16 32 / .62); --glass-line: rgb(255 255 255 / .09); --hairline-top: rgb(255 255 255 / .12);
+  --g-key: linear-gradient(100deg in oklab, #F6F6FF 5%, #CECAFD 45%, #A79DF8 95%);
+  background: var(--ln-abyss); color: var(--ink-body);
+}
+.ln-night.is-plum { --surface: var(--ln-plum); background: var(--ln-plum); }

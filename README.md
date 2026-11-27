@@ -177,6 +177,24 @@ gateway, daily backups, and upgrading.
 - **Model names.** Each Gemini model has a one-word name in the menu (Nova,
   Comet, Aurora...), set in `static/model-names.js`.
 
+## Projects in the identity
+
+Websites and apps Stellar builds can wear the same identity as Stellar itself. `brand_kit/` is a snapshot of
+[rishikatla791-spec/brandidentity](https://github.com/rishikatla791-spec/brandidentity) plus the self-hosted fonts,
+a guide (`BRAND.md`) and a working starter page (`start.html`). `repo_control(action='brand_kit')` copies it into a
+project's `brand/` folder (never overwriting the project's own edits).
+
+- **Whose look:** projects for the owner's account always wear the identity; anyone else is asked once at the
+  start of a web project; a brand, colours or style the user names always win.
+- **Not only violet:** `themes.css` lets a page lead with any of twelve other soft families (sky, peach, pink,
+  mauve, lilac, cobalt, stone...) with `<html data-soft="ice">`. Every family's button, text and border colours
+  are chosen by contrast (WCAG AA for buttons and borders, AAA for text) by `brand_kit/tools/make_themes.py`.
+  The nine dark inks never change; dark cards and sections use them.
+- **Skill:** `skills/brand-identity.md` tells Stellar how to choose the family and where the darks go.
+
+To refresh the kit after changing the identity repo: copy its files into `brand_kit/`, then run
+`python brand_kit/tools/make_themes.py`.
+
 ## Self-healing
 
 Stellar watches itself so a problem is found by Stellar, not by a user.
@@ -239,7 +257,7 @@ GitHub Actions runs the suite on every push (`.github/workflows/ci.yml`).
 Unit tests run with the standard library, no pytest needed:
 
 ```bash
-.venv/Scripts/python.exe -m unittest tests.test_doctor tests.test_doctor_fixes tests.test_safe_updates tests.test_tool_failures tests.test_heal tests.test_turn_progress_budget
+.venv/Scripts/python.exe -m unittest tests.test_doctor tests.test_doctor_fixes tests.test_safe_updates tests.test_tool_failures tests.test_heal tests.test_brand_kit tests.test_turn_progress_budget
 ```
 
 Focused reliability regressions run with `python tests/test_reliability.py`
@@ -262,6 +280,7 @@ gateway configuration, browser image setup and verification commands.
 | The design identity and the app's look | `static/identity/`, `static/stellar.css`, `static/stellar.js`, `static/look.js` |
 | Live checklist and model names | `static/progress.js`, `static/model-names.js` |
 | Skills Stellar knows | `skills/` |
+| The identity kit for projects | `brand_kit/` |
 | The exam | `evals/` |
 | Self-healing: the doctor, safe updates, self-repair | `app.py` (`run_doctor`), `deploy/auto_pull.py`, `heal.py` |
 | The public landing page | `templates/landing.html`, `static/landing/` (see `docs/DESIGN.md`) |

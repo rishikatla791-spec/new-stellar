@@ -1,0 +1,10 @@
+Fonts used by Stellar's app (Rishi's brand identity), all under the SIL Open Font License, Version 1.1.
+Full licence text: https://openfontlicense.org/open-font-license-official-text/
+
+bricolage-grotesque-var.woff2  Bricolage Grotesque, Copyright 2022 The Bricolage Grotesque Project Authors
+                               (https://github.com/ateliertriay/bricolage)
+plus-jakarta-sans-var.woff2    Plus Jakarta Sans, Copyright 2020 The Plus Jakarta Sans Project Authors
+                               (https://github.com/tokotype/PlusJakartaSans)
+geist-mono-var.woff2           Geist Mono, Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
+
+Latin subsets, variable weight. Packaged by Fontsource (@fontsource-variable/*).

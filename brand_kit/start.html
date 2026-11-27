@@ -1,0 +1,52 @@
+<!doctype html>
+<!-- A working page in Rishi's identity. Copy it to the app's root, prefix the asset paths with brand/, and change
+     data-soft to the family that fits the product (BRAND.md, section 2). -->
+<html lang="en" data-soft="ice">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f1f8fe">
+  <title>Start · brand kit</title>
+  <style>html{background:#f1f8fe;color:#2A2C42;color-scheme:light}</style>
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="palette.css">
+  <link rel="stylesheet" href="themes.css">
+  <link rel="stylesheet" href="brand.css">
+  <link rel="stylesheet" href="orb.css">
+  <script src="brand.js" defer></script>
+  <script src="orb.js" defer></script>
+</head>
+<body class="ln-grain">
+  <div class="ln-bloom" aria-hidden="true"></div>
+  <a class="ln-skip" href="#main">Skip to content</a>
+  <header class="ln-nav">
+    <a class="ln-brand" href="#"><span class="ln-mark ln-orb-css" aria-hidden="true"></span>Product</a>
+    <nav class="ln-pills" aria-label="Main"><a href="#how">How it works</a><a href="#notes">Notes</a></nav>
+    <div class="ln-nav-end"><a class="ln-btn is-night is-sm" href="#start">Get started</a></div>
+  </header>
+  <main id="main">
+    <section class="ln-section">
+      <div class="ln-wrap">
+        <p class="ln-eyebrow" data-ln="fade">A soft start</p>
+        <h1 class="ln-display" data-ln-split>Say what it does, <span class="ln-key">plainly</span>.</h1>
+        <p class="ln-lede" data-ln="rise">One or two sentences on who it is for and what changes for them.</p>
+        <p data-ln="rise"><a class="ln-btn" href="#start" id="start">Try it</a> <a class="ln-btn is-ghost" href="#how">See how</a></p>
+      </div>
+    </section>
+    <section class="ln-section is-soft" id="how">
+      <div class="ln-wrap" data-ln-stagger style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px">
+        <article class="ln-card" data-ln="rise"><h3 class="ln-h3">First</h3><p>What happens first.</p></article>
+        <article class="ln-card" data-ln="rise"><h3 class="ln-h3">Then</h3><p>What happens next.</p></article>
+        <article class="ln-card ln-night" data-ln="rise"><h3 class="ln-h3">Dark where it helps</h3><p>The night card: a small dark panel on his exact inks.</p></article>
+      </div>
+    </section>
+    <section class="ln-section" id="notes">
+      <div class="ln-wrap">
+        <p class="ln-mono"><span class="ln-verb" data-verbs>Gathering the light</span>…</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
