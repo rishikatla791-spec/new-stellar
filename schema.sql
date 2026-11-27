@@ -409,6 +409,26 @@ CREATE TABLE IF NOT EXISTS retired_subdomains (
 -- endpoint is the push service URL the browser gave us; p256dh and auth
 -- are the browser's keys, so only it can read what we send.
 -- ---------------------------------------------------------------------
+-- Self-healing, section 2 (2026-11-28): what the doctor saw and when (app.py run_doctor).
+-- pending = seen once (a warning must be seen twice in a row before anyone is told),
+-- open = confirmed and the admins alerted, resolved = back to normal (alerted too).
+CREATE TABLE IF NOT EXISTS incidents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    check_key TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    severity TEXT NOT NULL DEFAULT 'warn',
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    hint TEXT NOT NULL DEFAULT '',
+    seen_count INTEGER NOT NULL DEFAULT 1,
+    first_seen TEXT NOT NULL DEFAULT (datetime('now')),
+    last_seen TEXT NOT NULL DEFAULT (datetime('now')),
+    resolved_at TEXT,
+    notified_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_incidents_key ON incidents (check_key, status);
+CREATE INDEX IF NOT EXISTS idx_incidents_recent ON incidents (id DESC);
+
 CREATE TABLE IF NOT EXISTS push_subscriptions (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id     INTEGER NOT NULL,

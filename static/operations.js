@@ -20,6 +20,31 @@
     if (detail) node.append(element("p", detail));
     return node;
   }
+  /* Self-healing, section 2: the doctor's view (app.py doctor_report + doctor_checks). Text only, no HTML. */
+  function renderDoctor(doctor) {
+    if (!doctor || !document.getElementById("operations-incidents")) return;
+    const checks = doctor.checks || [];
+    const sick = checks.filter(c => !c.ok);
+    text("operations-doctor-summary", sick.length
+      ? `${checks.length} checks: ${checks.length - sick.length} healthy, ${sick.length} need attention (${sick.map(c => c.title).join("; ")}).`
+      : `${checks.length} checks, all healthy.`);
+    const incident = (inc, resolved) => {
+      const li = element("li", undefined, `incident is-${inc.severity}${resolved ? " is-resolved" : ""}`);
+      li.append(element("strong", `${resolved ? "Recovered" : inc.severity === "critical" ? "Critical" : "Warning"} · ${inc.title}`));
+      const when = resolved ? `from ${inc.first_seen} to ${inc.resolved_at} UTC`
+        : `since ${inc.first_seen} UTC · seen ${inc.seen_count} times`;
+      li.append(element("span", ` ${when}`));
+      if (!resolved && inc.detail) li.append(element("p", inc.detail));
+      if (!resolved && inc.hint) li.append(element("p", `What to do: ${inc.hint}`, "incident-hint"));
+      return li;
+    };
+    const open = doctor.open || [];
+    document.getElementById("operations-incidents").replaceChildren(...(open.length
+      ? open.map(inc => incident(inc, false)) : [element("li", "No open incidents.")]));
+    const recent = doctor.recent || [];
+    document.getElementById("operations-resolved").replaceChildren(...(recent.length
+      ? recent.map(inc => incident(inc, true)) : [element("li", "Nothing yet.")]));
+  }
   function render(data) {
     if (card) {
       card.classList.toggle("is-down", data.status === "unavailable");
@@ -48,6 +73,7 @@
     const activity = data.tool_activity;
     text("operations-tools", `${activity.total} recorded tool calls in ${activity.window}; ${activity.failed} failed; average ${activity.average_ms} ms. Failures are recorded outcomes, not proof that a task was completed.`);
     document.getElementById("operations-failures").replaceChildren(...(data.recent_failures.length ? data.recent_failures.map(run => element("li", `${run.tool_name} · ${run.duration_ms || 0} ms · ${run.timestamp} UTC`)) : [element("li", "No recorded tool failures.")]));
+    renderDoctor(data.doctor);
     text("operations-checked", `Checked ${new Date(data.checked_at).toLocaleTimeString()} · release ${data.commit || "unknown"} · ${data.execution_mode} mode`);
   }
   async function refresh() {

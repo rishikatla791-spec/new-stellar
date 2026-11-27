@@ -16,4 +16,12 @@
 .system-card.is-limited .system-dot { background: var(--warn); box-shadow: none; }
 .system-card.is-limited .system-line { color: var(--warn); }
 .system-card .system-sub { line-height: 1.5; }
+/* the doctor (self-healing, section 2) */
+.ops-doctor h4 { margin: 14px 0 6px; font-size: 13px; font-weight: 600; color: var(--text); }
+.ops-doctor .incident { margin-bottom: 10px; }
+.ops-doctor .incident strong { color: var(--ops-warn); }
+.ops-doctor .incident.is-critical strong { color: var(--danger); }
+.ops-doctor .incident.is-resolved strong { color: var(--ops-good); }
+.ops-doctor .incident p { margin: 2px 0 0; }
+.ops-doctor .incident-hint { color: var(--text); }
 @media (max-width: 640px) { .ops-grid, .ops-features { grid-template-columns: 1fr; } .runtime-notice { margin: 8px 12px 0; } }

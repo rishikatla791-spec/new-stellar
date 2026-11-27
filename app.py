@@ -11014,6 +11014,10 @@ def start_scheduler(app) -> threading.Thread:
                 reap_sandboxes(app)
             except Exception:
                 logger.exception("Sandbox reaper failed")
+            try:
+                run_doctor(app)              # self-healing, section 2: watch and tell, once a minute
+            except Exception:
+                logger.exception("Doctor round failed")
             _SCHEDULER_STOP.wait(SCHEDULER_INTERVAL)
 
     t = threading.Thread(target=loop, name="scheduler", daemon=True)
@@ -13135,6 +13139,204 @@ def reset_work_steps(chat_id) -> None:
 
 AVAILABLE_TOOLS.append(work_steps)
 TOOLS_BY_NAME[work_steps.__name__] = work_steps
+
+
+# ---------------------------------------------------------------------------
+# Self-healing, section 2 (2026-11-28): the doctor. Once a minute it checks
+# the things whose failure breaks Stellar for everyone, writes what it sees in
+# the incidents table, and tells the admins: once when a problem is confirmed
+# and once when it is over. It watches and tells only; it fixes nothing yet
+# (safe fixes are the next section). Plan: docs/SELF_HEALING_PLAN.md (local).
+#
+# Rules: a warning must be seen on two checks in a row before it becomes an
+# incident (no alert for a one-off blip); a critical one is told at once. One
+# alert per incident, never one a minute. The checks only read.
+# ---------------------------------------------------------------------------
+DOCTOR_INTERVAL = 60
+DISK_WARN_FREE = 0.15
+DISK_CRITICAL_FREE = 0.10
+BACKUP_MAX_AGE = 26 * 3600
+ERROR_WINDOW_MINUTES = 15
+ERROR_MIN_CALLS = 10
+ERROR_RATE_WARN = 0.5
+_DOCTOR_LAST_RUN = [0.0]
+
+
+def _finding(key: str, ok: bool, title: str, detail: str = "", severity: str = "warn", hint: str = "") -> dict:
+    return {"key": key, "ok": bool(ok), "title": title, "detail": detail, "severity": severity, "hint": hint}
+
+
+def doctor_checks(app) -> list[dict]:
+    """Every check, as findings. Read-only, and each one survives its own failure."""
+    found = []
+
+    try:
+        get_db().execute("SELECT 1").fetchone()
+        writable = os.access(app.config["DATABASE"], os.W_OK)
+        found.append(_finding("database", writable, "The database is read-only",
+                              "Stellar can show chats but cannot save anything new.", "critical",
+                              "Check the database file's permissions and the free disk space."))
+    except Exception as exc:
+        found.append(_finding("database", False, "The database is not answering", type(exc).__name__, "critical",
+                              "Check that the database file exists and the disk is not full."))
+
+    try:
+        _redis_client(app.config["REDIS_URL"]).ping()
+        redis_ok = True
+    except Exception:
+        redis_ok = False
+    found.append(_finding("redis", redis_ok, "Redis is down",
+                          "Replies cannot stream, stop does not work and schedules are not shared.", "critical",
+                          "Start Redis. On the live site auto_pull restarts it within 30 seconds."))
+
+    try:
+        import docker
+        docker.from_env(timeout=3).ping()
+        docker_ok = True
+    except Exception:
+        docker_ok = False
+    found.append(_finding("docker", docker_ok, "Docker is not reachable",
+                          "Chat works, but the sandbox, builds and hosted apps cannot run.", "warn",
+                          "Start Docker, then run docker_setup.py."))
+
+    try:
+        import shutil
+        usage = shutil.disk_usage(Path(app.config["DATABASE"]).resolve().parent)
+        free = usage.free / usage.total if usage.total else 1.0
+        found.append(_finding("disk", free >= DISK_WARN_FREE, f"Disk space is low ({free:.0%} free)",
+                              f"{usage.free / 1e9:.1f} GB free of {usage.total / 1e9:.0f} GB. A full disk breaks the "
+                              "database, uploads and deploys at once.",
+                              "critical" if free < DISK_CRITICAL_FREE else "warn",
+                              "Remove old sandboxes, outputs or backups, or add space."))
+    except Exception as exc:
+        logger.warning("doctor: disk check failed: %s", exc)
+
+    keys = shared_gemini_keys()
+    if not keys:
+        found.append(_finding("quota", False, "No Gemini keys are configured", "Stellar cannot answer at all.",
+                              "critical", "Add PRIMARY_API_KEY or BACKUP_API_KEY_1 to keys.env."))
+    else:
+        try:
+            spent = {tier: [m for m in TIER_MODELS[tier] if KEY_MANAGER.first_available(keys, m) is None]
+                     for tier in ("core", "swift")}
+            core_gone = len(spent["core"]) == len(TIER_MODELS["core"])
+            names = spent["core"] + spent["swift"]
+            found.append(_finding(
+                "quota", not names,
+                "Every main model is out of quota" if core_gone else "Some models have used their daily quota",
+                ("Spent on every key: " + ", ".join(names) + ". Stellar falls back to the models that still have "
+                 "room; when none do, replies fail.") if names else "",
+                "critical" if core_gone else "warn",
+                "Free-tier quotas reset daily (about midnight Pacific). Add keys or wait."))
+        except Exception as exc:
+            logger.warning("doctor: quota check failed: %s", exc)
+
+    try:
+        row = get_db().execute(
+            "SELECT COUNT(*) AS n, COALESCE(SUM(is_error), 0) AS bad FROM tool_calls WHERE timestamp >= datetime('now', ?)",
+            (f"-{ERROR_WINDOW_MINUTES} minutes",)).fetchone()
+        n, bad = int(row["n"] or 0), int(row["bad"] or 0)
+        ok_rate = not (n >= ERROR_MIN_CALLS and bad / n >= ERROR_RATE_WARN)
+        top = ""
+        if not ok_rate:
+            top = ", ".join(f"{r['tool_name']} ({r['c']})" for r in get_db().execute(
+                "SELECT tool_name, COUNT(*) AS c FROM tool_calls WHERE is_error = 1 AND timestamp >= datetime('now', ?)"
+                " GROUP BY tool_name ORDER BY c DESC LIMIT 3", (f"-{ERROR_WINDOW_MINUTES} minutes",)).fetchall())
+        found.append(_finding("tool_errors", ok_rate,
+                              f"Tools are failing often ({bad} of {n} in {ERROR_WINDOW_MINUTES} min)",
+                              f"Most failures: {top}." if top else "", "warn",
+                              "Open Tool reliability below for the failing calls."))
+    except Exception as exc:
+        logger.warning("doctor: tool error check failed: %s", exc)
+
+    folder = PROJECT_ROOT / "backups"
+    copies = sorted(folder.glob("stellar-*.db"), key=lambda p: p.stat().st_mtime) if folder.is_dir() else []
+    age = time.time() - copies[-1].stat().st_mtime if copies else None
+    found.append(_finding("backups", age is not None and age < BACKUP_MAX_AGE,
+                          "No database backup in the last 26 hours" if copies else "Database backups are not set up",
+                          (f"The newest copy is {age / 3600:.0f} hours old." if copies else
+                           "No copies in backups/. A lost disk would lose every chat and account."), "warn",
+                          "Install deploy/stellar-backup.timer (deploy guide), then keep a copy off this machine."))
+    return found
+
+
+def record_findings(db, findings: list[dict]) -> list[tuple[str, dict]]:
+    """Write the findings into incidents. Returns what to tell the admins: ("opened" | "resolved", incident)."""
+    tell = []
+    for f in findings:
+        rows = db.execute("SELECT * FROM incidents WHERE check_key = ? AND status IN ('pending', 'open')"
+                          " ORDER BY id DESC", (f["key"],)).fetchall()
+        current = rows[0] if rows else None
+        if f["ok"]:
+            if current is not None and current["status"] == "open":
+                db.execute("UPDATE incidents SET status = 'resolved', resolved_at = datetime('now') WHERE id = ?",
+                           (current["id"],))
+                tell.append(("resolved", dict(current)))
+            elif current is not None:
+                db.execute("DELETE FROM incidents WHERE id = ?", (current["id"],))   # a one-off blip
+            continue
+        if current is None:
+            cur = db.execute("INSERT INTO incidents (check_key, status, severity, title, detail, hint)"
+                             " VALUES (?, ?, ?, ?, ?, ?)",
+                             (f["key"], "open" if f["severity"] == "critical" else "pending",
+                              f["severity"], f["title"], f["detail"][:500], f["hint"][:300]))
+            if f["severity"] == "critical":
+                tell.append(("opened", {**f, "id": cur.lastrowid, "check_key": f["key"]}))
+            continue
+        db.execute("UPDATE incidents SET last_seen = datetime('now'), seen_count = seen_count + 1, title = ?,"
+                   " detail = ?, severity = ? WHERE id = ?",
+                   (f["title"], f["detail"][:500], f["severity"], current["id"]))
+        if current["status"] == "pending":                                # seen twice in a row: confirmed
+            db.execute("UPDATE incidents SET status = 'open' WHERE id = ?", (current["id"],))
+            tell.append(("opened", {**f, "id": current["id"], "check_key": f["key"]}))
+    db.commit()
+    return tell
+
+
+def _alert_admins(db, kind: str, incident: dict) -> None:
+    """One push to every admin's devices, and the time it went out."""
+    title = (f"Stellar: {incident['title']}" if kind == "opened" else f"Back to normal: {incident['title']}")
+    body = (" ".join(x for x in (incident.get("detail", ""), incident.get("hint", "")) if x) if kind == "opened"
+            else "The doctor saw it recover on its own.")
+    for row in db.execute("SELECT id FROM users WHERE is_admin = 1").fetchall():
+        notify_user(row["id"], title, body, url="/admin", tag=f"incident-{incident.get('check_key', '')}",
+                    urgency="high" if incident.get("severity") == "critical" and kind == "opened" else "normal")
+    db.execute("UPDATE incidents SET notified_at = datetime('now') WHERE id = ?", (incident["id"],))
+    db.commit()
+
+
+def run_doctor(app, force: bool = False):
+    """One round of checks, at most once a minute across all workers. Returns what it told the admins."""
+    now = time.time()
+    if not force and now - _DOCTOR_LAST_RUN[0] < DOCTOR_INTERVAL:
+        return None
+    _DOCTOR_LAST_RUN[0] = now
+    try:
+        if not force and not _redis_client(app.config["REDIS_URL"]).set(
+                "doctor:tick", "1", nx=True, ex=max(5, DOCTOR_INTERVAL - 5)):
+            return None                      # another worker took this minute
+    except Exception:
+        pass                                 # Redis down: run anyway, this is how it gets noticed
+    with app.app_context():
+        db = get_db()
+        told = record_findings(db, doctor_checks(app))
+        for kind, incident in told:
+            try:
+                _alert_admins(db, kind, incident)
+            except Exception:
+                logger.exception("doctor: could not alert about %s", incident.get("check_key"))
+        if told:
+            logger.warning("doctor: %s", "; ".join(f"{k} {i.get('check_key')}" for k, i in told))
+    return told
+
+
+def doctor_report(db) -> dict:
+    """For the admin Health view: open incidents and the last resolved ones."""
+    cols = "id, check_key, status, severity, title, detail, hint, seen_count, first_seen, last_seen, resolved_at"
+    return {"open": [dict(r) for r in db.execute(
+                f"SELECT {cols} FROM incidents WHERE status = 'open' ORDER BY severity = 'critical' DESC, id DESC").fetchall()],
+            "recent": [dict(r) for r in db.execute(
+                f"SELECT {cols} FROM incidents WHERE status = 'resolved' ORDER BY id DESC LIMIT 10").fetchall()]}
 
 
 # The longest a Gemini request may go without sending anything. Seen live:
@@ -16353,6 +16555,9 @@ def operations_health():
     report["recent_failures"] = [dict(row) for row in db.execute(
         "SELECT tool_name, duration_ms, timestamp FROM tool_calls WHERE is_error=1"
         " ORDER BY id DESC LIMIT 20").fetchall()]
+    # Self-healing, section 2: what the doctor has open, what recovered, and how every check looks right now.
+    report["doctor"] = {**doctor_report(db), "checks": [
+        {k: f[k] for k in ("key", "ok", "title", "severity")} for f in doctor_checks(current_app)]}
     response = jsonify(report)
     response.headers["Cache-Control"] = "no-store"
     return response
