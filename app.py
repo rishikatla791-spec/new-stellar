@@ -2849,10 +2849,13 @@ def brand_identity_prompt(owner: bool | None) -> str:
                        "you build for him wears his identity, without asking, unless he names another brand or "
                        "style for that project.")
     if owner is False:
-        return rule + ("This account is not the owner's. At the start of a new web project, unless the user already "
-                       "named a brand or style (in this chat or in what you remember), ask once in one short "
-                       "question: Stellar's identity, or their own brand (colours, fonts, a site they like). "
-                       "Remember their answer for later projects.")
+        return rule + ("This account is NOT the owner's, so the identity is not theirs by default. When they ask for a "
+                       "new website, web app, landing page or interface and have not named a brand, colours or style "
+                       "(in this chat or in what you remember), your FIRST reply is one short question and nothing "
+                       "else: no checklist, no deploy, no brand_kit, no other tool before they answer. Ask: should it "
+                       "use Stellar's design identity, or their own brand (their colours, fonts, logo or a site they "
+                       "like)? Then remember the answer and follow it, for this and later projects. Never run "
+                       "brand_kit for them unless they chose Stellar's identity.")
     return rule + ("Rishi's own projects always wear it; other people are asked once at the start of a new web "
                    "project, unless they already named a brand or style.")
 

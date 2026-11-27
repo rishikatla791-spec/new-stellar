@@ -102,7 +102,8 @@ class BriefTests(unittest.TestCase):
         owner = A.brand_identity_prompt(True)
         other = A.brand_identity_prompt(False)
         self.assertIn("without asking", owner)
-        self.assertIn("ask once", other)
+        self.assertIn("FIRST reply is one short question", other)
+        self.assertIn("Never run brand_kit for them unless they chose", other)
         for text in (owner, other):
             self.assertIn("always win", text, "a brand the user names wins")
             self.assertIn("not only violet", text)
