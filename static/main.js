@@ -713,19 +713,46 @@ function renderBubble(bubble, text) {
   addReplyActions(bubble);
 }
 
+/* A reply's copy action is an icon (Rishi: no "Copy reply" words); a tick confirms it. */
+const COPY_ICON = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"'
+  + ' fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5 15V6.5A1.5 1.5 0 0 1 6.5 5H15" fill="none"'
+  + ' stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+const COPIED_ICON = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"'
+  + ' fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+function copyIconButton(getText, label) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "copy-btn copy-icon";
+  b.setAttribute("aria-label", label);
+  b.title = "Copy";
+  b.innerHTML = COPY_ICON;
+  b.addEventListener("click", async () => {
+    const ok = await copyText(getText());
+    b.innerHTML = ok ? COPIED_ICON : COPY_ICON;
+    b.classList.toggle("is-done", ok);
+    announce(ok ? "Copied to the clipboard" : "Couldn't copy");
+    setTimeout(() => { b.innerHTML = COPY_ICON; b.classList.remove("is-done"); }, 1600);
+  });
+  return b;
+}
+
 function addReplyActions(bubble) {
   const wrap = bubble.parentElement;
   if (!wrap || wrap.querySelector(".reply-actions")) return;
   const bar = document.createElement("div");
   bar.className = "reply-actions";
-  bar.appendChild(copyButton(() => bubble.dataset.raw || bubble.textContent, "Copy reply"));
-  // Which tier answered under Auto, and why (the router's own reason).
+  bar.appendChild(copyIconButton(() => bubble.dataset.raw || bubble.textContent, "Copy reply"));
+  // Which tier answered under Auto, and why (the router's own reason). The model shows by its
+  // one-word name (static/model-names.js); its real id is in the tooltip.
   if (wrap.dataset.routeLabel) {
     const tag = document.createElement("span");
     tag.className = `route-tag route-${wrap.dataset.routeTier || "core"}`;
-    tag.textContent = wrap.dataset.routeModel
-      ? `${wrap.dataset.routeLabel} · ${wrap.dataset.routeModel}` : wrap.dataset.routeLabel;
-    if (wrap.dataset.routeReason) tag.title = `Routed here for ${wrap.dataset.routeReason}`;
+    const model = wrap.dataset.routeModel;
+    const named = model && window.stellarModelName ? window.stellarModelName(model) : model;
+    tag.textContent = model ? `${wrap.dataset.routeLabel} · ${named}` : wrap.dataset.routeLabel;
+    const why = wrap.dataset.routeReason ? `Routed here for ${wrap.dataset.routeReason}` : "";
+    tag.title = [model, why].filter(Boolean).join(" · ");
     bar.appendChild(tag);
   }
   wrap.appendChild(bar);
@@ -1200,17 +1227,64 @@ function connectionLost(turn) {
   });
 }
 
+/* While a reply is on its way: the identity's eight-dot spinner and its own calm
+   words (brand.js LN.VERBS, plus Stellar's below), never "Loading…". General
+   states ("Thinking…", "Switching model…") rotate through the words; a tool's
+   own line ("Searching the web for …") stays as written, because it says what
+   is really happening. */
+const STELLAR_VERBS = [
+  "Reading your message", "Weighing the options", "Sketching a plan", "Lining up the steps",
+  "Connecting the dots", "Checking the details", "Finding the right words", "Gathering sources",
+  "Warming up the sandbox", "Tidying the answer",
+];
+const GENERAL_STATUS = /^(thinking|working|switching model|loading|one moment)/i;
+
+function statusWords() {
+  return [...((window.LN && window.LN.VERBS) || []), ...STELLAR_VERBS];
+}
+
 function ensureStatus(turn) {
   if (!turn.statusEl) {
-    turn.statusEl = document.createElement("div");
-    turn.statusEl.className = "status";
-    turn.statusEl.setAttribute("aria-hidden", "true");
-    el.messages.appendChild(turn.statusEl);
+    const s = document.createElement("div");
+    s.className = "status ln-verb";
+    s.setAttribute("aria-hidden", "true");
+    const spin = document.createElement("span");
+    spin.className = "ln-spin";
+    for (let i = 0; i < 8; i++) spin.appendChild(document.createElement("i"));
+    const word = document.createElement("span");
+    word.className = "ln-verb-word status-word";
+    s.append(spin, word);
+    el.messages.appendChild(s);
+    turn.statusEl = s;
   }
   return turn.statusEl;
 }
 
+function setStatus(turn, text) {
+  const word = ensureStatus(turn).querySelector(".status-word");
+  clearInterval(turn.statusTimer);
+  turn.statusTimer = 0;
+  if (!GENERAL_STATUS.test(text || "")) { word.textContent = text || ""; return; }
+  const words = statusWords();
+  let i = Math.floor(Math.random() * words.length);
+  word.textContent = `${words[i]}…`;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  turn.statusTimer = setInterval(() => {
+    word.classList.add("is-out");
+    setTimeout(() => {
+      i = (i + 1) % words.length;
+      word.textContent = `${words[i]}…`;
+      word.classList.remove("is-out");
+      word.classList.add("is-in");
+      void word.offsetWidth;
+      word.classList.remove("is-in");
+    }, 260);
+  }, 2200);
+}
+
 function dropStatus(turn) {
+  clearInterval(turn.statusTimer);
+  turn.statusTimer = 0;
   if (turn.statusEl) { turn.statusEl.remove(); turn.statusEl = null; }
 }
 
@@ -1252,7 +1326,7 @@ function handleEvent(turn, ev) {
     }
 
     case "status":
-      ensureStatus(turn).textContent = ev.text;
+      setStatus(turn, ev.text);
       if ((ev.text || "").startsWith("Build checkpoint")) refreshBuildRun().catch(() => {});
       maybeScroll();
       break;
@@ -1264,7 +1338,7 @@ function handleEvent(turn, ev) {
 
     case "tool_start":
       // The model wrote this line itself, via the tool's status argument.
-      ensureStatus(turn).textContent = ev.status;
+      setStatus(turn, ev.status);
       maybeScroll();
       break;
 
@@ -3421,16 +3495,23 @@ async function openSettings() {
     state.me = me;
     settingsEl.name.value = me.name || "";
     settingsEl.tz.replaceChildren(...zoneList(me.timezone).map((z) => new Option(z, z, false, z === me.timezone)));
+    // Every model by its one-word name (static/model-names.js); the real id stays in each option's tooltip.
+    const named = (m) => (window.stellarModelName ? window.stellarModelName(m) : m);
+    const option = (label, value, selected, id) => {
+      const o = new Option(label, value, false, selected);
+      if (id) o.title = id;
+      return o;
+    };
     settingsEl.model.replaceChildren(
-      new Option(`Default (${me.default_model})`, ""),
+      option(`Auto (${named(me.default_model)})`, "", false, me.default_model),
       ...(me.models || []).filter((m) => m !== me.default_model)
-        .map((m) => new Option(m, m, false, m === me.preferred_model)),
+        .map((m) => option(named(m), m, m === me.preferred_model, m)),
     );
     if (!me.preferred_model) settingsEl.model.value = "";
-    document.getElementById("set-model-help").textContent =
-      (me.models || []).some((m) => /lite/.test(m))
-        ? "Flash-Lite answers faster and has a larger daily allowance, with some loss in quality."
-        : "The models these API keys can use.";
+    const lite = (me.models || []).filter((m) => /lite/.test(m)).map(named);
+    document.getElementById("set-model-help").textContent = lite.length
+      ? `${lite.join(" and ")} answer${lite.length > 1 ? "" : "s"} fastest, with a larger daily allowance and some loss in quality.`
+      : "The models these API keys can use.";
   } catch (err) {
     settingsSay("Couldn't load your settings. " + err.message, "error");
   }

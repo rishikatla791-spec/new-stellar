@@ -362,6 +362,33 @@ svg:not(.ln-i) { display: inline-block; vertical-align: middle; }
 .bubble.md :not(pre) > code { background: #fff; color: var(--brand-text); border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line); }
 .route-tag { background: #fff; color: var(--ink-faint); border: 0; box-shadow: inset 0 0 0 1px var(--line); font-family: var(--font-mono); font-size: 11px; }
 
+/* while a reply is on its way: his eight-dot spinner and words (main.js setStatus) */
+.status.ln-verb { display: flex; align-items: center; gap: 12px; font: 500 14.5px/1.4 var(--font-text); font-style: normal; color: var(--brand-text); }
+.status.ln-verb::before, .status.ln-verb::after { display: none; }
+.status .ln-spin { width: 18px; height: 18px; color: var(--soft-700); }
+.ln-verb.is-waiting { display: flex; align-items: center; gap: 10px; color: var(--brand-text); font-size: 13.5px; }
+.ln-verb.is-waiting .ln-spin { width: 16px; height: 16px; }
+
+/* a reply's actions: copy is an icon, then the model's one-word name */
+.reply-actions { display: flex; align-items: center; gap: 8px; }
+.copy-btn.copy-icon {
+  display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 10px;
+  background: none; color: var(--ink-faint); cursor: pointer;
+  transition: background-color var(--t-ui), color var(--t-ui), transform var(--t-press) var(--ease-quick);
+}
+.copy-btn.copy-icon:hover { background: #fff; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+.copy-btn.copy-icon:active { transform: scale(.92); }
+.copy-btn.copy-icon.is-done { color: var(--ok); }
+.route-tag::before { background: var(--soft-600); }
+.route-swift::before { background: var(--ice-500); }
+.route-obsidian::before { background: var(--ln-ultra); box-shadow: none; }
+.route-lunarity::before { background: var(--spark); }
+
+/* the model menu: his pearl on each row (no star shapes) */
+.model-option .model-pearl { width: 13px; height: 13px; flex: none; border-radius: 50%; background: var(--g-pearl);
+  box-shadow: inset 0 -1px 1.5px rgb(27 14 65 / .32), 0 1px 2.5px rgb(54 31 119 / .38); }
+.model-option-name { font-weight: 500; }
+
 /* the sandbox terminal: his ink #0B1020, the identity's terminal colours */
 .terminal-drawer { background: var(--ln-ink); border: 0; border-radius: var(--r-lg); box-shadow: inset 0 1px 0 rgb(255 255 255 / .08), 0 34px 70px -30px rgb(2 9 33 / .75); }
 .terminal-toolbar { background: var(--ln-dusk); border-bottom-color: rgb(255 255 255 / .06); color: #B9BCD1; }

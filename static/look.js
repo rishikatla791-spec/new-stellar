@@ -26,8 +26,10 @@
     return body;
   }
 
-  /* "gemini-3-flash-preview" -> ["Gemini 3 Flash", "Preview"] */
+  /* Each model's one-word name from static/model-names.js ("gemini-3.6-flash" -> "Quasar").
+     Without that file: "gemini-3-flash-preview" -> ["Gemini 3 Flash", "Preview"]. */
   function modelName(id) {
+    if (window.stellarModelName) return [window.stellarModelName(id), ""];
     let rest = String(id || "").replace(/^models\//, "");
     let tag = "";
     rest = rest.replace(/-(preview|exp|experimental|latest)(-[\w.-]+)?$/i, (m, t) => {
@@ -46,6 +48,17 @@
     return n;
   }
 
+  /* Waiting, in the identity's own words with its eight-dot spinner (never "Loading…"). */
+  function waiting(tag, cls) {
+    const n = el(tag, `${cls} ln-verb is-waiting`);
+    const spin = el("span", "ln-spin");
+    spin.setAttribute("aria-hidden", "true");
+    for (let i = 0; i < 8; i++) spin.appendChild(el("i"));
+    const words = (window.LN && window.LN.VERBS) || ["Gathering the light"];
+    n.append(spin, el("span", "ln-verb-word", `${words[Math.floor(Math.random() * words.length)]}…`));
+    return n;
+  }
+
   /* --- the model menu, opened by the composer's star -------------------- */
   const pill = document.getElementById("model-pill");
   const pillName = document.getElementById("model-pill-name");
@@ -60,7 +73,7 @@
     if (!pill) return;
     const name = models.chosen ? modelName(models.chosen)[0] : "Auto";
     pillName.textContent = name;
-    pill.title = `Model: ${name}`;
+    pill.title = models.chosen ? `Model: ${name} (${models.chosen})` : "Model: Auto picks one per message";
     pill.classList.toggle("is-auto", !models.chosen);
   }
 
@@ -72,7 +85,8 @@
     const q = search.value.trim().toLowerCase();
     autoBtn.setAttribute("aria-checked", String(!models.chosen));
     autoNote.textContent = models.fallback ? modelName(models.fallback)[0] : "";
-    if (!models.list) return note("Loading models…");
+    if (!models.list) { list.replaceChildren(waiting("li", "model-empty")); return; }
+    autoNote.title = models.fallback || "";
     const shown = models.list.filter((m) => !q || m.toLowerCase().includes(q)
       || modelName(m).join(" ").toLowerCase().includes(q));
     if (!shown.length) return note("No model matches.");
@@ -83,8 +97,8 @@
       b.setAttribute("role", "option");
       b.setAttribute("aria-selected", String(m === models.chosen));
       b.dataset.model = m;
-      b.innerHTML = '<svg class="model-spark" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">'
-        + '<path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z" fill="currentColor"/></svg>';
+      b.title = m;                                   // the real model, one hover away
+      b.appendChild(el("span", "model-pearl"));      // the identity's pearl (no star shapes)
       const label = el("span", "model-option-name", name);
       if (tag) label.appendChild(el("span", "model-tag", " " + tag));
       b.append(label);
@@ -514,7 +528,7 @@
     row.appendChild(button("History", "", async (b) => {
       if (!history.hidden) { history.hidden = true; return; }
       history.hidden = false;
-      history.replaceChildren(el("p", "project-meta", "Loading checkpoints\u2026"));
+      history.replaceChildren(waiting("p", "project-meta"));
       let list;
       try { list = await request(`/api/projects/${p.id}/history`); } catch (err) {
         history.replaceChildren(el("p", "project-meta", "Couldn't load history: " + err.message)); return;
@@ -556,7 +570,7 @@
     const sec = panel.querySelector('[data-section="deploy"]');
     if (!sec) return;
     clearTimeout(projectsTimer);
-    if (!sec.childElementCount) sec.replaceChildren(el("p", "panel-note", "Loading your projects\u2026"));
+    if (!sec.childElementCount) sec.replaceChildren(waiting("p", "panel-note"));
     let list;
     try { list = await request("/api/projects"); } catch (err) {
       sec.replaceChildren(el("p", "panel-note", "Couldn't load your projects: " + err.message)); return;
