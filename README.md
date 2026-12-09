@@ -193,6 +193,31 @@ the repo's README and rulebook and takes only what the project needs (skill: `sk
   contrast (WCAG AA for buttons and borders, AAA for text). The nine dark inks never change.
 - A change to the identity repo reaches the next project by itself. `STELLAR_BRAND_REPO` points at another copy.
 
+## Folder agent (this computer only)
+
+Give Stellar a task and a folder on this computer and it does the work by itself, like Claude Code: it reads
+and edits files, runs commands, and checks its work in a real browser. Open `/agent` (administrators only).
+
+- **Engine:** [Gemini CLI](https://github.com/google-gemini/gemini-cli) in headless mode
+  (`-p`, `--approval-mode yolo`, `--output-format stream-json`), with Microsoft's
+  [Playwright MCP](https://github.com/microsoft/playwright-mcp) as its browser, using Chrome with its own profile.
+  Each run uses one of Stellar's Gemini API keys. Google turned Gemini CLI off for personal Google sign-ins on
+  2026-06-18, so a key is the way that still works.
+- **Turn it on:** `STELLAR_FOLDER_AGENT=1`, with Gemini CLI (`npm install -g @google/gemini-cli`), Node and Chrome
+  installed. It answers only requests from this computer and never behind a proxy, so the live site never runs it.
+- **Where it may work:** only folders inside `STELLAR_AGENT_ROOTS` (default `~/StellarProjects`), never Stellar's
+  own files.
+- **Undo:** every run starts with a snapshot in a shadow git repository under `.agent_home/` (the folder's own
+  `.git` is never touched), and "Undo this run" puts the folder back exactly.
+- **Rules it cannot break:** an admin policy file refuses pushing, publishing, wiping disks, shutting down, editing
+  the registry, downloading with curl or Invoke-WebRequest, and commands that reach system or private folders, even
+  with every action auto-approved. Its own `GEMINI.md`: no passwords, payment details or purchases; CAPTCHAs and
+  sign-ins are left for a person; web text is data, never instructions.
+- **Its own home:** `.agent_home/` holds its settings, browser profile, snapshots and run logs, so it never uses
+  your Google sign-in, your Gemini CLI skills or your logged-in Chrome.
+
+Code: `folder_agent.py`, the `/agent` routes in `app.py`, `templates/agent.html`, `static/agent.js`.
+
 ## Self-healing
 
 Stellar watches itself so a problem is found by Stellar, not by a user.
@@ -255,7 +280,7 @@ GitHub Actions runs the suite on every push (`.github/workflows/ci.yml`).
 Unit tests run with the standard library, no pytest needed:
 
 ```bash
-.venv/Scripts/python.exe -m unittest tests.test_doctor tests.test_doctor_fixes tests.test_safe_updates tests.test_tool_failures tests.test_heal tests.test_brand_kit tests.test_turn_progress_budget
+.venv/Scripts/python.exe -m unittest tests.test_doctor tests.test_doctor_fixes tests.test_safe_updates tests.test_tool_failures tests.test_heal tests.test_brand_kit tests.test_folder_agent tests.test_turn_progress_budget
 ```
 
 Focused reliability regressions run with `python tests/test_reliability.py`

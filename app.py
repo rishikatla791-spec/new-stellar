@@ -17468,6 +17468,98 @@ def admin_page():
     return render_template("admin.html")
 
 
+# --- The folder agent (2026-12-09): Gemini CLI doing a task in a folder on this computer, with a real
+# browser to check its work. The mechanics and the safety rules are in folder_agent.py. Here: who may use it.
+# Admins only, from this computer only, and only when STELLAR_FOLDER_AGENT=1, so the live site never runs it.
+import folder_agent as FA  # noqa: E402
+
+AGENT_HOME = PROJECT_ROOT / ".agent_home"
+
+
+def _agent_refused():
+    """None when this request may use the folder agent, else the refusal to return."""
+    if env("STELLAR_FOLDER_AGENT") != "1":
+        return jsonify({"error": "The folder agent is off. Set STELLAR_FOLDER_AGENT=1 on this computer."}), 404
+    if env("TRUST_PROXY") == "1" or (request.remote_addr or "") not in ("127.0.0.1", "::1"):
+        return jsonify({"error": "The folder agent works only from this computer."}), 403
+    return None
+
+
+def _agent_view(meta: dict) -> dict:
+    return {k: meta.get(k) for k in ("id", "folder", "task", "model", "browser", "status", "started", "ended",
+                                     "result", "changes", "tokens", "undone", "undo_changes", "exit_code")}
+
+
+def _agent_key(model: str) -> str:
+    """One of Stellar's own keys with room on this model (no account hopping)."""
+    keys = shared_gemini_keys()
+    idx = KEY_MANAGER.first_available(keys, model) if keys else None
+    if idx is None:
+        raise FA.AgentError("No Gemini key has room on this model right now. Try another model or later.")
+    return keys[idx]
+
+
+@admin_bp.get("/agent")
+@require_admin
+def agent_page():
+    refused = _agent_refused()
+    if refused:
+        return refused[0].get_json()["error"], refused[1]
+    return render_template("agent.html", roots=[str(r) for r in FA.default_roots()], models=FA.MODELS)
+
+
+@admin_bp.get("/api/agent/runs")
+@require_admin
+def agent_runs():
+    return _agent_refused() or jsonify({"runs": [_agent_view(m) for m in FA.list_runs(AGENT_HOME)]})
+
+
+@admin_bp.post("/api/agent/runs")
+@require_admin
+def agent_start():
+    refused = _agent_refused()
+    if refused:
+        return refused
+    data = request.get_json(silent=True) or {}
+    try:
+        folder = FA.resolve_folder(str(data.get("folder") or ""), FA.default_roots(), [PROJECT_ROOT, AGENT_HOME])
+        model = str(data.get("model") or FA.DEFAULT_MODEL)
+        meta = FA.start_run(AGENT_HOME, folder, str(data.get("task") or "")[:20000], _agent_key(model), model,
+                            browser=bool(data.get("browser", True)), user_id=g.user["id"])
+    except FA.AgentError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify(_agent_view(meta)), 201
+
+
+@admin_bp.get("/api/agent/runs/<run_id>/events")
+@require_admin
+def agent_events(run_id: str):
+    refused = _agent_refused()
+    if refused:
+        return refused
+    try:
+        events, offset = FA.read_events(AGENT_HOME, run_id, request.args.get("offset", 0, type=int))
+        return jsonify({"events": events, "offset": offset, "run": _agent_view(FA.read_meta(AGENT_HOME, run_id))})
+    except FA.AgentError as exc:
+        return jsonify({"error": str(exc)}), 404
+
+
+@admin_bp.post("/api/agent/runs/<run_id>/<action>")
+@require_admin
+def agent_action(run_id: str, action: str):
+    refused = _agent_refused()
+    if refused:
+        return refused
+    try:
+        if action == "cancel":
+            return jsonify(_agent_view(FA.cancel_run(AGENT_HOME, run_id)))
+        if action == "undo":
+            return jsonify(_agent_view(FA.undo_run(AGENT_HOME, run_id)))
+    except FA.AgentError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"error": "Unknown action."}), 404
+
+
 @admin_bp.get("/api/admin/users")
 @require_admin
 def admin_users():

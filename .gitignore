@@ -80,3 +80,6 @@ auto_pull.state.json
 
 # The full-stack audit maps live weaknesses: kept local, never published
 docs/STELLAR_AUDIT.md
+
+# The folder agent home: settings, browser profile, snapshots and run logs (folder_agent.py)
+.agent_home/
