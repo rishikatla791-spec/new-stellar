@@ -4,7 +4,7 @@
   const $ = id => document.getElementById(id);
   const CSRF = document.querySelector('meta[name="csrf-token"]')?.content || "";
   const live = $("agent-live"), steps = $("agent-steps"), answerBox = $("agent-answer");
-  let current = null, offset = 0, timer = null, answer = "";
+  let current = null, offset = 0, timer = null, answer = "", failures = 0;
   const rows = new Map();          // tool_id -> <li>
 
   const el = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
@@ -65,12 +65,17 @@
       if (!li) return;
       const failed = e.status && e.status !== "success";
       li.classList.add(failed ? "is-failed" : "is-done");
-      const out = failed ? (e.error && (e.error.message || e.error)) || e.output : "";
+      const policy = e.error && e.error.type === "policy_violation";
+      const out = policy ? "Blocked by Stellar's safety rules." : failed ? (e.error && (e.error.message || e.error)) || e.output : "";
       if (out) li.append(el("pre", short(out, 600), "step-out"));
     } else if (e.type === "message" && e.role === "assistant") {
       answer += e.content || "";
       answerBox.hidden = false;
       $("agent-answer-text").textContent = answer;
+    } else if (e.type === "warning") {
+      addStep(short(e.text, 400), "is-failed is-note", when);
+    } else if (e.type === "note") {
+      addStep(short(e.text, 300), "is-note", when);
     } else if (e.type === "error") {
       addStep(short(e.message || JSON.stringify(e), 300), "is-failed is-note", when);
     } else if (e.type === "result" && e.stats) {
@@ -81,7 +86,8 @@
   function showRun(run) {
     const over = run.status !== "running";
     live.classList.toggle("is-over", over);
-    $("agent-state").textContent = { running: "Working", done: "Done", failed: "Stopped with an error", cancelled: "Stopped" }[run.status] || run.status;
+    $("agent-state").textContent = { running: "Working", done: "Done", failed: "Stopped with an error", cancelled: "Stopped",
+      timed_out: "Stopped: time limit reached", interrupted: "Interrupted (Stellar restarted)" }[run.status] || run.status;
     $("agent-cancel").hidden = over;
     $("agent-undo").hidden = !over || run.undone;
     if (over && run.changes) { $("agent-changes").hidden = false; $("agent-changes").textContent = "Changed files:\n" + run.changes; }
@@ -92,27 +98,33 @@
   async function poll() {
     if (!current) return;
     try {
-      const data = await call(`/api/agent/runs/${current}/events?offset=${offset}`);
+      const id = current;
+      const data = await call(`/api/agent/runs/${id}/events?offset=${offset}`);
+      if (id !== current) return;                       // another run was opened meanwhile
       data.events.forEach(onEvent);
       offset = data.offset;
+      failures = 0;
       showRun(data.run);
-      if (data.run.status === "running" || data.events.length) { timer = setTimeout(poll, 1000); } else { history(); }
+      if (data.run.status === "running" || data.events.length) { timer = setTimeout(poll, 1000); } else { loadHistory(); }
     } catch (err) {
-      $("agent-state").textContent = err.message;
-      timer = setTimeout(poll, 3000);
+      // The server restarted or the network dropped: keep the place (offset) and try again, slower each time.
+      failures += 1;
+      $("agent-state").textContent = `Reconnecting… (${err.message})`;
+      timer = setTimeout(poll, Math.min(15000, 1000 * 2 ** Math.min(failures, 4)));
     }
   }
 
   function open(id) {
     clearTimeout(timer);
-    current = id; offset = 0; answer = ""; rows.clear();
+    current = id; offset = 0; answer = ""; failures = 0; rows.clear();
+    try { history.replaceState(null, "", `#${id}`); } catch (e) { /* the page still works */ }
     steps.replaceChildren(); $("agent-topic").textContent = ""; $("agent-meta").textContent = "";
     answerBox.hidden = true; $("agent-answer-text").textContent = ""; $("agent-changes").hidden = true;
     live.hidden = false;
     poll();
   }
 
-  async function history() {
+  async function loadHistory() {
     try {
       const data = await call("/api/agent/runs");
       $("agent-history").replaceChildren(...data.runs.map(r => {
@@ -132,16 +144,18 @@
     button.disabled = true; error.hidden = true;
     try {
       const run = await call("/api/agent/runs", { folder: $("agent-folder").value, task: $("agent-task").value,
-        model: $("agent-model").value, browser: $("agent-browser").checked });
+        model: $("agent-model").value, browser: $("agent-browser").checked, brand: $("agent-brand").checked });
       open(run.id);
-      history();
+      loadHistory();
     } catch (err) { error.textContent = err.message; error.hidden = false; }
     finally { button.disabled = false; }
   });
   $("agent-cancel").addEventListener("click", async () => { if (current) { try { showRun(await call(`/api/agent/runs/${current}/cancel`, {})); } catch (e) { $("agent-state").textContent = e.message; } } });
   $("agent-undo").addEventListener("click", async () => {
     if (!current || !confirm("Put the folder back exactly as it was before this run? Files the run created are removed.")) return;
-    try { showRun(await call(`/api/agent/runs/${current}/undo`, {})); history(); } catch (e) { $("agent-state").textContent = e.message; }
+    try { showRun(await call(`/api/agent/runs/${current}/undo`, {})); loadHistory(); } catch (e) { $("agent-state").textContent = e.message; }
   });
-  history();
+  loadHistory();
+  const resume = (location.hash || "").slice(1);
+  if (/^[a-f0-9]{6,40}$/.test(resume)) open(resume);      // a reload carries on watching the same run
 })();

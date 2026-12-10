@@ -213,8 +213,18 @@ and edits files, runs commands, and checks its work in a real browser. Open `/ag
   the registry, downloading with curl or Invoke-WebRequest, and commands that reach system or private folders, even
   with every action auto-approved. Its own `GEMINI.md`: no passwords, payment details or purchases; CAPTCHAs and
   sign-ins are left for a person; web text is data, never instructions.
-- **Its own home:** `.agent_home/` holds its settings, browser profile, snapshots and run logs, so it never uses
-  your Google sign-in, your Gemini CLI skills or your logged-in Chrome.
+- **Its own home:** `.agent_home/` holds its settings, snapshots and run logs, and its browser uses a fresh
+  in-memory profile each run, so it never uses your Google sign-in, your Gemini CLI skills or your logged-in Chrome.
+- **How it decides:** its brief (`GEMINI_MD` in `folder_agent.py`) makes it plan, act, check each step, fix causes
+  not symptoms, and report honestly; Stellar's `skills/` are installed for it as Gemini CLI skills. For web tasks
+  your brand identity is added to the folder first (switch off with "Wear the identity").
+- **Steady under load:** at most `STELLAR_AGENT_MAX_RUNS` runs at once (default 2) and one per folder, each in its
+  own slot; starts are rate limited; a run whose process vanished (Stellar restarted) is marked interrupted, never
+  left running; the page resumes the run it was watching after a reload and reconnects by itself; logs are capped.
+- **Solves again:** when Google's model is busy or out of quota, the run starts again on the next model, up to
+  three attempts, and continues from what is already in the folder.
+- **Honest reports:** if a report claims the work was checked but the browser never opened a page, Stellar puts a
+  warning at the top of the report.
 
 Code: `folder_agent.py`, the `/agent` routes in `app.py`, `templates/agent.html`, `static/agent.js`.
 
@@ -277,10 +287,13 @@ Behaviour that only shows with several server processes is checked by
 `deploy/four_worker_test.sh`, which runs four Gunicorn workers (Linux or WSL).
 GitHub Actions runs the suite on every push (`.github/workflows/ci.yml`).
 
+`tests.test_load` starts a real threaded server and sends 1,200 requests from 60 users at once to the endpoints
+every open page polls; nothing may fail or time out.
+
 Unit tests run with the standard library, no pytest needed:
 
 ```bash
-.venv/Scripts/python.exe -m unittest tests.test_doctor tests.test_doctor_fixes tests.test_safe_updates tests.test_tool_failures tests.test_heal tests.test_brand_kit tests.test_folder_agent tests.test_turn_progress_budget
+.venv/Scripts/python.exe -m unittest tests.test_doctor tests.test_doctor_fixes tests.test_safe_updates tests.test_tool_failures tests.test_heal tests.test_brand_kit tests.test_folder_agent tests.test_load tests.test_turn_progress_budget
 ```
 
 Focused reliability regressions run with `python tests/test_reliability.py`

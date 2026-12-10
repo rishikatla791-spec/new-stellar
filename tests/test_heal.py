@@ -193,6 +193,7 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(asked, [])
 
     def test_crashes_are_noticed_from_the_log_and_written_down(self):
+        A._CRASH_QUEUE.clear()                  # other tests in the same run may have queued their own crashes
         recorder = A.CrashRecorder()
         log = logging.getLogger("heal-test")
         log.addHandler(recorder)

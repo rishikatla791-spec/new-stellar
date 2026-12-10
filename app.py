@@ -6623,10 +6623,13 @@ def _k_disk(user_id: int) -> str:
     return f"disk_usage:{_container_prefix()}:{int(user_id)}"
 
 
-def user_disk_usage(user_id: int, fresh: bool = False) -> int:
-    """Bytes this user's files take, from a cache at most DISK_USAGE_TTL old."""
+def user_disk_usage(user_id: int, fresh: bool = False, redis_ok: bool = True) -> int:
+    """Bytes this user's files take, from a cache at most DISK_USAGE_TTL old. redis_ok=False skips the cache
+    (a health check that already knows Redis is down must not wait on it again)."""
     r = None
     try:
+        if not redis_ok:
+            raise ConnectionError("Redis is known to be down")
         r = _redis_client(_current_redis_url())
         if not fresh:
             hit = r.get(_k_disk(user_id))
@@ -17027,8 +17030,31 @@ def inject_message(chat_id: int):
     return jsonify({"id": msg_id, "queued": True}), 202
 
 
-def _dependency_checks() -> dict:
-    """Bounded, credential-free probes shared by readiness and operations."""
+# Every open page asks /api/runtime once a minute, and each probe below may wait up to 2 s on Redis and 2 s on
+# Docker (measured 2026-12-09: 4.1 s a call with both slow). Probed for every request, a few hundred users would
+# keep every server thread busy waiting. So the answer is shared: probed at most once per DEPENDENCY_TTL per
+# database and Redis, and requests arriving together wait for the one probe instead of each starting their own.
+DEPENDENCY_TTL = 10
+_DEPENDENCY_CACHE: dict = {}
+_DEPENDENCY_LOCK = threading.Lock()
+
+
+def _dependency_checks(fresh: bool = False) -> dict:
+    """Bounded, credential-free probes shared by readiness and operations, cached for DEPENDENCY_TTL seconds."""
+    key = (current_app.config.get("DATABASE"), current_app.config.get("REDIS_URL"))
+    hit = _DEPENDENCY_CACHE.get(key)
+    if not fresh and hit and time.monotonic() - hit[0] < DEPENDENCY_TTL:
+        return dict(hit[1])
+    with _DEPENDENCY_LOCK:
+        hit = _DEPENDENCY_CACHE.get(key)
+        if not fresh and hit and time.monotonic() - hit[0] < DEPENDENCY_TTL:
+            return dict(hit[1])            # another request probed while this one waited
+        checks = _probe_dependencies()
+        _DEPENDENCY_CACHE[key] = (time.monotonic(), checks)
+        return dict(checks)
+
+
+def _probe_dependencies() -> dict:
     checks = {}
     try:
         get_db().execute("SELECT 1").fetchone()
@@ -17084,7 +17110,8 @@ def _runtime_report() -> dict:
     backup = bool(openrouter_keys())
     configured = bool(keys) or backup
     quota_blocked = bool(keys) and usable == 0 and not backup
-    storage = {"used_bytes": user_disk_usage(g.user["id"]), "limit_bytes": disk_quota()}
+    storage = {"used_bytes": user_disk_usage(g.user["id"], redis_ok=checks["redis"] == "ok"),
+               "limit_bytes": disk_quota()}
     storage["blocked"] = storage["used_bytes"] > storage["limit_bytes"]
     container_ready = core and checks["docker"] == "ok" and not storage["blocked"]
     preview_configured = True
@@ -17474,6 +17501,8 @@ def admin_page():
 import folder_agent as FA  # noqa: E402
 
 AGENT_HOME = PROJECT_ROOT / ".agent_home"
+AGENT_STARTS_PER_MINUTE = 6
+_AGENT_STARTS: "_collections.deque[float]" = _collections.deque(maxlen=50)
 
 
 def _agent_refused():
@@ -17520,14 +17549,34 @@ def agent_start():
     refused = _agent_refused()
     if refused:
         return refused
+    now = time.time()
+    while _AGENT_STARTS and now - _AGENT_STARTS[0] > 60:
+        _AGENT_STARTS.popleft()
+    if len(_AGENT_STARTS) >= AGENT_STARTS_PER_MINUTE:
+        return jsonify({"error": "Too many runs started in the last minute. Wait a moment."}), 429
     data = request.get_json(silent=True) or {}
+    task = str(data.get("task") or "")[:20000]
+    wear_identity = bool(data.get("brand", True)) and FA.is_web_task(task)
+
+    def add_identity(folder: Path) -> list[str]:
+        # Rishi's projects wear his identity (2026-11-28); added after the snapshot, so Undo removes it too.
+        if not wear_identity or (folder / "brand" / "tokens.css").exists():
+            return []
+        try:
+            written, kept, commit, _readme = install_brand_kit(folder)
+            return [f"Added Rishi's brand identity (brandidentity @ {commit}, {len(written)} files) in brand/."]
+        except Exception as exc:
+            return [f"Could not add the brand identity ({exc}); the agent designs without it."]
+
     try:
         folder = FA.resolve_folder(str(data.get("folder") or ""), FA.default_roots(), [PROJECT_ROOT, AGENT_HOME])
         model = str(data.get("model") or FA.DEFAULT_MODEL)
-        meta = FA.start_run(AGENT_HOME, folder, str(data.get("task") or "")[:20000], _agent_key(model), model,
-                            browser=bool(data.get("browser", True)), user_id=g.user["id"])
+        meta = FA.start_run(AGENT_HOME, folder, task, _agent_key(model), model,
+                            browser=bool(data.get("browser", True)), user_id=g.user["id"],
+                            skills_dir=SKILLS_DIR, prepare_folder=add_identity)
     except FA.AgentError as exc:
         return jsonify({"error": str(exc)}), 400
+    _AGENT_STARTS.append(now)
     return jsonify(_agent_view(meta)), 201
 
 
