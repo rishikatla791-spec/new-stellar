@@ -239,7 +239,8 @@ class RunTests(Base):
             '<script>const ok=/^[6-9]\d{9}$/;</script>')
         (self.folder / "clean.html").write_text(
             '<link rel="stylesheet" href="brand/fonts.css"><style>h1{color:#7359db}</style>'
-            '<p>Call 040 6655 4433 (sample number, replace before launch)</p>')
+            '<p>Call 040 6655 4433 (sample number, replace before launch)</p>'
+            '<div class="err">Enter a valid 10-digit mobile number (e.g. 9876543210).</div>')
         found = FA.review_work(self.folder, ["sloppy.html"], "a pharmacy site")
         self.assertEqual(len(found), 3, found)
         self.assertIn("Google", found[0])

@@ -352,7 +352,8 @@ def review_work(folder: Path, files: list[str], task: str) -> list[str]:
             before = visible[:m.start()]
             tag = before[before.rfind("<"):] if before.rfind("<") > before.rfind(">") else ""
             around = visible[max(0, m.start() - 80):m.end() + 60].lower()
-            if digits in task_digits or "placeholder=" in tag.lower() or "sample" in around or "example" in around:
+            hint = any(w in around for w in ("sample", "example", "e.g.", "e.g ", "eg:", "format"))
+            if digits in task_digits or "placeholder=" in tag.lower() or hint:
                 continue                       # given by the task, an input hint, or marked as a sample
             invented.append(m.group().strip())
     if invented:
