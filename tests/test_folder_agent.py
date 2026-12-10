@@ -228,6 +228,29 @@ class RunTests(Base):
         self.assertFalse(end2.get("unverified"), "a real browser check backs the claim")
         self.assertTrue(end2["result"].startswith("I verified the page"))
 
+    def test_stellar_reviews_the_work_for_fonts_colours_and_invented_contacts(self):
+        brand = self.folder / "brand"
+        brand.mkdir()
+        (brand / "tokens.css").write_text(":root{--soft-700:#7359DB;--ln-night:#020921}")
+        (self.folder / "sloppy.html").write_text(
+            '<link href="https://fonts.googleapis.com/css2?family=X" rel="stylesheet">'
+            '<style>h1{color:#319795} p{color:#020921}</style>'
+            '<p>Call us: +91 98765 43210</p><input placeholder="98480 22338">'
+            '<script>const ok=/^[6-9]\d{9}$/;</script>')
+        (self.folder / "clean.html").write_text(
+            '<link rel="stylesheet" href="brand/fonts.css"><style>h1{color:#7359db}</style>'
+            '<p>Call 040 6655 4433 (sample number, replace before launch)</p>')
+        found = FA.review_work(self.folder, ["sloppy.html"], "a pharmacy site")
+        self.assertEqual(len(found), 3, found)
+        self.assertIn("Google", found[0])
+        self.assertIn("#319795", found[1])
+        self.assertNotIn("#020921", found[1], "his own colours are fine")
+        self.assertIn("+91 98765 43210", found[2])
+        self.assertNotIn("98480", found[2], "placeholders are not claims")
+        self.assertEqual(FA.review_work(self.folder, ["clean.html", "brand/tokens.css"], "x"), [])
+        self.assertEqual(FA.review_work(self.folder, ["sloppy.html"], "our number is +91 98765 43210")[2:], [],
+                         "a number the task gave is not invented")
+
     def test_a_real_error_is_not_retried(self):
         meta = self.start("crash")
         end = wait_end(self.home, meta["id"])

@@ -225,6 +225,9 @@ and edits files, runs commands, and checks its work in a real browser. Open `/ag
   three attempts, and continues from what is already in the folder.
 - **Honest reports:** if a report claims the work was checked but the browser never opened a page, Stellar puts a
   warning at the top of the report.
+- **Stellar checks the work too:** after each run it looks at the pages the agent changed and reports what a model
+  is told but still gets wrong: fonts loaded from Google instead of `brand/fonts.css`, colours that are not in the
+  brand palette, and phone numbers that were not in the task and are not marked as samples.
 
 Code: `folder_agent.py`, the `/agent` routes in `app.py`, `templates/agent.html`, `static/agent.js`.
 

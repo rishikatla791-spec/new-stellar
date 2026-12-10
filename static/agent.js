@@ -50,7 +50,7 @@
 
   function addStep(text, cls, when) {
     const li = el("li", undefined, cls || "");
-    li.append(el("span"), el("span", text, "step-what"), el("span", when || "", "step-when"));
+    li.append(el("span", text, "step-what"), el("span", when || "", "step-when"));   // the dot is li::before
     steps.append(li);
     return li;
   }
@@ -158,4 +158,8 @@
   loadHistory();
   const resume = (location.hash || "").slice(1);
   if (/^[a-f0-9]{6,40}$/.test(resume)) open(resume);      // a reload carries on watching the same run
+  window.addEventListener("hashchange", () => {            // a pasted #run link on an open page
+    const id = (location.hash || "").slice(1);
+    if (/^[a-f0-9]{6,40}$/.test(id) && id !== current) open(id);
+  });
 })();

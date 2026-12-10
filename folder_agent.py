@@ -118,7 +118,9 @@ questions during the run, so you decide, like a senior engineer would, and you o
   components, motion, words, and always the checklist in section 14), choose the soft colour family that fits
   the product (themes.css, data-soft on <html>), and keep his nine dark colours exact. Link the files your
   pages use straight from brand/ (for example <link rel="stylesheet" href="brand/tokens.css">); never copy
-  the brand files elsewhere. index.html and the demo pages in brand/ are references, not part of the site.
+  the brand files elsewhere. Fonts: link brand/fonts.css (the font files are in brand/fonts/), never Google
+  Fonts, whatever brand/README.md says. Colours: only the tokens and palette in brand/ (var(--...)), none of
+  your own. index.html and the demo pages in brand/ are references, not part of the site.
 
 ## How you check web work
 - Start the server with the shell tool's background mode (is_background true), for example
@@ -297,6 +299,66 @@ def changes(home: Path, folder: Path, since: str) -> str:
     gitdir = _shadow(home, folder)
     _git(gitdir, folder, "add", "-A")
     return _git(gitdir, folder, "diff", "--cached", "--stat", since).strip()[-4000:]
+
+
+def changed_files(home: Path, folder: Path, since: str) -> list[str]:
+    gitdir = _shadow(home, folder)
+    _git(gitdir, folder, "add", "-A")
+    return [f for f in _git(gitdir, folder, "diff", "--cached", "--name-only", "--diff-filter=AM", since).splitlines()
+            if f.strip()]
+
+
+HEX = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![0-9a-zA-Z])")
+PHONE = re.compile(r"(?<![\w/\\])(?:\+\d{1,3}[\s-]?)?(?:\d[\s-]?){9,11}\d(?![\w])")
+
+
+def _hex6(h: str) -> str:
+    h = h.lower().lstrip("#")
+    return "#" + ("".join(c * 2 for c in h) if len(h) == 3 else h)
+
+
+def review_work(folder: Path, files: list[str], task: str) -> list[str]:
+    """Stellar's own check of what the agent made: things a model is told but still gets wrong (seen 2026-12-10:
+    Google Fonts instead of the self-hosted ones, a colour of its own, a made-up address and phone numbers).
+    Returns plain warnings for the report; an empty list when nothing is found."""
+    warnings = []
+    pages = [f for f in files if f.lower().endswith((".html", ".htm", ".css", ".jsx", ".tsx", ".vue", ".svelte"))
+             and not f.replace("\\", "/").startswith("brand/")]
+    texts = {}
+    for f in pages:
+        try:
+            texts[f] = (folder / f).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+    brand = folder / "brand"
+    if (brand / "tokens.css").exists() and texts:
+        google = [f for f, t in texts.items() if "fonts.googleapis.com" in t or "fonts.gstatic.com" in t]
+        if google:
+            warnings.append("Fonts load from Google in " + ", ".join(google[:4]) +
+                            " instead of the self-hosted brand/fonts.css.")
+        allowed = {"#ffffff", "#fff"}
+        for css in brand.glob("*.css"):
+            allowed |= {_hex6(h) for h in HEX.findall(css.read_text(encoding="utf-8", errors="replace"))}
+        foreign = sorted({_hex6(h) for t in texts.values() for h in HEX.findall(t)} - {_hex6(a) for a in allowed})
+        if foreign:
+            warnings.append("Colours that are not in the brand palette: " + ", ".join(foreign[:6]) +
+                            (" and more" if len(foreign) > 6 else "") + ". Use the tokens in brand/ instead.")
+    task_digits = re.sub(r"\D", "", task or "")
+    invented = []
+    for f, t in texts.items():
+        visible = re.sub(r"<script.*?</script>|<style.*?</style>", " ", t, flags=re.S | re.I)
+        for m in PHONE.finditer(visible):
+            digits = re.sub(r"\D", "", m.group())
+            before = visible[:m.start()]
+            tag = before[before.rfind("<"):] if before.rfind("<") > before.rfind(">") else ""
+            around = visible[max(0, m.start() - 80):m.end() + 60].lower()
+            if digits in task_digits or "placeholder=" in tag.lower() or "sample" in around or "example" in around:
+                continue                       # given by the task, an input hint, or marked as a sample
+            invented.append(m.group().strip())
+    if invented:
+        warnings.append("Contact details that were not in the task and are not marked as samples: " +
+                        ", ".join(dict.fromkeys(invented[:4])) + ". Replace them with the real ones or mark them as samples.")
+    return warnings
 
 
 def restore(home: Path, folder: Path, commit: str) -> str:
@@ -625,6 +687,17 @@ def _finish(spec: dict, code: int, timed_out: bool, answer: str, stats, last_err
             _append(log, {"type": "warning", "text": warning})
             answer = warning + "\n\n" + answer
             meta["unverified"] = True
+        if status == "done":
+            try:
+                review = review_work(Path(meta["folder"]), changed_files(home, Path(meta["folder"]), meta["before"]),
+                                     spec.get("task", ""))
+            except Exception as exc:          # the report still goes out without the review
+                review = [f"Stellar could not review the work: {exc}"]
+            for item in review:
+                _append(log, {"type": "warning", "text": "Stellar's check: " + item})
+            if review:
+                meta["review"] = review
+                answer = answer + "\n\nStellar's checks found:\n" + "\n".join(f"- {r}" for r in review)
         if not answer and status == "failed":
             answer = ("Google's models were busy or out of quota on every attempt. Try again in a few minutes."
                       if TRANSIENT.search(recent) else
