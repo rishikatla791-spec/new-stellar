@@ -3515,6 +3515,7 @@ def init_db(database_path: str | Path | None = None) -> None:
                            found, SCHEMA_VERSION)
         _migrate_columns(conn)
         conn.executescript(sql)
+        GL.ensure_tables(conn)
         _drop_foreign_triggers(conn, sql)
         if found < SCHEMA_VERSION:
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
@@ -19236,6 +19237,238 @@ def _loaded_commit() -> str | None:
     except OSError:
         pass
     return None
+
+
+# --- GitHub (2026-12-14): connect a GitHub account through Stellar's GitHub App, and the github tool that clones,
+# publishes, pushes, pulls and opens pull requests for folders in a chat's workspace. Mechanics: github_api.py (sign-in,
+# tokens, REST calls) and github_link.py (the folder work); plan: docs/GITHUB_INTEGRATION_PLAN.md.
+import html as _gh_html  # noqa: E402
+import github_api as GH  # noqa: E402
+import github_link as GL  # noqa: E402
+
+GITHUB_STATE_MAX_AGE = 15 * 60
+
+
+def _github_cfg() -> GH.AppConfig:
+    redirect = env("GITHUB_REDIRECT_URI")
+    if not redirect:
+        try:
+            redirect = url_for("admin.github_callback", _external=True)
+        except RuntimeError:                  # outside a request: only the tool runs here, which needs no redirect
+            redirect = ""
+    return GH.AppConfig(env("GITHUB_CLIENT_ID"), env("GITHUB_CLIENT_SECRET"), env("GITHUB_APP_SLUG"), redirect)
+
+
+def _github_approve(title: str, lines: list[str]) -> str:
+    """Ask the user on a card in the chat. Only a click in their browser answers it (the finish route checks the
+    widget's owner), and the answer must carry this card's nonce, so neither the model nor another widget can."""
+    nonce = secrets.token_urlsafe(18)
+    items = "".join(f"<li>{_gh_html.escape(str(line))}</li>" for line in lines)
+    card = f"""<div class="gh-card"><style>
+.gh-card{{font:14px/1.5 system-ui,sans-serif;color:#e8e8ef;padding:4px 2px}}
+.gh-card h3{{margin:0 0 8px;font-size:15px}}.gh-card ul{{margin:0 0 10px;padding-left:18px}}
+.gh-card li{{margin:2px 0;word-break:break-word}}.gh-card p{{margin:0 0 12px;color:#a9a9b8;font-size:12.5px}}
+.gh-card button{{font:inherit;border-radius:8px;padding:7px 16px;margin-right:8px;cursor:pointer;border:1px solid #555}}
+.gh-card #gh-yes{{background:#e8e8ef;color:#111;border-color:#e8e8ef}}.gh-card #gh-no{{background:transparent;color:#e8e8ef}}
+.gh-card button:disabled{{opacity:.5;cursor:default}}</style>
+<h3>{_gh_html.escape(title)}</h3><ul>{items}</ul>
+<p>Stellar waits for your choice. Nothing happens on GitHub unless you approve.</p>
+<button id="gh-yes" type="button">Approve</button><button id="gh-no" type="button">Cancel</button>
+<script>(function(){{var n={json.dumps(nonce)};function send(d){{document.getElementById("gh-yes").disabled=true;
+document.getElementById("gh-no").disabled=true;window.stellar.finish({{decision:d,nonce:n}});}}
+document.getElementById("gh-yes").addEventListener("click",function(){{send("approve");}});
+document.getElementById("gh-no").addEventListener("click",function(){{send("decline");}});}})();</script></div>"""
+    try:
+        interaction_id = _show_widget(card, "GitHub approval")
+    except _WidgetUnavailable:
+        return "unavailable"
+    _notify_waiting(f"Approve on GitHub: {title}")
+    answer = _await_widget(interaction_id)
+    if answer == "cancelled":
+        return "cancelled"
+    if answer is None:
+        return "timeout"
+    if isinstance(answer, dict) and secrets.compare_digest(str(answer.get("nonce") or "").encode(), nonce.encode()):
+        return "yes" if answer.get("decision") == "approve" else "no"
+    return "no"
+
+
+def _github_ctx() -> GL.Ctx:
+    user_id, chat_id = _lab_identity()
+    lab = _lab_workspace(user_id, chat_id)
+
+    def folder(rel: str) -> GL.Folder:
+        rel = GL._norm_folder(rel)
+        if rel != ".":
+            _sandbox_parts(rel)
+        return GL.Folder(lab, rel, read=sandbox_read, write=sandbox_write, unlink=sandbox_unlink, parts=_sandbox_parts,
+                         is_link=_is_link_stat, ensure_dir=sandbox_ensure_dir,
+                         as_host=lambda action: _as_host(lab, action))
+
+    return GL.Ctx(get_db(), _fernet(), _github_cfg(), user_id, chat_id, folder, _github_approve, rate_limited)
+
+
+def github(action: str, status: str, folder: str = "", repo: str = "", branch: str = "", message: str = "",
+           title: str = "", body: str = "", name: str = "", private: bool = True, description: str = "",
+           path: str = "", number: int = 0, prefer: str = "", method: str = "squash") -> str:
+    """Work with the user's own GitHub repositories, the way a developer does: clone, change, push, pull request.
+
+    Folders are in this chat's workspace (/lab, where lab_execute runs). A linked folder remembers its repository and
+    branch. Stellar uses the user's GitHub sign-in (they connect it in Settings → GitHub); you never see a token and
+    never need one. For public repositories you only want to study, github_research is lighter.
+
+    Steps that change GitHub show the user an approval card and wait for their click (create_repo, the first push of a
+    folder, any push straight to an existing branch such as main, open_pr, merge). If they decline, stop and ask.
+    Pushes from a cloned folder go to a new branch named stellar/... by default, then open_pr proposes the change;
+    push straight to main only when the user asked for that (pass branch='main'). Nothing is ever force-pushed:
+    if GitHub changed meanwhile, its changes come down first, and if the same file changed on both sides the push
+    stops and names the files (then pull with prefer='remote' or 'local'). Files whose names say secrets (.env,
+    keys) are never uploaded, and a push holding a key or token is refused.
+
+    Args:
+        action: One of: 'status' (connection and linked folders), 'list_repos', 'read' (a file or folder of repo,
+            without cloning), 'clone' (repo into a new folder), 'create_repo' (a new repository; with folder,
+            uploads that folder into it), 'publish' (link an existing folder to an existing repo and upload it on a
+            new branch), 'changes' (what changed in a linked folder), 'pull', 'push', 'open_pr', 'pr_status',
+            'merge', 'unlink' (forget the link; files stay).
+        status: A short present-tense line shown to the user, for example 'Pushing your changes'.
+        folder: The folder relative to /lab, for example 'my-app'. For clone it defaults to the repo's name; for
+            changes/pull/push/open_pr it may be left out when exactly one folder is linked.
+        repo: owner/name or a github.com URL (or just name for the user's own) for read, clone, publish, and for
+            pr_status/merge of a pull request that is not this folder's.
+        branch: For clone or read, the branch to use (default: the repository's default). For push, a new branch
+            name (made under stellar/) or the folder's own branch by name, e.g. 'main', to push straight to it.
+        message: The commit message for push and publish: what changed and why, in one line.
+        title: The pull request's title for open_pr.
+        body: The pull request's description for open_pr: what changed, why, how it was checked.
+        name: The new repository's name for create_repo, e.g. 'todo-app'.
+        private: For create_repo: True (default) makes it private; False makes it public, only if the user asked.
+        description: For create_repo: a one-line description of the repository.
+        path: For read: a file or folder path inside the repository ('' for the top).
+        number: A pull request number for pr_status or merge (default: this folder's pull request).
+        prefer: For pull when the same files changed on both sides: 'remote' takes GitHub's version, 'local' keeps
+            this folder's. Leave empty otherwise.
+        method: For merge: 'squash' (default), 'merge' or 'rebase'.
+
+    Returns:
+        What happened, with links, or why nothing happened and what to do instead.
+    """
+    try:
+        ctx = _github_ctx()
+    except RuntimeError:
+        return ToolFailure("No chat context.")
+    try:
+        return GL.run(ctx, action, folder=folder, repo=repo, branch=branch, message=message, title=title, body=body,
+                      name=name, private=private, description=description, path=path, number=number, prefer=prefer,
+                      method=method)
+    except (GL.Stop, GH.GitHubError) as exc:
+        return ToolFailure(str(exc))
+    except SandboxPathError:
+        return ToolFailure(f"{folder or 'That folder'} is not a plain folder path inside /lab (no '..', links or "
+                           "drive letters). Use a path like 'my-app'.")
+    except OSError as exc:
+        logger.warning("github tool: file error in /lab for user %s: %s", g.lab_user_id, exc)
+        return ToolFailure(f"A file in /lab could not be read or written ({type(exc).__name__}"
+                           f"{': ' + os.path.basename(str(exc.filename)) if exc.filename else ''}). Check the folder "
+                           "with changes, then try again.")
+
+
+AVAILABLE_TOOLS.append(github)
+TOOLS_BY_NAME[github.__name__] = github
+UNTRUSTED_TOOLS.add("github")           # it returns repository contents, which anyone could have written
+
+
+def _github_return(state: str):
+    return redirect(f"/?github={urllib.parse.quote(state)}")
+
+
+def _github_new_state() -> str:
+    state = secrets.token_urlsafe(24)
+    session["gh_state"] = state
+    session["gh_state_at"] = int(time.time())
+    return state
+
+
+@admin_bp.get("/github/connect")
+@require_approval
+def github_connect():
+    """Send the user to GitHub to sign in and approve Stellar; GitHub sends them back to github_callback."""
+    cfg = _github_cfg()
+    if not cfg.configured:
+        return _github_return("unconfigured")
+    if rate_limited(f"gh-connect:{g.user['id']}", 20, 3600):
+        return _github_return("busy")
+    return redirect(GH.authorize_url(cfg, _github_new_state()))
+
+
+@admin_bp.get("/github/install")
+@require_approval
+def github_install():
+    """GitHub's page for choosing which repositories Stellar may use (or adding more later)."""
+    cfg = _github_cfg()
+    if not cfg.configured:
+        return _github_return("unconfigured")
+    return redirect(GH.install_url(cfg, _github_new_state()))
+
+
+@admin_bp.get("/github/callback")
+@require_approval
+def github_callback():
+    """Where GitHub sends the user back, after signing in or after choosing repositories."""
+    cfg = _github_cfg()
+    if not cfg.configured:
+        return _github_return("unconfigured")
+    expected, made = session.pop("gh_state", ""), int(session.pop("gh_state_at", 0) or 0)
+    sent = request.args.get("state") or ""
+    code = request.args.get("code") or ""
+    if request.args.get("error"):
+        return _github_return("denied")
+    if not code:
+        # Back from choosing repositories without a sign-in step: nothing to exchange.
+        return _github_return("installed" if request.args.get("setup_action") else "error")
+    if (not expected or not secrets.compare_digest(sent.encode(), str(expected).encode())
+            or time.time() - made > GITHUB_STATE_MAX_AGE):
+        logger.warning("GitHub callback for user %s with a missing, wrong or old state", g.user["id"])
+        return _github_return("expired")
+    db = get_db()
+    try:
+        tokens = GH.exchange_code(cfg, code)
+        client = GH.Client(tokens["access"])
+        me = client.me()
+        GH.save_account(db, _fernet(), g.user["id"], tokens, me)
+        installed = bool(client.installations())
+    except GH.GitHubError as exc:
+        logger.warning("Connecting GitHub failed for user %s: %s", g.user["id"], exc)
+        return _github_return("error")
+    logger.info("User %s connected GitHub account %s", g.user["id"], me.get("login"))
+    if not installed:
+        return redirect(GH.install_url(cfg, _github_new_state()))
+    return _github_return("connected")
+
+
+@chat_bp.get("/github")
+@require_approval
+def github_state():
+    cfg = _github_cfg()
+    row = GH.load_account(get_db(), g.user["id"]) if cfg.configured else None
+    return jsonify({"configured": cfg.configured, "connected": bool(row and not row["needs_reconnect"]),
+                    "needs_reconnect": bool(row and row["needs_reconnect"]),
+                    "login": row["login"] if row else None})
+
+
+@chat_bp.post("/github/disconnect")
+@require_approval
+def github_disconnect():
+    db = get_db()
+    cfg = _github_cfg()
+    row = GH.load_account(db, g.user["id"])
+    if row is not None and cfg.configured:
+        access = GH._decrypt(_fernet(), row["access_enc"])
+        if access:
+            GH.revoke(cfg, access)
+    GH.delete_account(db, g.user["id"])
+    logger.info("User %s disconnected GitHub", g.user["id"])
+    return jsonify({"connected": False})
 
 
 LOADED_COMMIT = _loaded_commit()
