@@ -434,7 +434,9 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(bad.status_code, 400)
         undo = c.post(f"/api/agent/runs/{run_id}/undo").get_json()
         self.assertEqual(undo.get("undone"), True, undo)
-        self.assertEqual(c.get("/agent").status_code, 200)
+        moved = c.get("/agent")                    # the folder agent now lives in the workspace
+        self.assertEqual((moved.status_code, moved.headers["Location"]), (302, "/workspace"))
+        self.assertEqual(c.get("/workspace").status_code, 200)
         self.assertEqual(c.get("/api/agent/runs/zz!/events").status_code, 404)
 
     def test_no_identity_for_non_web_tasks_or_when_switched_off(self):

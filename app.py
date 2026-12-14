@@ -25,6 +25,7 @@ from pathlib import Path
 import re
 import secrets
 import base64
+import shutil
 import sqlite3
 import threading
 import time
@@ -2823,13 +2824,64 @@ BRAND_KIT_DIR = PROJECT_ROOT / "brand_kit"
 BRAND_REPO_SKIP = {".git", ".gitattributes", ".gitignore", "tools"}     # the palette scripts stay in the repo
 
 
+# One local copy of the identity repo, refreshed from GitHub at most every 10 minutes (2026-12-11: a fresh clone
+# per project took about 35 seconds, so a workspace turn waited that long before the agent could start).
+BRAND_CACHE_DIR = PROJECT_ROOT / ".brand_cache" / "brandidentity"
+BRAND_CACHE_TTL = 600
+_BRAND_LOCK = threading.RLock()
+_BRAND_STATE = {"checked": 0.0}
+
+
+def _brand_git(*args: str, timeout: int = 120):
+    return _subprocess.run(["git", *args], capture_output=True, text=True, timeout=timeout)
+
+
+def refresh_brand_cache(force: bool = False) -> str:
+    """The local copy, no older than BRAND_CACHE_TTL. Returns its commit (short). When GitHub cannot be reached the
+    copy it already has is used; with no copy at all it raises."""
+    with _BRAND_LOCK:
+        cache = BRAND_CACHE_DIR
+        if (cache / ".git").exists() and _brand_git("-C", str(cache), "remote", "get-url", "origin").stdout.strip() != BRAND_REPO:
+            shutil.rmtree(cache, ignore_errors=True)          # STELLAR_BRAND_REPO changed: start again from it
+        if not (cache / ".git").exists():
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            shutil.rmtree(cache, ignore_errors=True)
+            cloned = _brand_git("clone", "-q", "--depth", "1", BRAND_REPO, str(cache))
+            if cloned.returncode:
+                shutil.rmtree(cache, ignore_errors=True)
+                raise RuntimeError(f"could not fetch the brand identity repo: {cloned.stderr.strip()[-200:]}")
+            _BRAND_STATE["checked"] = time.time()
+        elif force or time.time() - _BRAND_STATE["checked"] > BRAND_CACHE_TTL:
+            fetched = _brand_git("-C", str(cache), "fetch", "-q", "--depth", "1", "origin", timeout=60)
+            if fetched.returncode == 0:
+                _brand_git("-C", str(cache), "reset", "-q", "--hard", "FETCH_HEAD")
+                _brand_git("-C", str(cache), "clean", "-qfdx")
+            else:
+                logger.warning("brand kit: refresh failed, using the copy from before: %s", fetched.stderr.strip()[-200:])
+            _BRAND_STATE["checked"] = time.time()
+        return _brand_git("-C", str(cache), "rev-parse", "--short", "HEAD").stdout.strip()
+
+
+def warm_brand_cache() -> None:
+    """Refresh the copy in the background, so the next project does not wait for GitHub."""
+    if time.time() - _BRAND_STATE["checked"] < BRAND_CACHE_TTL or not _BRAND_LOCK.acquire(blocking=False):
+        return
+    _BRAND_LOCK.release()
+
+    def go() -> None:
+        try:
+            refresh_brand_cache()
+        except Exception as exc:
+            logger.warning("brand kit: warm-up failed: %s", exc)
+    threading.Thread(target=go, name="brand-warm", daemon=True).start()
+
+
 def fetch_brand_repo(dest: Path) -> str:
-    """Shallow clone of the identity repo into dest. Returns its commit (short)."""
-    run = lambda *a: _subprocess.run(["git", *a], capture_output=True, text=True, timeout=120)
-    cloned = run("clone", "-q", "--depth", "1", BRAND_REPO, str(dest))
-    if cloned.returncode:
-        raise RuntimeError(f"could not fetch the brand identity repo: {cloned.stderr.strip()[-200:]}")
-    return run("-C", str(dest), "rev-parse", "--short", "HEAD").stdout.strip()
+    """The identity repo as of at most BRAND_CACHE_TTL ago, copied into dest without .git. Returns its commit."""
+    with _BRAND_LOCK:
+        commit = refresh_brand_cache()
+        shutil.copytree(BRAND_CACHE_DIR, dest, ignore=shutil.ignore_patterns(".git"))
+    return commit
 
 
 def _brand_files(root: Path, skip: set) -> list[tuple[str, Path]]:
@@ -13630,7 +13682,36 @@ def _fix_quota(app, finding: dict) -> str | None:
     return "Paused scheduled tasks for 30 minutes (they wait instead of failing)"
 
 
+DOCKER_DESKTOP_PATHS = (Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "DockerDesktop" / "Docker Desktop.exe",
+                        Path(os.environ.get("ProgramFiles", "")) / "Docker" / "Docker" / "Docker Desktop.exe")
+
+
+def _fix_redis(app) -> str | None:
+    """On a development machine Redis is the stellar-redis container: start it, and Docker Desktop first when that
+    is off too (seen 2026-12-11: after a restart neither came back, so chat stayed unavailable). The live site's
+    Redis belongs to auto_pull, which restarts it within 30 seconds; nothing is done there."""
+    if env("STELLAR_RELAY_ROLE") or env("TRUST_PROXY") == "1":
+        return None
+    try:
+        import docker
+        container = docker.from_env(timeout=5).containers.get("stellar-redis")
+    except Exception as exc:
+        if type(exc).__name__ == "NotFound":
+            raise RuntimeError("there is no stellar-redis container: run docker_setup.py --secure-redis")
+        desktop = next((p for p in DOCKER_DESKTOP_PATHS if p.is_file()), None)
+        if os.name != "nt" or desktop is None:
+            raise RuntimeError("Docker is not reachable, so its Redis container cannot be started")
+        _subprocess.Popen([str(desktop)], stdout=_subprocess.DEVNULL, stderr=_subprocess.DEVNULL,
+                          creationflags=getattr(_subprocess, "DETACHED_PROCESS", 0))
+        return "Docker Desktop was off: started it. Redis follows once Docker is up (about a minute)"
+    if container.status != "running":
+        container.start()
+        return "Started the stellar-redis container"
+    raise RuntimeError("the stellar-redis container runs but does not answer: check REDIS_URL in keys.env")
+
+
 SAFE_FIXES = {
+    "redis": lambda app, f: _fix_redis(app),
     "disk": lambda app, f: _fix_disk(app),
     "backups": lambda app, f: _fix_backups(app),
     "stuck_turns": lambda app, f: _fix_stuck_turns(app),
@@ -17531,10 +17612,408 @@ def _agent_key(model: str) -> str:
 @admin_bp.get("/agent")
 @require_admin
 def agent_page():
+    return redirect("/workspace")                # the folder agent now lives in the workspace
+
+
+# --- The workspace (2026-12-11): projects, sessions with follow-ups, the dock (files, changes, terminal,
+# preview, live browser), side chat and sharing, around the folder agent. Mechanics: workspace.py.
+import live_browser as LB  # noqa: E402
+import workspace as WS  # noqa: E402
+import urllib.parse  # noqa: E402  (search page addresses)
+from flask import send_file  # noqa: E402
+from itsdangerous import BadSignature, URLSafeTimedSerializer  # noqa: E402
+
+PREVIEW_MAX_AGE = 6 * 3600
+PREVIEW_CSP = ("sandbox allow-scripts allow-forms allow-popups; default-src 'self' data: blob: 'unsafe-inline' "
+               "'unsafe-eval' https://fonts.googleapis.com https://fonts.gstatic.com; frame-ancestors 'self'")
+
+
+def _ws_json(fn):
+    """Run a workspace call: its refusals become 400/404 JSON, never a server error."""
+    refused = _agent_refused()
+    if refused:
+        return refused
+    try:
+        return fn()
+    except (WS.WorkspaceError, FA.AgentError) as exc:
+        missing = str(exc).startswith("No such")
+        return jsonify({"error": str(exc)}), 404 if missing else 400
+
+
+def _ws_start(app, user_id: int):
+    """The function workspace.send uses to start one turn of a session."""
+    def start(session: dict, text: str, resume: bool) -> dict:
+        settings = session.get("settings") or {}
+        model = settings.get("model") if settings.get("model") in FA.MODELS else FA.DEFAULT_MODEL
+        folder = FA.resolve_folder(session["folder"], FA.default_roots(), [PROJECT_ROOT, AGENT_HOME])
+        wear = bool(settings.get("brand", True)) and not resume and FA.is_web_task(text)
+
+        def add_identity(target: Path) -> list[str]:
+            if not wear or (target / "brand" / "tokens.css").exists():
+                return []
+            try:
+                written, _kept, commit, _readme = install_brand_kit(target)
+                return [f"Added Rishi's brand identity (brandidentity @ {commit}, {len(written)} files) in brand/."]
+            except Exception as exc:
+                return [f"Could not add the brand identity ({exc}); the agent designs without it."]
+
+        hub = None
+        if settings.get("browser", True):
+            try:                                   # the agent drives the session's live browser, so you see it
+                hub = LB.get(AGENT_HOME, session["id"], hold=True)
+            except LB.BrowserError as exc:         # no shared browser: the agent starts its own, unwatched
+                logger.warning("workspace: no live browser for %s: %s", session["id"], exc)
+                hub = None
+
+        def finished(meta: dict) -> None:
+            if hub is not None:
+                hub.release()
+            with app.app_context():
+                waiting = ""
+                try:
+                    WS.after_run(AGENT_HOME, session["id"], start)
+                except (WS.WorkspaceError, FA.AgentError) as exc:
+                    waiting = f"Your next message is waiting: {exc} Send any message to try again."
+                    raise
+                finally:
+                    try:
+                        words = {"done": "finished", "failed": "stopped with an error", "timed_out": "ran out of time",
+                                 "cancelled": "was stopped", "interrupted": "was interrupted"}.get(meta["status"], meta["status"])
+                        notify_user(user_id, f"Stellar {words}: {session['title']}"[:120],
+                                    (waiting or meta.get("result") or "")[:180], url=f"/workspace#{session['id']}",
+                                    tag=f"session-{session['id']}")
+                    except Exception:
+                        logger.warning("workspace: could not notify about %s", session["id"])
+
+        try:
+            with app.app_context():
+                key = _agent_key(model)
+            return FA.start_run(AGENT_HOME, folder, text, key, model, browser=bool(settings.get("browser", True)),
+                                user_id=user_id, skills_dir=SKILLS_DIR, prepare_folder=add_identity,
+                                session=session["id"], gemini_session=session["gemini_session"], resume=resume,
+                                on_finish=finished, cdp_port=hub.port if hub is not None else None)
+        except Exception:
+            if hub is not None:                    # the turn never started: it does not hold the browser
+                hub.release()
+            raise
+    return start
+
+
+def _ws_rate_ok() -> bool:
+    now = time.time()
+    while _AGENT_STARTS and now - _AGENT_STARTS[0] > 60:
+        _AGENT_STARTS.popleft()
+    if len(_AGENT_STARTS) >= AGENT_STARTS_PER_MINUTE:
+        return False
+    _AGENT_STARTS.append(now)
+    return True
+
+
+@admin_bp.get("/workspace")
+@require_admin
+def workspace_page():
     refused = _agent_refused()
     if refused:
         return refused[0].get_json()["error"], refused[1]
-    return render_template("agent.html", roots=[str(r) for r in FA.default_roots()], models=FA.MODELS)
+    warm_brand_cache()
+    name = (g.user["display_name"] or "").strip() or g.user["username"].split("@")[0]
+    words = [w for w in re.split(r"[\s._-]+", name) if w] or ["there"]
+    resp = make_response(render_template("workspace.html", roots=[str(r) for r in FA.default_roots()],
+                                         models=FA.MODELS, first_name=words[0].rstrip("0123456789").capitalize() or "there",
+                                         initials="".join(w[0] for w in words[:2]).upper()))
+    resp.headers["Content-Security-Policy"] = APP_CSP
+    resp.headers["Cache-Control"] = "private, no-cache"
+    return resp
+
+
+@admin_bp.get("/api/workspace/projects")
+@require_admin
+def workspace_projects():
+    return _ws_json(lambda: jsonify({"projects": WS.list_projects(AGENT_HOME, FA.default_roots()),
+                                     "roots": [str(r) for r in FA.default_roots()], "models": list(FA.MODELS),
+                                     "max_runs": FA.MAX_RUNS}))
+
+
+@admin_bp.post("/api/workspace/sessions")
+@require_admin
+def workspace_new_session():
+    def go():
+        data = request.get_json(silent=True) or {}
+        text = str(data.get("message") or "").strip()
+        if not text:
+            raise WS.WorkspaceError("Describe the task.")
+        if not _ws_rate_ok():
+            return jsonify({"error": "Too many turns started in the last minute. Wait a moment."}), 429
+        folder = FA.resolve_folder(str(data.get("folder") or ""), FA.default_roots(), [PROJECT_ROOT, AGENT_HOME])
+        session_ = WS.new_session(AGENT_HOME, folder, text, {
+            "model": str(data.get("model") or FA.DEFAULT_MODEL), "browser": bool(data.get("browser", True)),
+            "brand": bool(data.get("brand", True))}, user_id=g.user["id"])
+        try:
+            WS.send(AGENT_HOME, session_["id"], text, _ws_start(current_app._get_current_object(), g.user["id"]))
+        except (WS.WorkspaceError, FA.AgentError):
+            WS._path(AGENT_HOME, session_["id"]).unlink(missing_ok=True)      # nothing started: leave no empty session
+            raise
+        return jsonify(WS.session_view(AGENT_HOME, session_["id"])), 201
+    return _ws_json(go)
+
+
+@admin_bp.get("/api/workspace/sessions/<sid>")
+@require_admin
+def workspace_session(sid: str):
+    return _ws_json(lambda: jsonify(WS.session_view(AGENT_HOME, sid)))
+
+
+@admin_bp.route("/api/workspace/sessions/<sid>", methods=["PATCH", "DELETE"])
+@require_admin
+def workspace_session_change(sid: str):
+    def go():
+        if request.method == "DELETE":
+            WS.delete_session(AGENT_HOME, sid)
+            LB.close(sid)
+            return "", 204
+        data = request.get_json(silent=True) or {}
+        WS.update_session(AGENT_HOME, sid, title=data.get("title"), pinned=data.get("pinned"), unread=data.get("unread"),
+                          settings=data.get("settings"))
+        return jsonify(WS.session_view(AGENT_HOME, sid))
+    return _ws_json(go)
+
+
+@admin_bp.post("/api/workspace/sessions/<sid>/messages")
+@require_admin
+def workspace_message(sid: str):
+    def go():
+        text = str((request.get_json(silent=True) or {}).get("text") or "")
+        session_ = WS.load_session(AGENT_HOME, sid)
+        if WS.current_run(AGENT_HOME, session_) is None and not _ws_rate_ok():
+            return jsonify({"error": "Too many turns started in the last minute. Wait a moment."}), 429
+        result = WS.send(AGENT_HOME, sid, text, _ws_start(current_app._get_current_object(), g.user["id"]))
+        return jsonify({"queued": result["queued"], "session": WS.session_view(AGENT_HOME, sid)}), 202
+    return _ws_json(go)
+
+
+@admin_bp.post("/api/workspace/sessions/<sid>/<action>")
+@require_admin
+def workspace_session_action(sid: str, action: str):
+    def go():
+        session_ = WS.load_session(AGENT_HOME, sid)
+        if not session_["runs"]:
+            raise WS.WorkspaceError("This session has no turns yet.")
+        if action == "stop":
+            with WS._LOCK:                         # a stopped session does not run its queue
+                fresh = WS.load_session(AGENT_HOME, sid)
+                fresh["queue"] = []
+                WS.save_session(AGENT_HOME, fresh)
+            FA.cancel_run(AGENT_HOME, session_["runs"][-1])
+        elif action == "undo":
+            FA.undo_run(AGENT_HOME, session_["runs"][-1])
+        else:
+            return jsonify({"error": "Unknown action."}), 404
+        return jsonify(WS.session_view(AGENT_HOME, sid))
+    return _ws_json(go)
+
+
+@admin_bp.get("/api/workspace/sessions/<sid>/turns/<rid>")
+@require_admin
+def workspace_turn(sid: str, rid: str):
+    return _ws_json(lambda: jsonify(WS.turn(AGENT_HOME, sid, rid)))
+
+
+@admin_bp.get("/api/workspace/sessions/<sid>/<what>")
+@require_admin
+def workspace_session_read(sid: str, what: str):
+    def go():
+        session_ = WS.load_session(AGENT_HOME, sid)
+        folder = Path(session_["folder"])
+        if what == "details":
+            return jsonify(WS.details(AGENT_HOME, sid))
+        if what == "files":
+            return jsonify({"path": request.args.get("path", ""), "entries": WS.list_files(folder, request.args.get("path", ""))})
+        if what == "file":
+            return jsonify(WS.read_file(folder, request.args.get("path", "")))
+        if what == "diff":
+            return jsonify({"diff": WS.diff(AGENT_HOME, sid, request.args.get("run") or None)})
+        if what == "terminal":
+            return jsonify({"commands": WS.terminal(AGENT_HOME, sid)})
+        if what == "preview-link":
+            token = URLSafeTimedSerializer(current_app.config["SECRET_KEY"], salt="workspace-preview").dumps(sid)
+            entry = next((n for n in ("index.html", "public/index.html", "dist/index.html") if (folder / n).is_file()), "")
+            return jsonify({"url": f"/workspace/preview/{token}/{entry}", "entry": entry})
+        if what == "report.md":
+            response = current_app.response_class(WS.report_markdown(AGENT_HOME, sid), mimetype="text/markdown")
+            response.headers["Content-Disposition"] = f'attachment; filename="stellar-session-{sid}.md"'
+            return response
+        return jsonify({"error": "Unknown view."}), 404
+    return _ws_json(go)
+
+
+@admin_bp.get("/api/workspace/sessions/<sid>/browser/stream")
+@require_admin
+def workspace_browser_stream(sid: str):
+    """The session's real browser, live: server-sent tabs and frames (live_browser.py). Starts it if needed."""
+    def go():
+        WS.load_session(AGENT_HOME, sid)              # a session that exists
+        try:
+            body = LB.get(AGENT_HOME, sid).stream()
+        except LB.BrowserError as exc:
+            body = iter([f"retry: 15000\nevent: closed\ndata: {json.dumps({'error': str(exc)})}\n\n"])
+        return Response(body, headers=sse_headers())
+    return _ws_json(go)
+
+
+BROWSER_EVENTS_PER_POST = 60
+
+
+@admin_bp.post("/api/workspace/sessions/<sid>/browser/<action>")
+@require_admin
+def workspace_browser_action(sid: str, action: str):
+    """input: a batch of your clicks, keys and scrolls, in order; close: shut the session's browser."""
+    def go():
+        WS.load_session(AGENT_HOME, sid)
+        if action == "close":
+            try:
+                return jsonify({"closed": LB.close(sid, force=False)})
+            except LB.BrowserError as exc:
+                return jsonify({"error": str(exc)}), 409
+        if action != "input":
+            return jsonify({"error": "Unknown action."}), 404
+        events = (request.get_json(silent=True) or {}).get("events")
+        if not isinstance(events, list) or not events:
+            return jsonify({"error": "No events."}), 400
+        if len(events) > BROWSER_EVENTS_PER_POST:
+            return jsonify({"error": "Too many events at once."}), 413
+        token = URLSafeTimedSerializer(current_app.config["SECRET_KEY"], salt="workspace-search").dumps(sid)
+        page = f"{request.host_url}workspace/search/{token}?q="
+        try:
+            hub = LB.get(AGENT_HOME, sid)
+            hub.search_page = lambda q: page + urllib.parse.quote_plus(q[:SEARCH_QUERY_MAX])
+            answers = [hub.input(e) for e in events]
+        except LB.BrowserError as exc:
+            return jsonify({"error": str(exc)}), 400
+        copied = next((a["text"] for a in answers if "text" in a), None)
+        return jsonify({"ok": True, **({"text": copied} if copied is not None else {})})
+    return _ws_json(go)
+
+
+SEARCH_QUERY_MAX = 400
+SEARCH_CACHE_SECONDS = 600
+SEARCH_PER_MINUTE = 20
+_SEARCH_CACHE: "_collections.OrderedDict[str, tuple[float, dict]]" = _collections.OrderedDict()
+_SEARCH_TIMES: "_collections.deque[float]" = _collections.deque()
+_SEARCH_LOCK = threading.Lock()
+SEARCH_CSP = ("default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; "
+              "form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+
+
+def _search_results(query: str) -> tuple[dict, bool]:
+    """Tavily results for the browser's search page: cached 10 minutes, at most 20 fresh searches a minute."""
+    key = " ".join(query.lower().split())
+    now = time.time()
+    with _SEARCH_LOCK:
+        hit = _SEARCH_CACHE.get(key)
+        if hit and now - hit[0] < SEARCH_CACHE_SECONDS:
+            _SEARCH_CACHE.move_to_end(key)
+            return hit[1], True
+        while _SEARCH_TIMES and now - _SEARCH_TIMES[0] > 60:
+            _SEARCH_TIMES.popleft()
+        if len(_SEARCH_TIMES) >= SEARCH_PER_MINUTE:
+            return {"error": "Many searches in the last minute. Wait a moment and search again."}, False
+        _SEARCH_TIMES.append(now)
+    resp, why = _tavily_post({"query": query, "max_results": 10, "include_answer": True})
+    if resp is None or resp.status_code != 200:
+        logger.warning("browser search failed: %s", why or (resp.status_code if resp is not None else "?"))
+        return {"error": "Search is not available right now. Type a web address instead."}, False
+    data = resp.json()
+    results = []
+    for r in data.get("results") or []:
+        url = str(r.get("url") or "")
+        if not url.startswith(("http://", "https://")):
+            continue                                  # only real links on the page
+        results.append({"url": url, "title": str(r.get("title") or url)[:200],
+                        "snippet": " ".join(str(r.get("content") or "").split())[:320],
+                        "host": urllib.parse.urlsplit(url).netloc})
+    found = {"answer": str(data.get("answer") or "")[:900], "results": results}
+    with _SEARCH_LOCK:
+        _SEARCH_CACHE[key] = (now, found)
+        while len(_SEARCH_CACHE) > 200:
+            _SEARCH_CACHE.popitem(last=False)
+    return found, False
+
+
+@admin_bp.get("/workspace/search/<token>")
+def workspace_search(token: str):
+    """The search page of a session's browser (live_browser.py): every public engine refuses headless Chrome, so
+    Stellar searches with its own Tavily keys. Opened by that browser, which has no sign-in, so the address carries
+    a signed, expiring token instead; only this computer can open it."""
+    refused = _agent_refused()
+    if refused:
+        return refused
+    try:
+        sid = URLSafeTimedSerializer(current_app.config["SECRET_KEY"], salt="workspace-search").loads(
+            token, max_age=PREVIEW_MAX_AGE)
+        WS.load_session(AGENT_HOME, sid)
+    except (BadSignature, WS.WorkspaceError):
+        abort(404)
+    query = " ".join(str(request.args.get("q") or "").split())[:SEARCH_QUERY_MAX]
+    found, cached = _search_results(query) if query else ({}, False)
+    resp = make_response(render_template("workspace_search.html", query=query, cached=cached,
+                                         answer=found.get("answer"), results=found.get("results") or [],
+                                         error=found.get("error")))
+    resp.headers["Content-Security-Policy"] = SEARCH_CSP
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Referrer-Policy"] = "no-referrer"        # result sites never see the token
+    return resp
+
+
+@admin_bp.post("/api/workspace/sessions/<sid>/aside")
+@require_admin
+def workspace_aside(sid: str):
+    """The side chat: a question about the session, answered from its record; nothing goes back into it."""
+    def go():
+        question = str((request.get_json(silent=True) or {}).get("question") or "").strip()
+        if not question:
+            raise WS.WorkspaceError("Ask a question first.")
+        prompt = WS.aside_prompt(AGENT_HOME, sid, question)
+        try:
+            answer = _tool_model_call(TIER_MODELS["swift"][0], lambda client, model: client.models.generate_content(
+                model=model, contents=prompt), fallback=TIER_MODELS["core"][-1]).text
+        except Exception as exc:
+            return jsonify({"error": f"The side chat could not answer right now ({type(exc).__name__})."}), 503
+        return jsonify({"answer": (answer or "").strip()[:6000]})
+    return _ws_json(go)
+
+
+@admin_bp.get("/workspace/preview/<token>/", defaults={"rel": "index.html"})
+@admin_bp.get("/workspace/preview/<token>/<path:rel>")
+def workspace_preview(token: str, rel: str):
+    """What the agent built, served from its folder for the Preview pane. The link carries a signed, expiring token
+    instead of the sign-in cookie, and the response is sandboxed: the page gets an origin of its own, so nothing it
+    runs can read Stellar's cookies or call Stellar's API."""
+    refused = _agent_refused()
+    if refused:
+        return refused
+    try:
+        sid = URLSafeTimedSerializer(current_app.config["SECRET_KEY"], salt="workspace-preview").loads(
+            token, max_age=PREVIEW_MAX_AGE)
+        folder = Path(WS.load_session(AGENT_HOME, sid)["folder"])
+        if any(part.startswith(".") for part in rel.replace("\\", "/").split("/")):
+            abort(404)                            # never .env, .git and the like
+        target = WS.safe_path(folder, rel)
+    except (BadSignature, WS.WorkspaceError):
+        abort(404)
+    if target.is_dir():
+        target = target / "index.html"
+    if not target.is_file():
+        abort(404)
+    response = send_file(target, conditional=True, max_age=0)
+    response.headers["Content-Security-Policy"] = PREVIEW_CSP
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    # The sandboxed page has an opaque origin, so its fonts and module scripts are cross-origin loads that need
+    # CORS. The signed link is the secret; the files are the project's own.
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    g.proxied_app = True                          # keep security_headers from adding frame-ancestors 'none'
+    return response
 
 
 @admin_bp.get("/api/agent/runs")

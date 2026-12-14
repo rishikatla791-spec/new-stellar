@@ -212,8 +212,9 @@ def _install_skills(gem: Path, skills_dir: Path | None) -> int:
     return count
 
 
-def prepare_home(home: Path, browser: bool = True, skills_dir: Path | None = None) -> Path:
-    """Write one slot's settings, rules, skills and policy. Returns the policy file."""
+def prepare_home(home: Path, browser: bool = True, skills_dir: Path | None = None, cdp_port: int | None = None) -> Path:
+    """Write one slot's settings, rules, skills and policy. Returns the policy file. With cdp_port the browser
+    server drives the Chrome that Stellar started (so Stellar can show it live); without, it starts its own."""
     gem = home / ".gemini"
     gem.mkdir(parents=True, exist_ok=True)
     settings = {"security": {"auth": {"selectedType": "gemini-api-key"}},
@@ -226,8 +227,10 @@ def prepare_home(home: Path, browser: bool = True, skills_dir: Path | None = Non
             # one) can never fight over a profile on disk; seen 2026-12-09 as "remote debugging requires a
             # non-default data directory" after a hung first launch. Short navigation timeout: a dead local
             # server should fail in seconds, not hold the run for minutes.
-            "args": ["-y", PLAYWRIGHT_MCP, "--browser", "chrome", "--isolated", "--output-dir",
-                     str(home / "browser-output"), "--timeout-navigation", "20000", "--console-level", "warning"],
+            "args": ["-y", PLAYWRIGHT_MCP] + (["--cdp-endpoint", f"http://127.0.0.1:{cdp_port}"] if cdp_port else
+                                              ["--browser", "chrome", "--isolated"]) +
+                    ["--output-dir", str(home / "browser-output"), "--timeout-navigation", "20000",
+                     "--console-level", "warning"],
             "timeout": 90000}}
     (gem / "settings.json").write_text(json.dumps(settings, indent=2), encoding="utf-8")
     (gem / "GEMINI.md").write_text(GEMINI_MD, encoding="utf-8")
@@ -309,6 +312,8 @@ def changed_files(home: Path, folder: Path, since: str) -> list[str]:
 
 
 HEX = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![0-9a-zA-Z])")
+SAMPLE_WORDS = ("sample", "example", "e.g.", "e.g ", "eg:", "format", "placeholder", "dummy", "demo", "not real",
+                "replace before")
 PHONE = re.compile(r"(?<![\w/\\])(?:\+\d{1,3}[\s-]?)?(?:\d[\s-]?){9,11}\d(?![\w])")
 
 
@@ -344,18 +349,25 @@ def review_work(folder: Path, files: list[str], task: str) -> list[str]:
             warnings.append("Colours that are not in the brand palette: " + ", ".join(foreign[:6]) +
                             (" and more" if len(foreign) > 6 else "") + ". Use the tokens in brand/ instead.")
     task_digits = re.sub(r"\D", "", task or "")
-    invented = []
-    for f, t in texts.items():
-        visible = re.sub(r"<script.*?</script>|<style.*?</style>", " ", t, flags=re.S | re.I)
+    seen: dict[str, str] = {}                  # digits -> the number as written
+    explained: set[str] = set()                # digits marked as a sample somewhere on the page
+    for t in texts.values():
+        # What a visitor reads: no scripts, styles or drawings (an icon's "12 6 12 12 16 14" is not a number),
+        # no tags (an input's placeholder is a hint). tel: links count, as the number they dial.
+        body = re.sub(r"<(script|style|svg)\b.*?</\1\s*>", " ", t, flags=re.S | re.I)
+        dialled = re.findall(r"""href\s*=\s*["']tel:([^"']+)["']""", body, flags=re.I)
+        visible = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", body))
         for m in PHONE.finditer(visible):
             digits = re.sub(r"\D", "", m.group())
-            before = visible[:m.start()]
-            tag = before[before.rfind("<"):] if before.rfind("<") > before.rfind(">") else ""
-            around = visible[max(0, m.start() - 80):m.end() + 60].lower()
-            hint = any(w in around for w in ("sample", "example", "e.g.", "e.g ", "eg:", "format"))
-            if digits in task_digits or "placeholder=" in tag.lower() or hint:
-                continue                       # given by the task, an input hint, or marked as a sample
-            invented.append(m.group().strip())
+            seen.setdefault(digits, m.group().strip())
+            around = visible[max(0, m.start() - 80):m.end() + 120].lower()
+            if any(w in around for w in SAMPLE_WORDS):
+                explained.add(digits)
+        for number in dialled:
+            for m in PHONE.finditer(number):
+                seen.setdefault(re.sub(r"\D", "", m.group()), m.group().strip())
+    invented = [shown for digits, shown in seen.items()
+                if digits not in explained and digits not in task_digits and digits[-10:] not in task_digits]
     if invented:
         warnings.append("Contact details that were not in the task and are not marked as samples: " +
                         ", ".join(dict.fromkeys(invented[:4])) + ". Replace them with the real ones or mark them as samples.")
@@ -411,6 +423,20 @@ def kill_tree(pid) -> None:
             os.killpg(pid, signal.SIGTERM)
         except OSError:
             pass
+
+
+# --- Chrome: the session's live browser (live_browser.py) starts it; the agent drives it -------------------
+
+CHROME_PATHS = (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+                "/usr/bin/google-chrome", "/usr/bin/chromium", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+
+
+def chrome_path() -> str | None:
+    for path in CHROME_PATHS:
+        if Path(path).exists():
+            return path
+    return shutil.which("chrome") or shutil.which("google-chrome") or shutil.which("chromium")
 
 
 # --- runs: metadata, logs, admission ----------------------------------------------------------------------
@@ -531,9 +557,15 @@ def _append(log: Path, event: dict) -> None:
 
 def start_run(home: Path, folder: Path, task: str, api_key: str, model: str = DEFAULT_MODEL, browser: bool = True,
               user_id=None, command: list[str] | None = None, seconds: int = RUN_SECONDS,
-              skills_dir: Path | None = None, prepare_folder=None) -> dict:
+              skills_dir: Path | None = None, prepare_folder=None, session: str | None = None,
+              gemini_session: str | None = None, resume: bool = False, on_finish=None,
+              cdp_port: int | None = None) -> dict:
     """Admit the run, snapshot the folder, prepare it (prepare_folder runs after the snapshot, so Undo removes what
-    it adds), start Gemini CLI in it, and stream its events into runs/<id>.jsonl."""
+    it adds), start Gemini CLI in it, and stream its events into runs/<id>.jsonl.
+    session / gemini_session / resume: a run is one turn of a Stellar session; the first turn starts the Gemini
+    session with that id and later turns resume it, so the agent remembers the conversation.
+    on_finish(meta) is called once the run has ended (notifications, queued follow-ups).
+    cdp_port: the browser server drives that Chrome (the session's live browser) instead of starting its own."""
     task = (task or "").strip()
     if not task:
         raise AgentError("Describe the task.")
@@ -549,17 +581,19 @@ def start_run(home: Path, folder: Path, task: str, api_key: str, model: str = DE
         slot = _slot(home, busy)
         run_id = uuid.uuid4().hex[:12]
         slot_home = home / "slots" / str(slot)
-        policy = prepare_home(slot_home, browser, skills_dir)
+        policy = prepare_home(slot_home, browser, skills_dir, cdp_port if browser else None)
         before = snapshot(home, folder, f"Before agent run {run_id}: {task[:60]}")
         log = _runs(home) / f"{run_id}.jsonl"
         log.write_text("", encoding="utf-8")
         meta = {"id": run_id, "user_id": user_id, "folder": str(folder), "task": task, "model": model,
                 "browser": browser, "status": "running", "pid": None, "slot": slot, "before": before,
-                "started": time.time(), "ended": None, "result": "", "changes": "", "tokens": None}
+                "started": time.time(), "ended": None, "result": "", "changes": "", "tokens": None,
+                "session": session, "gemini_session": gemini_session, "resume": resume, "cdp_port": cdp_port}
         write_meta(home, meta)                # holds the folder and the slot while the run starts
     spec = {"home": home, "run_id": run_id, "folder": folder, "argv_head": argv_head, "policy": policy,
             "slot_home": slot_home, "api_key": api_key, "browser": browser, "task": task, "log": log,
-            "deadline": time.time() + seconds, "seconds": seconds, "tried": [model]}
+            "deadline": time.time() + seconds, "seconds": seconds, "tried": [model],
+            "gemini_session": gemini_session, "resume": resume, "on_finish": on_finish}
     try:
         if prepare_folder:
             for note in prepare_folder(folder) or []:
@@ -591,6 +625,9 @@ def _spawn(spec: dict, model: str, prompt: str) -> subprocess.Popen:
     argv = spec["argv_head"] + ["-p", "Do the task given on standard input.", "--approval-mode", "yolo",
                                 "-o", "stream-json", "--skip-trust", "-m", model, "--admin-policy",
                                 str(spec["policy"])] + (["--allowed-mcp-server-names", "browser"] if spec["browser"] else [])
+    if spec.get("gemini_session"):                # first turn names the session; later turns and retries resume it
+        argv += ["--resume" if spec.get("resume") else "--session-id", spec["gemini_session"]]
+        spec["resume"] = True
     extra = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True})
     proc = subprocess.Popen(argv, cwd=spec["folder"], env=child_env(spec["slot_home"], spec["api_key"]),
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **extra)
@@ -657,7 +694,16 @@ def _pump(spec: dict, proc: subprocess.Popen) -> None:
             proc.stdout.close()
         except OSError:
             pass
-        _finish(spec, code, timed_out.is_set(), "".join(answer).strip(), stats, last_error, "\n".join(recent))
+        try:
+            _finish(spec, code, timed_out.is_set(), "".join(answer).strip(), stats, last_error, "\n".join(recent))
+        except Exception as exc:                  # the ending could not be recorded: still run the hook once
+            _append(spec["log"], {"type": "error", "message": f"Could not record the end of the run: {exc}"})
+            if spec.get("on_finish") and not spec.get("hook_called"):
+                spec["hook_called"] = True
+                try:
+                    spec["on_finish"]({"id": spec["run_id"], "status": "failed", "result": ""})
+                except Exception:
+                    pass
 
 
 def _finish(spec: dict, code: int, timed_out: bool, answer: str, stats, last_error: str, recent: str) -> None:
@@ -714,6 +760,12 @@ def _finish(spec: dict, code: int, timed_out: bool, answer: str, stats, last_err
         _append(log, {"type": "end", "status": status, "exit_code": code})
         write_meta(home, meta)
     _LIVE.pop(run_id, None)
+    if spec.get("on_finish") and not spec.get("hook_called"):
+        spec["hook_called"] = True
+        try:
+            spec["on_finish"](meta)
+        except Exception as exc:                  # a hook must never break the run's ending
+            _append(log, {"type": "error", "message": f"After the run: {exc}"})
 
 
 def read_events(home: Path, run_id: str, offset: int = 0, limit_bytes: int = 512 * 1024) -> tuple[list[dict], int]:

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>{{ query or "Search" }} · Stellar search</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='identity/fonts.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='identity/tokens.css') }}">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #F6F6FF; color: var(--ink, #14132B); font: 15px/1.55 var(--font-text, system-ui, sans-serif); }
+  .top { position: sticky; top: 0; display: flex; align-items: center; gap: 14px; padding: 14px 28px; background: rgba(246,246,255,.92);
+         backdrop-filter: blur(8px); border-bottom: 1px solid var(--line, #E4E2F3); }
+  .mark { width: 26px; height: 26px; border-radius: 50%; flex: none;
+          background: radial-gradient(circle at 35% 30%, #fff, #CFC6FF 45%, #7359DB 100%); box-shadow: 0 2px 8px rgba(115,89,219,.35); }
+  form { flex: 1; max-width: 640px; display: flex; }
+  input { flex: 1; height: 42px; padding: 0 18px; border: 1px solid var(--line, #E4E2F3); border-radius: 999px; background: #fff;
+          font: inherit; color: inherit; outline: none; }
+  input:focus { border-color: #7359DB; box-shadow: 0 0 0 3px rgba(115,89,219,.15); }
+  main { max-width: 720px; padding: 22px 28px 60px 68px; }
+  .meta { color: var(--ink-faint, #6B6890); font-size: 13px; margin: 0 0 18px; }
+  .answer { padding: 16px 18px; margin: 0 0 22px; border-radius: 16px; background: #fff; border: 1px solid var(--line, #E4E2F3); }
+  .answer b { display: block; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: #7359DB; margin-bottom: 4px; }
+  .hit { margin: 0 0 22px; }
+  .hit .host { font: 500 12.5px var(--font-mono, ui-monospace, monospace); color: var(--ink-faint, #6B6890); }
+  .hit a { display: block; font: 600 17px/1.35 var(--font-display, inherit); color: #4B36B8; text-decoration: none; margin: 2px 0 4px; }
+  .hit a:hover { text-decoration: underline; }
+  .hit p { margin: 0; color: var(--ink-body, #3A3858); }
+  .note { padding: 14px 18px; border-radius: 14px; background: #FFF6E9; color: #7A4B00; }
+  @media (max-width: 700px) { .top { padding: 12px 16px; } main { padding: 18px 16px 48px; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="mark" aria-hidden="true"></span>
+  <form method="get" role="search">
+    <input name="q" value="{{ query }}" placeholder="Search the web" aria-label="Search the web" autocomplete="off" {% if not query %}autofocus{% endif %}>
+  </form>
+</header>
+<main>
+  {% if error %}
+    <p class="note">{{ error }}</p>
+  {% elif query %}
+    <p class="meta">{{ results|length }} results from the web{% if cached %} · from a search a moment ago{% endif %}</p>
+    {% if answer %}<div class="answer"><b>In short</b>{{ answer }}</div>{% endif %}
+    {% for r in results %}
+      <article class="hit">
+        <span class="host">{{ r.host }}</span>
+        <a href="{{ r.url }}">{{ r.title }}</a>
+        <p>{{ r.snippet }}</p>
+      </article>
+    {% else %}
+      <p class="note">Nothing found. Try other words.</p>
+    {% endfor %}
+  {% else %}
+    <p class="meta">Search the web, or type an address in the bar above.</p>
+  {% endif %}
+</main>
+</body>
+</html>

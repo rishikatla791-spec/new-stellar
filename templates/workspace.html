@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}Workspace · Stellar{% endblock %}
+{% block color_scheme %}<meta name="color-scheme" content="light">{% endblock %}
+{% block theme_color %}<meta name="theme-color" content="#F6F6FF">{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='identity/fonts.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='identity/tokens.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='identity/palette.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='identity/brand.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='identity/orb.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='workspace/ws.css') }}">
+{% endblock %}
+
+{#
+  Stellar's workspace (2026-12-11), laid out like Claude's desktop app: projects and sessions on the left, the
+  session in the middle (the agent's steps fold into the chat; follow-ups continue it), and on the right either
+  the session details or the dock (live browser, preview, files, changes, terminal, side chat).
+  Admins, this computer only. Server side: workspace.py and the /api/workspace routes in app.py.
+#}
+
+{% block body %}
+{% set icons = url_for('static', filename='identity/icons.svg') %}
+<div class="ws" id="ws" data-icons="{{ icons }}">
+
+  <aside class="ws-rail" id="ws-rail" aria-label="Projects and sessions">
+    <div class="ws-brand">
+      <span class="ln-orb-css" aria-hidden="true"></span><span class="ws-word">Stellar</span>
+      <span class="ws-modes" role="group" aria-label="Mode">
+        <a href="{{ url_for('index') }}" title="Chat"><svg class="ws-i"><use href="{{ icons }}#i-chat"/></svg></a>
+        <a class="on" href="/workspace" title="Projects" aria-current="page"><svg class="ws-i"><use href="{{ icons }}#i-code"/></svg></a>
+      </span>
+    </div>
+    <nav class="ws-nav" aria-label="Workspace">
+      <a class="primary" href="#new"><svg class="ws-i"><use href="{{ icons }}#i-plus"/></svg><span class="ws-t">New session</span></a>
+      <button type="button" id="ws-search-open"><svg class="ws-i"><use href="{{ icons }}#i-search"/></svg><span class="ws-t">Search</span><kbd>Ctrl K</kbd></button>
+      <a href="#projects"><svg class="ws-i"><use href="{{ icons }}#i-folder"/></svg><span class="ws-t">Projects</span></a>
+      <a href="{{ url_for('index') }}#scheduled"><svg class="ws-i"><use href="{{ icons }}#i-clock"/></svg><span class="ws-t">Scheduled</span></a>
+    </nav>
+    <div class="ws-search" id="ws-search" hidden>
+      <input type="search" id="ws-search-input" placeholder="Search sessions" aria-label="Search sessions" autocomplete="off">
+    </div>
+    <div class="ws-lists" id="ws-lists"><p class="ws-empty">Loading projects…</p></div>
+    <div class="ws-foot">
+      <span class="ws-avatar">{{ initials }}</span>
+      <span class="ws-who"><b>{{ g.user['display_name'] or g.user['username'] }}</b><span id="ws-health"><i class="ws-dot done"></i>Ready</span></span>
+      <a href="/admin" title="Admin"><svg class="ws-i"><use href="{{ icons }}#i-settings"/></svg></a>
+    </div>
+  </aside>
+
+  <section class="ws-work">
+    <header class="ws-top">
+      <button type="button" class="ws-sw ws-burger" id="ws-burger" aria-label="Projects"><svg class="ws-i"><use href="{{ icons }}#i-menu"/></svg></button>
+      <div class="ws-title"><svg class="ws-i"><use href="{{ icons }}#i-folder"/></svg><span id="ws-project">Workspace</span><span class="ws-sep">/</span><b id="ws-session-title">New session</b></div>
+      <div class="ws-switches" role="toolbar" aria-label="Panels">
+        <button type="button" class="ws-sw" data-side="details" title="Session details"><svg class="ws-i"><use href="{{ icons }}#i-list"/></svg></button>
+        <button type="button" class="ws-sw" data-side="browser" title="Browser"><svg class="ws-i"><use href="{{ icons }}#i-globe"/></svg></button>
+        <button type="button" class="ws-sw" data-side="preview" title="Preview"><svg class="ws-i"><use href="{{ icons }}#i-eye"/></svg></button>
+        <button type="button" class="ws-sw" data-side="files" title="Files"><svg class="ws-i"><use href="{{ icons }}#i-folder"/></svg></button>
+        <button type="button" class="ws-sw" data-side="changes" title="Changes"><svg class="ws-i"><use href="{{ icons }}#i-layers"/></svg></button>
+        <button type="button" class="ws-sw" data-side="terminal" title="Terminal"><svg class="ws-i"><use href="{{ icons }}#i-terminal"/></svg></button>
+        <button type="button" class="ws-sw" data-side="aside" title="Side chat (Ctrl ;)"><svg class="ws-i"><use href="{{ icons }}#i-chat"/></svg></button>
+      </div>
+      <div class="ws-share">
+        <button type="button" class="ws-share-btn" id="ws-share" aria-haspopup="menu"><svg class="ws-i"><use href="{{ icons }}#i-share"/></svg><span>Share</span></button>
+        <div class="ws-menu" id="ws-share-menu" role="menu" hidden>
+          <button type="button" role="menuitem" data-share="copy">Copy the report</button>
+          <button type="button" role="menuitem" data-share="download">Download the report</button>
+          <button type="button" role="menuitem" data-share="link">Copy a link to this session</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="ws-body">
+      <div class="ws-main" id="ws-main">
+        <!-- the start screen -->
+        <section class="ws-start" id="ws-start" hidden>
+          <h1 class="ws-hello"><span class="ln-orb-css" aria-hidden="true"></span><span>What shall we <i>build</i>, {{ first_name }}?</span></h1>
+          <div class="ws-picker" id="ws-picker" role="listbox" aria-label="Project folder"></div>
+          <form class="ws-newfolder" id="ws-newfolder" hidden>
+            <input id="ws-newfolder-name" placeholder="new-project-name" pattern="[A-Za-z0-9 ._\-]{1,60}" required aria-label="New folder name">
+            <button type="submit" class="ws-chip soft">Create</button>
+          </form>
+          <p class="ws-hint">Inside {{ roots|join(', ') }}. Every turn starts with a snapshot, so you can undo it.</p>
+        </section>
+        <!-- one or two sessions side by side -->
+        <div class="ws-views" id="ws-views"></div>
+      </div>
+
+      <aside class="ws-side" id="ws-side" aria-label="Session panels">
+        <div class="ws-side-resize" id="ws-side-resize" title="Drag to resize"></div>
+        <section class="ws-panel ws-details" id="ws-details" data-panel="details"></section>
+        <section class="ws-panel ws-dock" id="ws-dock" data-panel="dock">
+          <div class="ws-tabs" id="ws-tabs" role="tablist">
+            <button type="button" class="ws-tab" role="tab" data-tab="browser" draggable="true"><svg class="ws-i"><use href="{{ icons }}#i-globe"/></svg>Browser</button>
+            <button type="button" class="ws-tab" role="tab" data-tab="preview" draggable="true"><svg class="ws-i"><use href="{{ icons }}#i-eye"/></svg>Preview</button>
+            <button type="button" class="ws-tab" role="tab" data-tab="files" draggable="true"><svg class="ws-i"><use href="{{ icons }}#i-folder"/></svg>Files</button>
+            <button type="button" class="ws-tab" role="tab" data-tab="changes" draggable="true"><svg class="ws-i"><use href="{{ icons }}#i-layers"/></svg>Changes</button>
+            <button type="button" class="ws-tab" role="tab" data-tab="terminal" draggable="true"><svg class="ws-i"><use href="{{ icons }}#i-terminal"/></svg>Terminal</button>
+            <button type="button" class="ws-tab" role="tab" data-tab="aside" draggable="true"><svg class="ws-i"><use href="{{ icons }}#i-chat"/></svg>Side chat</button>
+            <span class="ws-tab-tools">
+              <button type="button" class="ws-sw" id="ws-popout" title="Open this panel in its own window"><svg class="ws-i"><use href="{{ icons }}#i-arrow-up-right"/></svg></button>
+              <button type="button" class="ws-sw" id="ws-side-close" title="Close the panel"><svg class="ws-i"><use href="{{ icons }}#i-close"/></svg></button>
+            </span>
+          </div>
+          <div class="ws-pane" id="ws-pane"></div>
+        </section>
+      </aside>
+    </div>
+  </section>
+</div>
+
+<template id="ws-session-tpl">
+  <section class="ws-session">
+    <div class="ws-scroll" tabindex="0"><div class="ws-thread"></div></div>
+    <form class="ws-composer">
+      <textarea rows="1" placeholder="Describe a task or ask a question…" aria-label="Message"></textarea>
+      <div class="ws-bar">
+        <span class="ws-chip ws-folder-chip"><svg class="ws-i"><use href="{{ icons }}#i-folder"/></svg><span></span></span>
+        <label class="ws-chip ws-model"><span class="ln-orb-css" aria-hidden="true"></span>
+          <select aria-label="Model">{% for m in models %}<option value="{{ m }}">{{ m }}</option>{% endfor %}</select></label>
+        <label class="ws-toggle"><input type="checkbox" class="ws-opt-browser" checked><i></i>Browser</label>
+        <label class="ws-toggle"><input type="checkbox" class="ws-opt-brand" checked><i></i>Identity</label>
+        <span class="ws-queue" hidden></span>
+        <button type="button" class="ws-stop" hidden>Stop</button>
+        <button type="submit" class="ws-send">Send</button>
+      </div>
+    </form>
+  </section>
+</template>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='identity/brand.js') }}" defer></script>
+<script src="{{ url_for('static', filename='workspace/ws-session.js') }}" defer></script>
+<script src="{{ url_for('static', filename='workspace/ws-browser.js') }}" defer></script>
+<script src="{{ url_for('static', filename='workspace/ws-shell.js') }}" defer></script>
+{% endblock %}

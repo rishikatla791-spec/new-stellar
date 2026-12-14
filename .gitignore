@@ -83,3 +83,4 @@ docs/STELLAR_AUDIT.md
 
 # The folder agent home: settings, browser profile, snapshots and run logs (folder_agent.py)
 .agent_home/
+.brand_cache/
