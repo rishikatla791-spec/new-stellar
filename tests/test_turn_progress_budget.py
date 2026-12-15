@@ -28,6 +28,11 @@ def text(words):
     return NS(candidates=[NS(content=NS(parts=[part]))], usage_metadata=NS(prompt_token_count=100, total_token_count=150))
 
 
+def empty():
+    """A model response with no text and no tool call (a MALFORMED_RESPONSE, say)."""
+    return NS(candidates=[NS(content=NS(parts=[]))], usage_metadata=NS(prompt_token_count=100, total_token_count=150))
+
+
 class TurnProgressAndBudget(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -43,7 +48,7 @@ class TurnProgressAndBudget(unittest.TestCase):
             db.execute("INSERT INTO chats(id,user_id,name) VALUES(1,1,'Turn')")
             db.commit()
 
-    def run_turn(self, chunks, extra=None):
+    def run_turn(self, chunks, extra=None, tool_result="Search results: three useful pages."):
         """Run one turn with the scripted responses; return (events, the fake client)."""
         chat = MagicMock()
         chat.send_message_stream.side_effect = lambda msg: iter([chunks.pop(0)])
@@ -55,7 +60,7 @@ class TurnProgressAndBudget(unittest.TestCase):
             if name == "work_steps":
                 A.g.lab_chat_id = 1
                 return A.work_steps(**args), False
-            return "Search results: three useful pages.", False
+            return tool_result, False
 
         patches = {"register_generation": threading.Event(), "is_stopped": False, "release_generation": None,
                    "_drain_injections": [], "_end_turn_if_quiet": True, "_finalize_once": None,
@@ -131,6 +136,28 @@ class TurnProgressAndBudget(unittest.TestCase):
         self.assertEqual(chat.send_message_stream.call_count, rounds + 1)
         self.assertFalse(any("Wrapping up" in e.get("text", "") for e in events if e.get("type") == "status"))
         self.assertEqual(events[-1].get("text"), "All twelve searches compared.")
+
+    def test_an_empty_answer_is_asked_for_again_without_tools(self):
+        # 2026-12-15: a fallback model returned MALFORMED_RESPONSE with no text and the
+        # turn showed "(Empty response from model)" after the work was pushed.
+        chunks = [call("web_search", status="Searching", query="coffee"), empty(),
+                  text("Done: searched and compared. Nothing left.")]
+        events, client, chat = self.run_turn(chunks)
+        self.assertEqual(chat.send_message_stream.call_count, 3)
+        self.assertIsNone(client.chats.create.call_args_list[-1].kwargs["config"].tools,
+                          "the second ask offers no tools, so it can only write")
+        last_message = chat.send_message_stream.call_args_list[-1].args[0]
+        self.assertIn(A.EMPTY_REPLY_NOTE, getattr(last_message, "text", None) or "")
+        self.assertEqual(events[-1].get("text"), "Done: searched and compared. Nothing left.")
+
+    def test_a_reply_that_stays_empty_still_reports_the_work(self):
+        chunks = [call("github", status="Pushing", action="push"), empty(), empty(), empty()]
+        events, _, chat = self.run_turn(chunks, tool_result="Pushed: https://github.com/o/r/commit/abc123")
+        self.assertEqual(chat.send_message_stream.call_count, 1 + 1 + A.EMPTY_REPLY_RETRIES)
+        final = events[-1].get("text", "")
+        self.assertNotIn("Empty response", final)
+        self.assertIn("https://github.com/o/r/commit/abc123", final, "links from the work are kept")
+        self.assertIn("continue", final)
 
     def test_within_budget_nothing_changes(self):
         chunks = [call("web_search", status="Searching", query="coffee"), text("All done.")]

@@ -2707,6 +2707,25 @@ TIME_UP_NOTE = ("[SYSTEM] This reply has used its time budget. Do not call any t
 STEPS_UP_NOTE = ("[SYSTEM] This reply has used all its tool steps. Do not call any tools. Write the user a short "
                  "wrap-up now: what is done (with any real links or files), what is not done yet, and that "
                  "sending 'continue' picks up from here with the files as they are.")
+# A model can answer with nothing at all - no text, no tool call (Gemini's
+# MALFORMED_RESPONSE, usually from a fallback model late in a long turn). That
+# used to end the turn as "(Empty response from model)" after the work was
+# done (2026-12-15). Now it is asked again, with no tools, up to this many times.
+EMPTY_REPLY_RETRIES = 2
+EMPTY_REPLY_NOTE = ("[SYSTEM] Your last response was empty. Do not call any tools. Write the user their answer "
+                    "now: what is done (with any real links or files) and what is left, if anything.")
+# Tools whose results carry links worth keeping if the model never writes them up.
+LINK_TOOLS = frozenset({"github", "repo_control"})
+_LINK_RE = re.compile(r"https?://[^\s)\"'<>\]`]+")
+
+
+def _no_answer_reply(ran_out: bool, links: list[str]) -> str:
+    """What the user reads when the model wrote nothing: what happened, the links, how to go on."""
+    head = ("I ran out of steps before I could write up the result."
+            if ran_out else "The model sent back an empty answer, even when asked again.")
+    seen = list(dict.fromkeys(link.rstrip(".,;:") for link in links))[-8:]
+    found = ("\n\nWhat the work produced:\n" + "\n".join("- " + link for link in seen)) if seen else ""
+    return head + found + "\n\nThe files are as I left them: send 'continue' and I will pick up from here."
 # Extra model calls a turn may make to answer follow-ups typed while it ran,
 # on top of the tool iterations. They used to come out of the same eight.
 MAX_FOLLOWUP_ROUNDS = 4
@@ -15390,6 +15409,8 @@ def _generate_turn(r: redis.Redis, args: dict):
     note_turn_started(redis_url, chat_id, query_id, BACKGROUND_TURN_SECONDS if build else turn_seconds)
     followups_left = MAX_FOLLOWUP_ROUNDS
     build_nudges = 0
+    empty_retries = 0                # asks for an answer after an empty response (EMPTY_REPLY_NOTE)
+    turn_links: list[str] = []       # links the tools produced, in case the model never writes them up
     iteration = 0
     while iteration < budget:
         if build and build.exhausted():
@@ -15683,6 +15704,19 @@ def _generate_turn(r: redis.Redis, args: dict):
                     + '; '.join(build.missing()) + '. If genuinely blocked, use your tools to diagnose it; do not claim success.'))
                 yield {'type':'status','text':'Checking outstanding build requirements…'}
                 continue
+            # Nothing written in the whole turn: ask once more, with no tools,
+            # rather than end on "(Empty response from model)".
+            if (not build and not cancelled() and not "".join(reply_parts).strip()
+                    and empty_retries < EMPTY_REPLY_RETRIES):
+                empty_retries += 1
+                logger.warning("Chat %s: %s sent an empty response; asking again (%d)",
+                               chat_id, model, empty_retries)
+                time_up[0] = True             # config_for: no tools on the next call
+                next_message = types.Part.from_text(text=EMPTY_REPLY_NOTE)
+                yield {"type": "status", "text": "Asking for the answer again…"}
+                budget = max(budget, iteration + 1)
+                client, chat_session = rebuild(model, key_idx)
+                continue
             hit_limit = False
             if cancelled():
                 break
@@ -15753,6 +15787,8 @@ def _generate_turn(r: redis.Redis, args: dict):
             ms = int((time.time() - t0) * 1000)
             if not is_error:
                 called_tools.add(name)
+                if name in LINK_TOOLS:
+                    turn_links.extend(_LINK_RE.findall(str(result)))
 
             row_id = _record_tool_call(
                 database, chat_id, name, tool_args, result, ms, is_error)
@@ -15882,9 +15918,8 @@ def _generate_turn(r: redis.Redis, args: dict):
     elif build:
         build.update('completed', 'Tests, saved server command and public deployment checks recorded. Browser and application-specific assertions remain the agent’s responsibility.')
     if not reply:
-        reply = ("I ran out of steps before I could write up the result. The files are as I left them: "
-                 "send 'continue' and I will pick up from here."
-                 if hit_limit else "(Empty response from model)")
+        reply = (_no_answer_reply(hit_limit, turn_links) if hit_limit or tool_row_ids or empty_retries
+                 else "(Empty response from model)")
     elif last_error is not None:
         if _classify_error(last_error) == "transient":
             reply += "\n\n*[Response interrupted: the connection to the model dropped]*"
