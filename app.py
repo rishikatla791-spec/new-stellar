@@ -2673,6 +2673,11 @@ LLM_RETRY_BACKOFF = 1.5   # seconds, exponential: 1.0, 1.5, 2.25 ...
 # A bound is required, not defensive: a model that misreads a tool result can
 # retry the same call forever, and each pass costs a full request.
 MAX_TOOL_ITERATIONS = 8
+# Develop turns do real work - clone, read, write, test, push - and eight
+# steps ran out halfway three times in a row (2026-12-15), each ending with no
+# answer at all. The time budget below still bounds the turn, and running out
+# of steps now ends with a written wrap-up (STEPS_UP_NOTE), never in silence.
+DEVELOP_TOOL_ITERATIONS = 24
 # A background task (Phase F: "/bg ..." or the composer's Background
 # switch) may take many more steps: it is a long job the user left running,
 # not a conversation they are waiting on.
@@ -2699,6 +2704,9 @@ BACKGROUND_TURN_SECONDS = 2 * 3600
 TIME_UP_NOTE = ("[SYSTEM] This reply has used its time budget. Do not call any tools. Write the user a short "
                 "wrap-up now: what is done (with any real links or files), what is not done yet, and the one "
                 "message they can send to continue from here.")
+STEPS_UP_NOTE = ("[SYSTEM] This reply has used all its tool steps. Do not call any tools. Write the user a short "
+                 "wrap-up now: what is done (with any real links or files), what is not done yet, and that "
+                 "sending 'continue' picks up from here with the files as they are.")
 # Extra model calls a turn may make to answer follow-ups typed while it ran,
 # on top of the tool iterations. They used to come out of the same eight.
 MAX_FOLLOWUP_ROUNDS = 4
@@ -15371,7 +15379,8 @@ def _generate_turn(r: redis.Redis, args: dict):
         return rid
 
     budget = (BACKGROUND_TOOL_ITERATIONS if args.get("background") else
-              DEEP_TOOL_ITERATIONS if handin else MAX_TOOL_ITERATIONS)
+              DEEP_TOOL_ITERATIONS if handin else
+              DEVELOP_TOOL_ITERATIONS if turn_mode == "develop" else MAX_TOOL_ITERATIONS)
     if build:
         budget = BUILD_STEPS
     # The time budget (self-healing, section 1): builds keep their own.
@@ -15797,6 +15806,17 @@ def _generate_turn(r: redis.Redis, args: dict):
             budget = iteration + 1
             client, chat_session = rebuild(model, key_idx)
 
+        # Out of steps: the same tool-free last call, so the turn ends with a
+        # wrap-up instead of "I stopped after using tools without producing an answer."
+        if (not build and not handin and not time_up[0] and not cancelled()
+                and iteration >= budget - 1):
+            time_up[0] = True
+            logger.info("Chat %s used its %d tool steps; wrapping up", chat_id, budget)
+            responses.append(types.Part.from_text(text=STEPS_UP_NOTE))
+            yield {"type": "status", "text": "Wrapping up: this reply has used its steps…"}
+            budget = iteration + 1
+            client, chat_session = rebuild(model, key_idx)
+
         # Feeding the results back IS the next request. This is the loop.
         if build:
             responses.append(types.Part.from_text(text=build.context_note()))
@@ -15862,7 +15882,8 @@ def _generate_turn(r: redis.Redis, args: dict):
     elif build:
         build.update('completed', 'Tests, saved server command and public deployment checks recorded. Browser and application-specific assertions remain the agent’s responsibility.')
     if not reply:
-        reply = ("I stopped after using tools without producing an answer."
+        reply = ("I ran out of steps before I could write up the result. The files are as I left them: "
+                 "send 'continue' and I will pick up from here."
                  if hit_limit else "(Empty response from model)")
     elif last_error is not None:
         if _classify_error(last_error) == "transient":

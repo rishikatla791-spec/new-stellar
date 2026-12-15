@@ -106,6 +106,32 @@ class TurnProgressAndBudget(unittest.TestCase):
         self.assertIsNone(last_config.tools, "the wrap-up call offers no tools")
         self.assertIn("Send 'continue'", events[-1].get("text", ""))
 
+    def test_step_budget_ends_with_a_tool_free_wrap_up(self):
+        # 2026-12-15: three turns in a row ended "I stopped after using tools without producing an answer."
+        chunks = [call("web_search", status="Searching", query="coffee shop sites"),
+                  call("web_search", status="Searching more", query="coffee shop menus"),
+                  text("Done so far: two searches. Left: the comparison. Send 'continue' to finish.")]
+        events, client, chat = self.run_turn(chunks, extra={"DEVELOP_TOOL_ITERATIONS": 3})
+        self.assertEqual(chat.send_message_stream.call_count, 3, "two tool rounds, then the wrap-up only")
+        self.assertTrue(any(e.get("type") == "status" and "Wrapping up" in e.get("text", "") for e in events))
+        last_message = chat.send_message_stream.call_args_list[-1].args[0]
+        self.assertTrue(any(A.STEPS_UP_NOTE in (getattr(p, "text", None) or "") for p in last_message),
+                        "the wrap-up instruction goes in with the last tool results")
+        self.assertIsNone(client.chats.create.call_args_list[-1].kwargs["config"].tools,
+                          "the wrap-up call offers no tools, so it can only write")
+        self.assertIn("Send 'continue'", events[-1].get("text", ""))
+        self.assertFalse(any("without producing an answer" in (e.get("text") or "") for e in events))
+
+    def test_develop_turns_have_room_for_real_work(self):
+        self.assertGreater(A.DEVELOP_TOOL_ITERATIONS, A.MAX_TOOL_ITERATIONS)
+        rounds = A.MAX_TOOL_ITERATIONS + 4          # more than a chat turn may take
+        chunks = [call("web_search", status=f"Search {i}", query=f"q{i}") for i in range(rounds)]
+        chunks.append(text("All twelve searches compared."))
+        events, client, chat = self.run_turn(chunks)
+        self.assertEqual(chat.send_message_stream.call_count, rounds + 1)
+        self.assertFalse(any("Wrapping up" in e.get("text", "") for e in events if e.get("type") == "status"))
+        self.assertEqual(events[-1].get("text"), "All twelve searches compared.")
+
     def test_within_budget_nothing_changes(self):
         chunks = [call("web_search", status="Searching", query="coffee"), text("All done.")]
         events, client, _ = self.run_turn(chunks)
