@@ -315,6 +315,15 @@
     <select id="set-tz" class="field"></select>
     <p class="field-help">Scheduled tasks run at this zone's times.</p>
 
+    <div id="set-provider-row" hidden>
+      <label for="set-provider" class="field-label">Backend</label>
+      <select id="set-provider" class="field">
+        <option value="gemini">Gemini API (default)</option>
+        <option value="agy">Antigravity CLI</option>
+      </select>
+      <p id="set-provider-help" class="field-help">Antigravity runs Google's agentic CLI on the server, with its own tools and Google sign-in.</p>
+    </div>
+
     <label for="set-model" class="field-label">Model</label>
     <select id="set-model" class="field"></select>
     <p id="set-model-help" class="field-help"></p>

@@ -58,7 +58,7 @@ test_*.py
 
 # Chess engine binary: ~103MB, downloaded by setup_engine.py rather than
 # committed. GitHub rejects files over 100MB outright.
-engines/
+engines/*`n!engines/angel_*.py
 
 # local editor/tooling config (preview launchers reference machine-specific paths)
 .claude/
@@ -81,6 +81,11 @@ auto_pull.state.json
 # The full-stack audit maps live weaknesses: kept local, never published
 docs/STELLAR_AUDIT.md
 
+!engines/angel_*.py
+
 # The folder agent home: settings, browser profile, snapshots and run logs (folder_agent.py)
 .agent_home/
 .brand_cache/
+
+# AGY provider per-chat scratch workspaces (Phase G)
+agy_workspaces/

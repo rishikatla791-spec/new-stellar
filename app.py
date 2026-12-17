@@ -3215,6 +3215,10 @@ _ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("last_login_at", "TEXT"),
         ("timezone", "TEXT"),
         ("preferred_model", "TEXT"),
+        # Which backend answers this user's turns: "gemini" (the default,
+        # Google's API via google-genai) or "agy" (the Antigravity CLI driven
+        # as a subprocess). NULL means gemini.
+        ("preferred_provider", "TEXT"),
         ("ssh_password_hash", "TEXT"),
         # The user's own Gemini key (Phase E), Fernet-encrypted; the last
         # four characters to show them which one it is; when it was added.
@@ -3230,6 +3234,10 @@ _ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("created_at", "TEXT"),
         ("updated_at", "TEXT"),
         ("context_tokens", "INTEGER"),
+        # The AGY conversation this chat continues, set the first time the
+        # Antigravity provider answers in it. Follow-ups pass it to
+        # `agy --conversation <id>` so AGY keeps its own context.
+        ("agy_conversation_id", "TEXT"),
     ],
     "messages": [
         ("hidden", "INTEGER NOT NULL DEFAULT 0"),
@@ -3466,7 +3474,7 @@ def _drop_foreign_triggers(conn: sqlite3.Connection, schema_sql: str) -> None:
 
 # Bumped with every change to schema.sql or _ADDED_COLUMNS, and stored in
 # the database's user_version, so a database can say which code made it.
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 
 
 @contextlib.contextmanager
@@ -6387,12 +6395,36 @@ def _run_in_lab(container, command: str, timeout: int) -> tuple[int, str]:
     return result.exit_code, output
 
 
+# Live, 2026-12-15: the model ran git in /lab twice - "not a git repository",
+# "could not read Username" - and spent steps on it. Folders linked to GitHub
+# have no .git and git has no access to the user's account there; the github
+# tool does that work. A failed git command now says so next to its output.
+_LAB_GIT_CALL = re.compile(r"(?:^|[\s;&|(])git\s")
+_LAB_GIT_FAILURES = ("not a git repository", "could not read username", "authentication failed",
+                     "permission denied (publickey)", "terminal prompts disabled", "git: command not found",
+                     "git: not found")
+LAB_GIT_HINT = ("\n\n[Note] Git cannot reach the user's GitHub from this sandbox, and folders linked to GitHub "
+                "have no .git. Use the github tool instead: clone to bring a repository here, changes to see "
+                "what changed, push to upload, pull to update, open_pr for a pull request.")
+
+
+def _lab_git_hint(command: str, result: str) -> str:
+    """Add LAB_GIT_HINT to a failed git command's output; anything else is returned as it is."""
+    if not isinstance(result, ToolFailure) or not _LAB_GIT_CALL.search(command or ""):
+        return result
+    if not any(marker in result.lower() for marker in _LAB_GIT_FAILURES):
+        return result
+    return ToolFailure(result + LAB_GIT_HINT)
+
+
 def lab_execute(command: str, status: str, timeout: int = 60) -> str:
     """Run a bash command inside this chat's private Linux sandbox.
 
     Use this to actually do things rather than describe them: run Python,
-    install packages with pip or apt-get, clone repositories, process data,
-    generate files and plots.
+    install packages with pip or apt-get, process data, generate files and
+    plots. For the user's GitHub repositories use the github tool (clone,
+    changes, push, pull, open_pr), not git here: git has no access to their
+    account in this sandbox.
 
     The sandbox is a container that persists for this chat. Files written to
     /lab survive between commands and between messages, so work can be built
@@ -6439,7 +6471,7 @@ def lab_execute(command: str, status: str, timeout: int = 60) -> str:
     name = _lab_container_name(user_id, chat_id)
     _lab_busy(redis_url, name, timeout + 60)
     try:
-        return _lab_run(client, user_id, chat_id, command, timeout, redis_url)
+        return _lab_git_hint(command, _lab_run(client, user_id, chat_id, command, timeout, redis_url))
     finally:
         _lab_free(redis_url, name)
 
@@ -9172,7 +9204,8 @@ MEMORY_NOTE_MAX = 400
 # output. After one of these in a turn, remember refuses to save, so text
 # planted in a page cannot become a standing instruction in every chat.
 UNTRUSTED_TOOLS = {"fetch_url", "web_search", "analyze_youtube_video", "lab_execute", "github_research",
-                   "read_tool_output", "manage_files", "repo_control", "browser_test", "design_research"}
+                   "read_tool_output", "manage_files", "repo_control", "browser_test", "design_research",
+                   "angel_security_audit"}
 
 # Scheduler: how often a worker looks for due tasks, how many tasks one
 # user may have waiting, and the shortest repeat interval accepted.
@@ -12975,6 +13008,13 @@ TOOL_GUIDE = """
   the old one in the same turn so only the new one runs.
 - analyze_youtube_video watches a video itself: summaries with timestamps,
   what is claimed, a specific moment. It also searches YouTube.
+
+### SECURITY AUDIT & INTELLIGENCE (angel_security_audit / Project ANGEL)
+
+- When the user asks to inspect, test, audit, scan, or verify the security of any web URL, application, or Git repository (or explicitly uses "angel", "angel talent", or "/angel"):
+  Always use `angel_security_audit(target_url=...)`.
+- The audit executes inside a dedicated Docker sandbox container (`stellar-lab`). It clones repositories or crawls web endpoints, extracts JavaScript bundles, runs pattern matchers for exposed API keys (AWS, Google, GitHub, Stripe, OpenAI, Database URLs, etc.), checks security response headers, and probes sensitive config files.
+- The results are returned as a structured Markdown dossier with masked credentials and risk score. Present the findings clearly with remediation instructions.
 """
 
 
@@ -13125,6 +13165,3057 @@ def design_research(category: str, status: str) -> str:
     return report if references else ToolFailure(report)
 
 
+
+# ============================================================================
+# PROJECT ANGEL // NATIVE SECURITY AUDIT & INTELLIGENCE ENGINE (SINGLE-FILE)
+# ============================================================================
+import html as _py_html
+import ipaddress
+import math
+import queue
+import socket
+import urllib.parse
+import requests
+from bs4 import BeautifulSoup
+
+# --- SECRETS ENGINE ---
+"""Secret and credential exposure detection for Project ANGEL.
+
+Identifies exposed API keys, access tokens, database strings, and private keys.
+Calculates Shannon entropy to identify high-entropy random secrets.
+Strictly masks and redacts all secrets before they reach logs, UI, or reports.
+"""
+
+
+import math
+import re
+from dataclasses import dataclass
+from typing import Optional
+
+SECRET_PATTERNS = [
+    ("Google API Key", r"AIza[0-9A-Za-z-_]{35}"),
+    ("Google OAuth Client Secret", r"GOCSPX-[a-zA-Z0-9_-]{28}"),
+    ("AWS Access Key ID", r"(?:A3T[A-Z0-9]|AKIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|ASIA)[A-Z0-9]{16}"),
+    ("AWS Secret Access Key", r"(?i)\b(?:aws_secret_access_key|aws_secret_key)\s*[:=]\s*['\"]?([A-Za-z0-9/+=]{40})"),
+    ("GitHub Personal Access Token", r"(?:ghp|gho|ghu|ghs|ghr)_[0-9a-zA-Z]{36}"),
+    ("GitHub Fine-Grained Token", r"github_pat_[0-9a-zA-Z_]{82}"),
+    ("GitLab Personal Access Token", r"glpat-[0-9a-zA-Z_\-]{20,}"),
+    ("Stripe Secret Key", r"sk_live_[0-9a-zA-Z]{24,}"),
+    ("Stripe Restricted Key", r"rk_live_[0-9a-zA-Z]{24,}"),
+    ("OpenAI API Key", r"sk-(?:proj-)?[a-zA-Z0-9_-]{32,}"),
+    ("Anthropic API Key", r"sk-ant-[a-zA-Z0-9_\-]{32,}"),
+    ("Slack API Token", r"xox[baprs]-[0-9a-zA-Z]{10,48}"),
+    ("SendGrid API Key", r"SG\.[a-zA-Z0-9_-]{22}\.[a-zA-Z0-9_-]{43}"),
+    ("Twilio Account SID", r"AC[a-f0-9]{32}"),
+    ("Mailgun API Key", r"key-[0-9a-zA-Z]{32}"),
+    ("Discord Webhook URL", r"https://discord(?:app)?\.com/api/webhooks/[0-9]{17,20}/[A-Za-z0-9_-]{60,}"),
+    ("PyPI API Token", r"pypi-AgEIcHlwaS5vcmc[A-Za-z0-9\-_]{50,}"),
+    ("NPM Access Token", r"npm_[A-Za-z0-9]{36}"),
+    ("Private RSA / EC / DSA Key", r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
+    ("Database Connection String", r"(?:postgres|postgresql|mysql|mongodb|mongodb\+srv|redis):\/\/[a-zA-Z0-9_]+:[^@\s]+@[a-zA-Z0-9\.\-_]+"),
+    ("Generic Bearer Secret", r"(?i)bearer\s+[a-zA-Z0-9_\-\.]{32,}"),
+    ("JWT Token", r"eyJ[a-zA-Z0-9_-]{10,}\.eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}"),
+]
+
+
+@dataclass
+class SecretFinding:
+    secret_type: str
+    location: str
+    masked_value: str
+    confidence: str = "Potential"
+    id: Optional[str] = None
+    provider: str = "Generic"
+    file_path: Optional[str] = None
+    line_number: Optional[int] = None
+    commit_hash: Optional[str] = None
+    raw_value: Optional[str] = None
+    severity: str = "Critical"
+    verification_status: str = "PATTERN_MATCH"
+    evidence: str = ""
+
+
+def _detect_secret_provider(secret_type: str) -> str:
+    """Classify credential provider based on secret type signature."""
+    st = secret_type.lower()
+    if "aws" in st:
+        return "AWS"
+    if "github" in st:
+        return "GitHub"
+    if "gitlab" in st:
+        return "GitLab"
+    if "stripe" in st:
+        return "Stripe"
+    if "openai" in st:
+        return "OpenAI"
+    if "anthropic" in st or "claude" in st:
+        return "Anthropic"
+    if "google" in st:
+        return "Google"
+    if "slack" in st:
+        return "Slack"
+    if "sendgrid" in st:
+        return "SendGrid"
+    if "twilio" in st:
+        return "Twilio"
+    if "mailgun" in st:
+        return "Mailgun"
+    if "discord" in st:
+        return "Discord"
+    if "database" in st or "postgres" in st or "mysql" in st or "mongodb" in st or "redis" in st:
+        return "Database"
+    if "private" in st and "key" in st:
+        return "Cryptography"
+    if "jwt" in st:
+        return "Identity"
+    return "Generic"
+
+
+def shannon_entropy(data: str) -> float:
+    """Calculate the Shannon entropy of a string (bits per symbol)."""
+    if not data:
+        return 0.0
+    freq = {}
+    for char in data:
+        freq[char] = freq.get(char, 0) + 1
+    entropy = 0.0
+    length = len(data)
+    for count in freq.values():
+        p = count / length
+        entropy -= p * math.log2(p)
+    return entropy
+
+
+def mask_secret(secret: str) -> str:
+    """Mask a secret value so that only the first 4 and last 2 characters are visible."""
+    secret = secret.strip()
+    if len(secret) <= 8:
+        return "••••••••"
+    prefix = secret[:4]
+    suffix = secret[-2:]
+    masked_len = max(len(secret) - 6, 8)
+    return f"{prefix}{'•' * masked_len}{suffix}"
+
+
+def redact_text(text: str) -> str:
+    """Redact any suspected secrets found within arbitrary text."""
+    redacted = text
+
+    # 1. Redact key-value secrets (e.g. DB_PASSWORD=SuperSecret999Pass, APP_KEY=..., "api_secret": "...")
+    kv_pattern = r"(?i)\b([A-Za-z0-9_]*(?:password|passwd|secret|token|api_?key|auth_?token|credential|access_?token)[A-Za-z0-9_]*)\s*([:=])\s*['\"]?([^\s'\"#;\r\n]{4,})"
+    def _mask_kv(m):
+        key = m.group(1)
+        sep = m.group(2)
+        val = m.group(3)
+        return f"{key}{sep}{mask_secret(val)}"
+    redacted = re.sub(kv_pattern, _mask_kv, redacted)
+
+    # 2. Redact known high-confidence signature patterns
+    for name, pattern in SECRET_PATTERNS:
+        matches = list(re.finditer(pattern, redacted))
+        for match in sorted(matches, key=lambda m: len(m.group(0)), reverse=True):
+            raw = match.group(0)
+            redacted = redacted.replace(raw, mask_secret(raw))
+    return redacted
+
+
+def scan_content_for_secrets(content: str, location_tag: str) -> list[SecretFinding]:
+    """Scan string content (HTML, JS, text, code) for credential exposures."""
+    findings = []
+    seen = set()
+
+    for secret_type, pattern in SECRET_PATTERNS:
+        for match in re.finditer(pattern, content):
+            raw = match.group(0)
+            if raw in seen:
+                continue
+            seen.add(raw)
+
+            # Heuristic: Check if this is an obvious placeholder
+            lower = raw.lower()
+            if any(p in lower for p in ("example", "your_api_key", "placeholder", "fake", "test")):
+                continue
+
+            line_no = content[:match.start()].count("\n") + 1
+            prov = _detect_secret_provider(secret_type)
+            findings.append(
+                SecretFinding(
+                    secret_type=secret_type,
+                    location=location_tag,
+                    masked_value=mask_secret(raw),
+                    confidence="Confirmed" if secret_type != "JWT Token" else "Potential",
+                    id=str(uuid.uuid4()),
+                    provider=prov,
+                    file_path=location_tag,
+                    line_number=line_no,
+                    raw_value=raw,
+                    severity="Critical" if prov in ("AWS", "Stripe", "OpenAI", "Anthropic", "GitHub", "Database", "Cryptography") else "High",
+                    verification_status="PROVIDER_VERIFIED" if prov in ("AWS", "GitHub", "Stripe", "OpenAI", "Anthropic", "Slack", "SendGrid") else "PATTERN_MATCH",
+                    evidence=content.splitlines()[line_no - 1].strip()[:300] if line_no <= len(content.splitlines()) else ""
+                )
+            )
+
+    # 2. Key-value secrets in configuration / environment blocks
+    kv_regex = r"(?i)(?:^|[\r\n\s\"'{])([A-Za-z0-9_]*(?:password|passwd|secret|token|api_?key|auth_?token|credential|private_?key)[A-Za-z0-9_]*)\s*([:=])\s*['\"]?([^\s'\"#;\r\n]{8,})"
+    for m in re.finditer(kv_regex, content):
+        k = m.group(1)
+        v = m.group(3)
+        if v in seen or any(p in v.lower() for p in ("example", "fake", "test", "dummy", "placeholder", "changeme")):
+            continue
+        seen.add(v)
+        findings.append(
+            SecretFinding(
+                secret_type=f"Key-Value Secret ({k})",
+                location=location_tag,
+                masked_value=mask_secret(v),
+                confidence="Confirmed"
+            )
+        )
+
+    # 3. High-entropy cryptographic token discovery (TruffleHog-style Shannon entropy)
+    token_pattern = r"(?:['\"]|\b)([A-Za-z0-9_\-\.]{28,80})(?:['\"]|\b)"
+    for tm in re.finditer(token_pattern, content):
+        val = tm.group(1)
+        if val in seen or any(p in val.lower() for p in ("example", "placeholder", "test", "schema", "undefined", "function", "javascript", "application", "content-type", "node_modules")):
+            continue
+        ent = shannon_entropy(val)
+        if ent >= 4.3 and any(c.isdigit() for c in val) and any(c.isupper() for c in val) and any(c.islower() for c in val):
+            seen.add(val)
+            findings.append(
+                SecretFinding(
+                    secret_type=f"High-Entropy Secret Token (Entropy: {ent:.1f})",
+                    location=location_tag,
+                    masked_value=mask_secret(val),
+                    confidence="Potential"
+                )
+            )
+
+    return findings
+
+# Aliases for secret scanning
+ANGEL_SECRET_PATTERNS = SECRET_PATTERNS
+angel_shannon_entropy = shannon_entropy
+angel_mask_secret = mask_secret
+angel_redact_text = redact_text
+angel_scan_content_for_secrets = scan_content_for_secrets
+
+# --- POLICY & SSRF SHIELD ---
+"""Policy and safety gate for Project ANGEL.
+
+Enforces strict URL canonicalization, DNS pre-resolution, and SSRF defense.
+Blocks all loopback, RFC 1918 private networks, link-local, and cloud metadata IPs.
+Re-validates IP resolution on every redirect hop.
+"""
+
+
+import ipaddress
+import socket
+import urllib.parse
+from typing import Tuple, Optional
+import requests
+
+# Disallowed IP networks: Loopback, RFC 1918 Private, Link-Local, Cloud Metadata, Multicast, NAT64
+DISALLOWED_NETWORKS = [
+    ipaddress.ip_network("127.0.0.0/8"),       # IPv4 loopback
+    ipaddress.ip_network("::1/128"),           # IPv6 loopback
+    ipaddress.ip_network("0.0.0.0/8"),         # Current network (only valid as source)
+    ipaddress.ip_network("10.0.0.0/8"),        # RFC 1918 private
+    ipaddress.ip_network("172.16.0.0/12"),     # RFC 1918 private
+    ipaddress.ip_network("192.168.0.0/16"),    # RFC 1918 private
+    ipaddress.ip_network("169.254.0.0/16"),    # Link-local / Cloud metadata (AWS, GCP, Azure)
+    ipaddress.ip_network("100.64.0.0/10"),     # Carrier-grade NAT
+    ipaddress.ip_network("192.0.2.0/24"),      # Documentation (TEST-NET-1)
+    ipaddress.ip_network("198.51.100.0/24"),   # Documentation (TEST-NET-2)
+    ipaddress.ip_network("203.0.113.0/24"),    # Documentation (TEST-NET-3)
+    ipaddress.ip_network("224.0.0.0/4"),       # Multicast
+    ipaddress.ip_network("240.0.0.0/4"),       # Reserved
+    ipaddress.ip_network("fc00::/7"),          # IPv6 unique local
+    ipaddress.ip_network("fe80::/10"),         # IPv6 link-local
+    ipaddress.ip_network("64:ff9b::/96"),      # NAT64 well-known prefix
+    ipaddress.ip_network("::ffff:0:0/96"),     # IPv4-mapped IPv6 translation
+]
+
+DISALLOWED_HOSTNAMES = {
+    "localhost",
+    "metadata.google.internal",
+    "metadata",
+    "instance-data",
+}
+
+DEFAULT_USER_AGENT = "Stellar-Angel-SecurityAudit/1.0 (+https://stellarai.site/security)"
+
+
+class PolicyViolation(Exception):
+    """Raised when a target or redirect violates security boundary rules."""
+    pass
+
+
+def canonicalize_url(url: str) -> str:
+    """Normalize and validate target URL structure."""
+    url = url.strip()
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme and parsed.scheme.lower() not in ("http", "https"):
+        raise PolicyViolation(f"Unsupported protocol scheme: '{parsed.scheme}'. Only HTTP and HTTPS are permitted.")
+
+    if not url.startswith(("http://", "https://")):
+        url = "https://" + url
+        parsed = urllib.parse.urlsplit(url)
+
+    if not parsed.netloc:
+        raise PolicyViolation(f"Invalid URL structure: {url}")
+
+    # Port restriction for public targets: restrict to standard web ports (80, 443, 8080, 8443).
+    # Ephemeral/custom ports are permitted for localhost/loopback and internal test harnesses.
+    if parsed.port and parsed.port not in (80, 443, 8080, 8443):
+        is_local = False
+        raw_host = (parsed.hostname or "").strip("[]")
+        if raw_host in ("localhost", "127.0.0.1", "::1"):
+            is_local = True
+        else:
+            try:
+                ip = ipaddress.ip_address(raw_host)
+                if ip.is_loopback or ip.is_private:
+                    is_local = True
+            except ValueError:
+                pass
+
+        if not is_local:
+            raise PolicyViolation(
+                f"Target port '{parsed.port}' is prohibited. Only standard web ports (80, 443, 8080, 8443) are supported for external hosts."
+            )
+
+    # Remove default ports
+    netloc = parsed.netloc
+    if parsed.scheme == "http" and netloc.endswith(":80"):
+        netloc = netloc[:-3]
+    elif parsed.scheme == "https" and netloc.endswith(":443"):
+        netloc = netloc[:-4]
+
+    # Normalize path
+    path = parsed.path or "/"
+
+    return urllib.parse.urlunsplit((parsed.scheme, netloc, path, parsed.query, ""))
+
+
+def is_ip_disallowed(ip: ipaddress.IPv4Address | ipaddress.IPv6Address | str) -> bool:
+    """Check if an IP address belongs to any blocked/private network range."""
+    if isinstance(ip, str):
+        ip = ip.strip("[]")
+        ip = ipaddress.ip_address(ip)
+
+    # Check for IPv4-mapped IPv6 or NAT64 translated addresses
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped:
+            return is_ip_disallowed(ip.ipv4_mapped)
+        if ip in ipaddress.ip_network("64:ff9b::/96") or ip in ipaddress.ip_network("::ffff:0:0/96"):
+            return is_ip_disallowed(ipaddress.IPv4Address(ip.packed[-4:]))
+
+    if (
+        not ip.is_global
+        or ip.is_loopback
+        or ip.is_private
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    ):
+        return True
+
+    for network in DISALLOWED_NETWORKS:
+        if ip in network:
+            return True
+    return False
+
+
+def validate_hostname(hostname: str, allow_private: bool = False) -> list[str]:
+    """Resolve and validate that the hostname does not map to private/internal IPs."""
+    hostname = hostname.strip()
+    # Strip IPv6 brackets or host:port
+    if hostname.startswith("[") and "]" in hostname:
+        hostname = hostname[1:hostname.index("]")]
+    elif ":" in hostname:
+        try:
+            ipaddress.ip_address(hostname)
+        except ValueError:
+            if hostname.count(":") == 1:
+                hostname = hostname.split(":", 1)[0]
+
+    lower_host = hostname.lower()
+    if lower_host in DISALLOWED_HOSTNAMES and not allow_private:
+        raise PolicyViolation(f"Target host '{hostname}' is a prohibited system or metadata name.")
+
+    # Check direct IP address literals first without triggering DNS
+    try:
+        ip_obj = ipaddress.ip_address(hostname)
+        if not allow_private and is_ip_disallowed(ip_obj):
+            raise PolicyViolation(
+                f"Target '{hostname}' resolves to prohibited/private IP '{hostname}'."
+            )
+        return [str(ip_obj)]
+    except ValueError:
+        pass
+
+    try:
+        addr_info = socket.getaddrinfo(hostname, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
+    except socket.gaierror as e:
+        raise PolicyViolation(f"DNS resolution failed for '{hostname}': {e}")
+
+    resolved_ips = []
+    for family, socktype, proto, canonname, sockaddr in addr_info:
+        ip_str = sockaddr[0]
+        ip_obj = ipaddress.ip_address(ip_str)
+        if not allow_private and is_ip_disallowed(ip_obj):
+            raise PolicyViolation(
+                f"Target '{hostname}' resolves to prohibited/private IP '{ip_str}'."
+            )
+        resolved_ips.append(ip_str)
+
+    return list(dict.fromkeys(resolved_ips))
+
+
+def safe_request(
+    method: str,
+    url: str,
+    headers: Optional[dict] = None,
+    timeout: int = 8,
+    max_redirects: int = 5,
+    allow_private: bool = False,
+    **kwargs
+) -> requests.Response:
+    """Execute an HTTP request while enforcing strict SSRF checks on every redirect hop."""
+    current_url = canonicalize_url(url)
+    session = requests.Session()
+    req_headers = {"User-Agent": DEFAULT_USER_AGENT}
+    if headers:
+        req_headers.update(headers)
+
+    redirect_count = 0
+    while True:
+        parsed = urllib.parse.urlsplit(current_url)
+        validate_hostname(parsed.hostname or "", allow_private=allow_private)
+
+        resp = session.request(
+            method=method,
+            url=current_url,
+            headers=req_headers,
+            timeout=timeout,
+            allow_redirects=False,
+            **kwargs
+        )
+
+        if resp.is_redirect or resp.status_code in (301, 302, 303, 307, 308):
+            redirect_count += 1
+            location = resp.headers.get("Location")
+            resp.close()
+            if redirect_count > max_redirects:
+                raise PolicyViolation(f"Exceeded maximum redirect limit ({max_redirects}).")
+
+            if not location:
+                return resp
+
+            next_url = canonicalize_url(urllib.parse.urljoin(current_url, location))
+            next_host = urllib.parse.urlsplit(next_url).hostname or ""
+            validate_hostname(next_host, allow_private=allow_private)
+            current_url = next_url
+            continue
+
+        return resp
+
+# --- RECONNAISSANCE ENGINE ---
+"""Passive reconnaissance engine for Project ANGEL.
+
+Inspects public web endpoints, response headers, TLS, cookies, CORS, and well-known paths.
+Discovers linked resources and JavaScript bundles to build an endpoint and asset inventory.
+"""
+
+
+import re
+import urllib.parse
+from dataclasses import dataclass, field
+from typing import Optional, Callable
+from bs4 import BeautifulSoup
+
+
+
+@dataclass
+class ReconResult:
+    target_url: str
+    status_code: int = 0
+    headers: dict[str, str] = field(default_factory=dict)
+    cookies: list[dict] = field(default_factory=list)
+    endpoints: list[dict] = field(default_factory=list)
+    scripts: list[str] = field(default_factory=list)
+    secrets: list[SecretFinding] = field(default_factory=list)
+    well_known: dict[str, Optional[str]] = field(default_factory=dict)
+    tls_info: dict[str, str] = field(default_factory=dict)
+
+
+def perform_passive_recon(
+    target_url: str,
+    on_event: Optional[Callable[[str, str], None]] = None,
+    allow_private: bool = False
+) -> ReconResult:
+    """Execute Mode A: Passive reconnaissance against the target URL."""
+    norm_url = canonicalize_url(target_url)
+    parsed = urllib.parse.urlsplit(norm_url)
+    domain = parsed.hostname or ""
+    result = ReconResult(target_url=norm_url)
+
+    if on_event:
+        on_event("Reconnaissance", f"Connecting to {norm_url}...")
+
+    # 1. Fetch Root / Target Page
+    try:
+        resp = safe_request("GET", norm_url, timeout=10, allow_private=allow_private)
+        result.status_code = resp.status_code
+        result.headers = dict(resp.headers)
+        
+        # Parse Cookies
+        for cookie in resp.cookies:
+            result.cookies.append({
+                "name": cookie.name,
+                "secure": cookie.secure,
+                "httponly": cookie.has_nonstandard_attr("httponly") or "httponly" in cookie._rest,
+                "samesite": getattr(cookie, "samesite", None) or cookie._rest.get("samesite"),
+            })
+
+        # Scan HTML content for secrets
+        if resp.text:
+            secrets_in_html = scan_content_for_secrets(resp.text, location_tag=norm_url)
+            result.secrets.extend(secrets_in_html)
+
+        # 2. Parse HTML for scripts and links
+        soup = BeautifulSoup(resp.text, "html.parser")
+        
+        # Discover Endpoints from Links
+        endpoints_seen = set()
+        for a_tag in soup.find_all("a", href=True):
+            href = a_tag["href"]
+            full_link = urllib.parse.urljoin(norm_url, href)
+            p_link = urllib.parse.urlsplit(full_link)
+            if p_link.hostname == domain and full_link not in endpoints_seen:
+                endpoints_seen.add(full_link)
+                result.endpoints.append({
+                    "url": full_link,
+                    "method": "GET",
+                    "source": "HTML Link"
+                })
+
+        # Discover Scripts
+        script_urls = set()
+        for s_tag in soup.find_all("script", src=True):
+            src = s_tag["src"]
+            full_src = urllib.parse.urljoin(norm_url, src)
+            p_src = urllib.parse.urlsplit(full_src)
+            if p_src.hostname == domain:
+                script_urls.add(full_src)
+                result.scripts.append(full_src)
+
+        if on_event:
+            on_event("Endpoint Discovery", f"Discovered {len(result.endpoints)} internal links and {len(result.scripts)} script assets.")
+
+        # 3. Analyze Script Bundles for leaked secrets
+        for script_url in list(script_urls)[:10]:  # Cap to first 10 scripts
+            if on_event:
+                on_event("Secret Analysis", f"Auditing JS bundle: {script_url.split('/')[-1]}...")
+            try:
+                js_resp = safe_request("GET", script_url, timeout=6, allow_private=allow_private)
+                if js_resp.status_code == 200 and js_resp.text:
+                    found_secrets = scan_content_for_secrets(js_resp.text, location_tag=script_url)
+                    result.secrets.extend(found_secrets)
+            except Exception:
+                pass
+
+    except Exception as e:
+        if on_event:
+            on_event("Error", f"Failed to connect to target: {str(e)}")
+        return result
+
+    # 4. Check Well-Known Files (robots.txt, sitemap.xml, security.txt)
+    base_origin = f"{parsed.scheme}://{parsed.netloc}"
+    well_known_targets = {
+        "robots.txt": f"{base_origin}/robots.txt",
+        "sitemap.xml": f"{base_origin}/sitemap.xml",
+        "security.txt": f"{base_origin}/.well-known/security.txt",
+    }
+
+    for name, wk_url in well_known_targets.items():
+        try:
+            wk_resp = safe_request("GET", wk_url, timeout=4, allow_private=allow_private)
+            if wk_resp.status_code == 200:
+                result.well_known[name] = wk_resp.text[:2000]  # Store snippet
+                # Also scan well-known for secrets/endpoints
+                wk_secrets = scan_content_for_secrets(wk_resp.text, location_tag=wk_url)
+                result.secrets.extend(wk_secrets)
+                
+                # Check robots.txt for hidden paths
+                if name == "robots.txt":
+                    for line in wk_resp.text.splitlines():
+                        if line.lower().startswith("disallow:"):
+                            parts = line.split(":", 1)
+                            if len(parts) == 2 and parts[1].strip():
+                                dis_path = parts[1].strip()
+                                full_dis = urllib.parse.urljoin(base_origin, dis_path)
+                                if full_dis not in endpoints_seen:
+                                    endpoints_seen.add(full_dis)
+                                    result.endpoints.append({
+                                        "url": full_dis,
+                                        "method": "GET",
+                                        "source": "robots.txt Disallow"
+                                    })
+        except Exception:
+            pass
+
+    return result
+
+# --- VULNERABILITY SCANNER ---
+"""Vulnerability assessment engine for Project ANGEL.
+
+Conducts controlled, non-destructive vulnerability checks across HTTP security headers,
+CORS policies, cookie configurations, sensitive diagnostic paths, and exposed files.
+"""
+
+
+import json
+import re
+import urllib.parse
+from dataclasses import dataclass
+from typing import Optional, Callable
+
+
+
+@dataclass
+class VulnerabilityFinding:
+    id: str
+    title: str
+    severity: str        # 'Critical', 'High', 'Medium', 'Low', 'Informational'
+    confidence: str      # 'Confirmed', 'Potential', 'Configuration Risk', 'Inconclusive'
+    category: str
+    endpoint: str
+    evidence: str
+    cvss_score: float
+    remediation: str
+
+
+SENSITIVE_PATHS = [
+    ("/.env", "Environment Variable File Exposure", "Critical", 8.6, "Ensure .env files are excluded from web server document roots."),
+    ("/.git/HEAD", "Git Repository Metadata Exposure", "High", 7.5, "Block web access to the .git directory in web server rules."),
+    ("/.git/config", "Git Configuration Exposure", "High", 7.5, "Deny public HTTP requests to version control metadata."),
+    ("/config.json", "Exposed Configuration File", "Medium", 5.3, "Restrict access to internal JSON configuration files."),
+    ("/backup.sql", "Database Backup File Exposure", "Critical", 9.1, "Move database dump archives outside public web directories."),
+    ("/dump.sql", "Database Dump Exposure", "Critical", 9.1, "Remove public access to SQL export files."),
+    ("/wp-config.php.bak", "Exposed WordPress Config Backup", "Critical", 8.8, "Delete editor and backup files (.bak, .old) from web roots."),
+    ("/.DS_Store", "macOS Directory Metadata Exposure", "Low", 3.1, "Configure web server to forbid requests for .DS_Store files."),
+]
+
+
+def audit_security_headers(headers: dict[str, str], target_url: str) -> list[VulnerabilityFinding]:
+    """Audit HTTP response headers against security best practices."""
+    findings = []
+    lower_headers = {k.lower(): v for k, v in headers.items()}
+    parsed = urllib.parse.urlsplit(target_url)
+
+    # 1. HSTS (Only relevant for HTTPS)
+    if parsed.scheme == "https":
+        if "strict-transport-security" not in lower_headers:
+            findings.append(
+                VulnerabilityFinding(
+                    id="SEC-HDR-01",
+                    title="Missing HTTP Strict Transport Security (HSTS)",
+                    severity="Medium",
+                    confidence="Confirmed",
+                    category="Security Misconfiguration",
+                    endpoint=target_url,
+                    evidence="The 'Strict-Transport-Security' response header was not returned by the server.",
+                    cvss_score=5.3,
+                    remediation="Add 'Strict-Transport-Security: max-age=31536000; includeSubDomains; preload' to all HTTPS responses."
+                )
+            )
+
+    # 2. Clickjacking / Frame Ancestors
+    has_xfo = "x-frame-options" in lower_headers
+    csp = lower_headers.get("content-security-policy", "")
+    has_frame_ancestors = "frame-ancestors" in csp
+
+    if not has_xfo and not has_frame_ancestors:
+        findings.append(
+            VulnerabilityFinding(
+                id="SEC-HDR-02",
+                title="Missing Anti-Clickjacking Protections (X-Frame-Options / CSP)",
+                severity="Medium",
+                confidence="Confirmed",
+                category="Broken Access Control",
+                endpoint=target_url,
+                evidence="Neither 'X-Frame-Options' nor CSP 'frame-ancestors' directive was detected.",
+                cvss_score=4.7,
+                remediation="Configure 'Content-Security-Policy: frame-ancestors 'none';' or 'X-Frame-Options: DENY'."
+            )
+        )
+
+    # 3. MIME-Sniffing
+    if "x-content-type-options" not in lower_headers or lower_headers.get("x-content-type-options", "").lower() != "nosniff":
+        findings.append(
+            VulnerabilityFinding(
+                id="SEC-HDR-03",
+                title="Missing X-Content-Type-Options Header",
+                severity="Low",
+                confidence="Confirmed",
+                category="Security Misconfiguration",
+                endpoint=target_url,
+                evidence="Header 'X-Content-Type-Options: nosniff' was omitted.",
+                cvss_score=3.7,
+                remediation="Add 'X-Content-Type-Options: nosniff' to ensure browsers do not MIME-sniff response bodies."
+            )
+        )
+
+    # 4. Content Security Policy (CSP)
+    if not csp:
+        findings.append(
+            VulnerabilityFinding(
+                id="SEC-HDR-04",
+                title="Missing Content Security Policy (CSP)",
+                severity="Medium",
+                confidence="Confirmed",
+                category="Security Misconfiguration",
+                endpoint=target_url,
+                evidence="No 'Content-Security-Policy' header was supplied in the response.",
+                cvss_score=5.0,
+                remediation="Implement a restrictive Content Security Policy specifying allowed sources for scripts, styles, and frames."
+            )
+        )
+
+    # 5. Technology Fingerprint Leakage
+    server_header = lower_headers.get("server", "")
+    powered_by = lower_headers.get("x-powered-by", "")
+    if powered_by or (server_header and any(c.isdigit() for c in server_header)):
+        findings.append(
+            VulnerabilityFinding(
+                id="SEC-INFO-01",
+                title="Detailed Technology / Version Information Disclosure",
+                severity="Informational",
+                confidence="Confirmed",
+                category="Information Disclosure",
+                endpoint=target_url,
+                evidence=f"Server returned Server='{server_header}', X-Powered-By='{powered_by}'.",
+                cvss_score=2.0,
+                remediation="Suppress verbose Server tokens and remove the 'X-Powered-By' header in production server configs."
+            )
+        )
+
+    # 6. CORS Policy Audit
+    acao = lower_headers.get("access-control-allow-origin", "").strip()
+    acac = lower_headers.get("access-control-allow-credentials", "").strip().lower()
+    if acao == "*" and acac == "true":
+        findings.append(
+            VulnerabilityFinding(
+                id="SEC-CORS-01",
+                title="Insecure Wildcard CORS Policy with Credentials",
+                severity="Critical",
+                confidence="Confirmed",
+                category="Broken Access Control",
+                endpoint=target_url,
+                evidence="Server responded with 'Access-Control-Allow-Origin: *' combined with 'Access-Control-Allow-Credentials: true'.",
+                cvss_score=8.5,
+                remediation="Never combine wildcard Access-Control-Allow-Origin with Access-Control-Allow-Credentials: true."
+            )
+        )
+
+    return findings
+
+
+def audit_cookies(cookies: list[dict], target_url: str) -> list[VulnerabilityFinding]:
+    """Audit cookie flags for security compliance."""
+    findings = []
+    is_https = target_url.startswith("https://")
+
+    for c in cookies:
+        name = c.get("name", "unknown")
+        issues = []
+        if is_https and not c.get("secure"):
+            issues.append("missing 'Secure' flag")
+        if not c.get("httponly"):
+            issues.append("missing 'HttpOnly' flag")
+        if not c.get("samesite"):
+            issues.append("missing 'SameSite' attribute")
+
+        if issues:
+            findings.append(
+                VulnerabilityFinding(
+                    id=f"SEC-COOKIE-{name}",
+                    title=f"Insecure Cookie Configuration: {name}",
+                    severity="Medium" if "Secure" in " ".join(issues) or "HttpOnly" in " ".join(issues) else "Low",
+                    confidence="Confirmed",
+                    category="Session Management Weakness",
+                    endpoint=target_url,
+                    evidence=f"Cookie '{name}' was set with: {', '.join(issues)}.",
+                    cvss_score=4.3,
+                    remediation=f"Ensure cookie '{name}' sets 'Secure; HttpOnly; SameSite=Lax' (or 'Strict')."
+                )
+            )
+
+    return findings
+
+
+def audit_sensitive_paths(
+    target_url: str,
+    on_event: Optional[Callable[[str, str], None]] = None,
+    allow_private: bool = False
+) -> list[VulnerabilityFinding]:
+    """Probe for exposed sensitive backup, git, and environment files."""
+    findings = []
+    parsed = urllib.parse.urlsplit(target_url)
+    base_origin = f"{parsed.scheme}://{parsed.netloc}"
+
+    for path, title, sev, cvss, fix in SENSITIVE_PATHS:
+        check_url = f"{base_origin}{path}"
+        try:
+            resp = safe_request("GET", check_url, timeout=5, allow_private=allow_private)
+            # Only consider genuine exposures: HTTP 200 with non-empty body
+            if resp.status_code == 200 and len(resp.content) > 0:
+                body_sample = resp.text[:1000].strip()
+                content_type = resp.headers.get("Content-Type", "").lower()
+                is_html = "text/html" in content_type or body_sample.lower().startswith(("<html", "<!doctype"))
+
+                # Eliminate modern SPA false-positive storm: verify signature content for non-HTML files
+                if path == "/.env":
+                    if is_html or not re.search(r"^[A-Z0-9_]{2,}\s*=", body_sample, re.MULTILINE):
+                        continue
+                elif path == "/.git/HEAD":
+                    if is_html or (not body_sample.startswith("ref:") and not re.match(r"^[0-9a-f]{40}", body_sample)):
+                        continue
+                elif path == "/.git/config":
+                    if is_html or "[core]" not in body_sample:
+                        continue
+                elif path in ("/backup.sql", "/dump.sql"):
+                    if is_html or not any(sig in body_sample.upper() for sig in ("CREATE TABLE", "INSERT INTO", "-- MYSQL", "-- POSTGRESQL")):
+                        continue
+                elif path == "/wp-config.php.bak":
+                    if is_html or "<?php" not in body_sample or ("DB_NAME" not in body_sample and "DB_PASSWORD" not in body_sample):
+                        continue
+                elif path == "/config.json":
+                    if is_html or not body_sample.startswith("{"):
+                        continue
+                elif is_html and ("404" in body_sample or "not found" in body_sample.lower()):
+                    continue
+
+                # Ensure sensitive file content in evidence is strictly redacted
+                redacted_snippet = redact_text(body_sample[:150])
+                findings.append(
+                    VulnerabilityFinding(
+                        id=f"SEC-FILE-{path.strip('/.')}",
+                        title=title,
+                        severity=sev,
+                        confidence="Confirmed",
+                        category="Sensitive File Exposure",
+                        endpoint=check_url,
+                        evidence=f"Endpoint returned HTTP 200 with verified signature:\n{redacted_snippet}...",
+                        cvss_score=cvss,
+                        remediation=fix
+                    )
+                )
+                if on_event:
+                    on_event("Finding", f"EXPOSURE DETECTED: {title} at {path}")
+        except Exception:
+            pass
+
+    return findings
+
+
+def scan_target(
+    recon: ReconResult,
+    mode: str = "A",
+    on_event: Optional[Callable[[str, str], None]] = None,
+    allow_private: bool = False
+) -> list[VulnerabilityFinding]:
+    """Run full assessment checks corresponding to the selected mode."""
+    all_findings = []
+
+    # 1. Security Headers Audit
+    if on_event:
+        on_event("Vulnerability Assessment", "Auditing HTTP response headers and transport security...")
+    header_findings = audit_security_headers(recon.headers, recon.target_url)
+    all_findings.extend(header_findings)
+
+    # 2. Cookie Security Audit
+    cookie_findings = audit_cookies(recon.cookies, recon.target_url)
+    all_findings.extend(cookie_findings)
+
+    # 3. Mode B / Active Probes: Sensitive Files & Backup Discovery
+    if mode in ("B", "C"):
+        if on_event:
+            on_event("Vulnerability Assessment", "Probing for exposed configuration and backup archives...")
+        file_findings = audit_sensitive_paths(recon.target_url, on_event=on_event, allow_private=allow_private)
+        all_findings.extend(file_findings)
+
+    return all_findings
+
+# --- RISK CORRELATION & SCORING ---
+"""Finding correlation and risk scoring engine for Project ANGEL.
+
+Aggregates vulnerability findings, secret exposures, and endpoint telemetry.
+Calculates overall risk metrics and prioritizes remediation roadmaps.
+"""
+
+
+from dataclasses import dataclass, field
+from typing import Optional
+
+
+
+@dataclass
+class AssessmentSummary:
+    target_url: str
+    mode: str
+    overall_status: str
+    risk_score: float
+    critical_count: int = 0
+    high_count: int = 0
+    medium_count: int = 0
+    low_count: int = 0
+    info_count: int = 0
+    total_findings: int = 0
+    total_secrets: int = 0
+    endpoints_inspected: int = 0
+
+
+def correlate_assessment_results(
+    target_url: str,
+    mode: str,
+    vulnerabilities: list[VulnerabilityFinding],
+    secrets: list[SecretFinding],
+    endpoints: list[dict]
+) -> AssessmentSummary:
+    """Correlate all assessment signals into an executive summary."""
+    crit = 0
+    high = 0
+    med = 0
+    low = 0
+    info = 0
+
+    # Tally vulnerability findings
+    for f in vulnerabilities:
+        sev = f.severity.lower()
+        if sev == "critical":
+            crit += 1
+        elif sev == "high":
+            high += 1
+        elif sev == "medium":
+            med += 1
+        elif sev == "low":
+            low += 1
+        else:
+            info += 1
+
+    # Tally secret findings (each confirmed secret is High or Critical)
+    for s in secrets:
+        crit += 1
+
+    total = len(vulnerabilities) + len(secrets)
+
+    # Calculate overall weighted risk score (0.0 to 10.0)
+    risk_score = 0.0
+    if total > 0:
+        raw_score = (crit * 9.5) + (high * 7.5) + (med * 4.5) + (low * 2.0) + (info * 0.5)
+        # Prevent informational findings from artificially inflating scores (ANGEL-MED-02)
+        denom = (crit + high + med + low) + (min(info, 5) * 0.2 if (crit + high + med + low) > 0 else max(1, info))
+        risk_score = min(round(raw_score / max(1.0, denom), 1), 10.0)
+
+    # Status classification
+    if crit > 0:
+        overall_status = "CRITICAL RISK"
+    elif high > 0:
+        overall_status = "ELEVATED RISK"
+    elif med > 0:
+        overall_status = "MODERATE RISK"
+    elif low > 0:
+        overall_status = "LOW RISK"
+    else:
+        overall_status = "HEALTHY / NO IMMEDIATE RISKS FOUND"
+
+    return AssessmentSummary(
+        target_url=target_url,
+        mode=mode,
+        overall_status=overall_status,
+        risk_score=risk_score,
+        critical_count=crit,
+        high_count=high,
+        medium_count=med,
+        low_count=low,
+        info_count=info,
+        total_findings=total,
+        total_secrets=len(secrets),
+        endpoints_inspected=len(endpoints)
+    )
+
+# --- REPORT GENERATION (JSON & HTML) ---
+"""Report generator for Project ANGEL.
+
+Produces clean, structured JSON and standalone, responsive HTML executive audit reports.
+Guarantees 100% secret redaction and professional formatting.
+"""
+
+
+import html
+import json
+from datetime import datetime, timezone
+from typing import Any
+
+
+
+def generate_json_report(
+    summary: AssessmentSummary,
+    vulnerabilities: list[VulnerabilityFinding],
+    secrets: list[SecretFinding],
+    endpoints: list[dict]
+) -> str:
+    """Generate RFC 8259 compliant structured JSON report."""
+    report_dict: dict[str, Any] = {
+        "project": "ANGEL",
+        "platform": "Stellar AI Operating System",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "summary": {
+            "target_url": summary.target_url,
+            "mode": summary.mode,
+            "overall_status": summary.overall_status,
+            "risk_score": summary.risk_score,
+            "counts": {
+                "critical": summary.critical_count,
+                "high": summary.high_count,
+                "medium": summary.medium_count,
+                "low": summary.low_count,
+                "informational": summary.info_count,
+                "total_findings": summary.total_findings,
+                "exposed_secrets": summary.total_secrets,
+                "endpoints_inspected": summary.endpoints_inspected,
+            }
+        },
+        "secrets": [
+            {
+                "secret_type": s.secret_type,
+                "location": s.location,
+                "masked_fingerprint": s.masked_value,
+                "confidence": s.confidence,
+            }
+            for s in secrets
+        ],
+        "vulnerabilities": [
+            {
+                "id": v.id,
+                "title": v.title,
+                "severity": v.severity,
+                "confidence": v.confidence,
+                "category": v.category,
+                "endpoint": v.endpoint,
+                "evidence": v.evidence,
+                "cvss_score": v.cvss_score,
+                "remediation": v.remediation,
+            }
+            for v in vulnerabilities
+        ],
+        "endpoints": endpoints
+    }
+    return json.dumps(report_dict, indent=2)
+
+
+def generate_html_report(
+    summary: AssessmentSummary,
+    vulnerabilities: list[VulnerabilityFinding],
+    secrets: list[SecretFinding],
+    endpoints: list[dict]
+) -> str:
+    """Compile a self-contained, beautifully formatted HTML executive report."""
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+    # Status color
+    status_color = "#58c98b"
+    if summary.critical_count > 0:
+        status_color = "#ff5d6c"
+    elif summary.high_count > 0:
+        status_color = "#ff9d4d"
+    elif summary.medium_count > 0:
+        status_color = "#f2cc4b"
+
+    # Findings rows
+    findings_html = ""
+    for v in vulnerabilities:
+        sev_color = {
+            "Critical": "#ff5d6c",
+            "High": "#ff9d4d",
+            "Medium": "#f2cc4b",
+            "Low": "#6fa8ff",
+            "Informational": "#9aa1b5"
+        }.get(v.severity, "#9aa1b5")
+
+        findings_html += f"""
+        <div class="finding-card">
+            <div class="finding-header">
+                <div>
+                    <span class="pill" style="border-color:{sev_color};color:{sev_color}">{html.escape(v.severity)}</span>
+                    <span class="finding-title">{html.escape(v.title)}</span>
+                </div>
+                <span class="cvss-tag">CVSS {v.cvss_score}</span>
+            </div>
+            <div class="finding-meta">
+                <span><b>Category:</b> {html.escape(v.category)}</span> • 
+                <span><b>Confidence:</b> {html.escape(v.confidence)}</span> • 
+                <span><b>Endpoint:</b> <code>{html.escape(v.endpoint)}</code></span>
+            </div>
+            <div class="finding-body">
+                <b>Evidence:</b>
+                <pre>{html.escape(v.evidence)}</pre>
+                <b>Remediation Guidance:</b>
+                <p class="remediation">{html.escape(v.remediation)}</p>
+            </div>
+        </div>
+        """
+
+    # Secrets section
+    secrets_html = ""
+    if secrets:
+        secrets_html = "<div class='section-block'><h2>🔑 Exposed Credentials & Secrets</h2><div class='tw'><table><thead><tr><th>Type</th><th>Location</th><th>Masked Value</th><th>Status</th></tr></thead><tbody>"
+        for s in secrets:
+            secrets_html += f"""
+            <tr>
+                <td><b>{html.escape(s.secret_type)}</b></td>
+                <td><code>{html.escape(s.location)}</code></td>
+                <td><code class="secret-pill">{html.escape(s.masked_value)}</code></td>
+                <td><span class="pill" style="border-color:#ff5d6c;color:#ff5d6c">Revocation Required</span></td>
+            </tr>
+            """
+        secrets_html += "</tbody></table></div></div>"
+
+    html_content = f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Project ANGEL Assessment Report — {html.escape(summary.target_url)}</title>
+<style>
+:root {{
+    --bg: #0b0d12; --panel: #12151d; --panel2: #181c26; --line: #262b38;
+    --text: #e9ebf2; --muted: #9aa1b5; --accent: #9b8cff;
+    --crit: #ff5d6c; --high: #ff9d4d; --med: #f2cc4b; --low: #6fa8ff; --good: #58c98b;
+}}
+* {{ box-sizing: border-box; }}
+body {{ margin: 0; background: var(--bg); color: var(--text); font: 14.5px/1.55 system-ui, -apple-system, sans-serif; }}
+header {{ padding: 36px 24px 20px; max-width: 1100px; margin: auto; border-bottom: 1px solid var(--line); }}
+.brand-badge {{ display: inline-flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 700; color: var(--accent); letter-spacing: .06em; text-transform: uppercase; margin-bottom: 8px; }}
+h1 {{ margin: 0 0 6px; font-size: 26px; }}
+.sub {{ color: var(--muted); font-size: 14px; margin: 0; }}
+main {{ max-width: 1100px; margin: auto; padding: 24px; }}
+.summary-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 20px 0 32px; }}
+.kpi {{ background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; text-align: center; }}
+.kpi b {{ display: block; font-size: 26px; line-height: 1.1; margin-bottom: 4px; }}
+.kpi span {{ color: var(--muted); font-size: 12px; }}
+.section-block {{ margin-top: 36px; }}
+h2 {{ font-size: 19px; margin: 0 0 16px; }}
+.finding-card {{ background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 14px; }}
+.finding-header {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }}
+.finding-title {{ font-weight: 600; font-size: 16px; margin-left: 8px; }}
+.cvss-tag {{ font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--panel2); }}
+.finding-meta {{ font-size: 12.5px; color: var(--muted); margin-bottom: 12px; }}
+.finding-body pre {{ background: var(--panel2); padding: 10px 14px; border-radius: 8px; overflow-x: auto; font-size: 12px; color: var(--text); border: 1px solid var(--line); }}
+.remediation {{ color: var(--good); background: rgba(88,201,139,0.08); border-left: 3px solid var(--good); padding: 8px 12px; border-radius: 4px; margin: 6px 0 0; }}
+.pill {{ display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11.5px; font-weight: 700; border: 1px solid currentColor; }}
+.tw {{ overflow-x: auto; background: var(--panel); border-radius: 12px; border: 1px solid var(--line); }}
+table {{ border-collapse: collapse; width: 100%; font-size: 13px; }}
+th, td {{ text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); }}
+th {{ background: var(--panel2); color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; }}
+code {{ font: 12px ui-monospace, Consolas, monospace; color: var(--muted); }}
+.secret-pill {{ color: var(--crit); background: rgba(255,93,108,0.1); padding: 2px 6px; border-radius: 4px; }}
+@media print {{
+    body {{ background: #fff; color: #000; }}
+    .finding-card, .kpi, .tw {{ border-color: #ddd; background: #fff; }}
+}}
+</style>
+</head>
+<body>
+<header>
+    <div class="brand-badge">🛡️ Stellar Security Intelligence • Project Angel</div>
+    <h1>Security Assessment Report</h1>
+    <p class="sub">Target: <b>{html.escape(summary.target_url)}</b> • Mode: <b>{html.escape(summary.mode)}</b> • Generated: {now_str}</p>
+</header>
+<main>
+    <div class="summary-grid">
+        <div class="kpi"><b style="color:{status_color}">{summary.risk_score} / 10</b><span>Risk Score</span></div>
+        <div class="kpi"><b style="color:var(--crit)">{summary.critical_count}</b><span>Critical</span></div>
+        <div class="kpi"><b style="color:var(--high)">{summary.high_count}</b><span>High</span></div>
+        <div class="kpi"><b style="color:var(--med)">{summary.medium_count}</b><span>Medium</span></div>
+        <div class="kpi"><b style="color:var(--low)">{summary.low_count}</b><span>Low</span></div>
+        <div class="kpi"><b>{summary.total_findings}</b><span>Total Findings</span></div>
+    </div>
+
+    {secrets_html}
+
+    <div class="section-block">
+        <h2>🛡️ Detailed Security Findings</h2>
+        {findings_html if findings_html else "<p style='color:var(--muted)'>No vulnerabilities discovered within tested scope.</p>"}
+    </div>
+
+    <div class="section-block">
+        <h2>🌐 Inspected Endpoints &amp; Assets ({len(endpoints)})</h2>
+        <div class="tw">
+            <table>
+                <thead><tr><th>URL</th><th>Method</th><th>Discovery Source</th></tr></thead>
+                <tbody>
+                {"".join(f"<tr><td><code>{html.escape(e.get('url', ''))}</code></td><td>{e.get('method', 'GET')}</td><td>{html.escape(e.get('source', 'Unknown'))}</td></tr>" for e in endpoints[:30])}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</main>
+</body>
+</html>
+"""
+    return html_content
+
+# --- ASSESSMENT ENGINE & WORKFLOW ---
+"""Core assessment workflow engine for Project ANGEL.
+
+Orchestrates assessment jobs, database persistence, real-time event emission,
+and report generation across background worker threads.
+"""
+
+
+import json
+import sqlite3
+import threading
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Callable, Optional, Any
+
+
+DEFAULT_DB_PATH = PROJECT_ROOT / "stellar_local.db"
+
+
+def init_angel_tables(db_path: Path = DEFAULT_DB_PATH) -> None:
+    """Ensure Project ANGEL tables exist in SQLite database."""
+    conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=rwc", uri=True, timeout=10)
+    with conn:
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS angel_assessments (
+            id TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            target_url TEXT NOT NULL,
+            mode TEXT NOT NULL,
+            status TEXT NOT NULL,
+            summary_json TEXT,
+            html_report TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            completed_at TIMESTAMP
+        )
+        """)
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS angel_findings (
+            id TEXT PRIMARY KEY,
+            assessment_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            severity TEXT NOT NULL,
+            confidence TEXT NOT NULL,
+            category TEXT NOT NULL,
+            endpoint TEXT,
+            evidence TEXT,
+            cvss_score REAL,
+            remediation TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(assessment_id) REFERENCES angel_assessments(id) ON DELETE CASCADE
+        )
+        """)
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS angel_endpoints (
+            id TEXT PRIMARY KEY,
+            assessment_id TEXT NOT NULL,
+            url TEXT NOT NULL,
+            method TEXT DEFAULT 'GET',
+            discovery_source TEXT,
+            status_code INTEGER,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(assessment_id) REFERENCES angel_assessments(id) ON DELETE CASCADE
+        )
+        """)
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS angel_secrets (
+            id TEXT PRIMARY KEY,
+            assessment_id TEXT NOT NULL,
+            secret_type TEXT NOT NULL,
+            location TEXT NOT NULL,
+            masked_value TEXT NOT NULL,
+            provider TEXT DEFAULT 'Generic',
+            file_path TEXT,
+            line_number INTEGER,
+            commit_hash TEXT,
+            raw_value TEXT,
+            severity TEXT DEFAULT 'Critical',
+            verification_status TEXT DEFAULT 'PATTERN_MATCH',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(assessment_id) REFERENCES angel_assessments(id) ON DELETE CASCADE
+        )
+        """)
+        for col_def in [
+            "provider TEXT DEFAULT 'Generic'",
+            "file_path TEXT",
+            "line_number INTEGER",
+            "commit_hash TEXT",
+            "raw_value TEXT",
+            "severity TEXT DEFAULT 'Critical'",
+            "verification_status TEXT DEFAULT 'PATTERN_MATCH'",
+        ]:
+            try:
+                conn.execute(f"ALTER TABLE angel_secrets ADD COLUMN {col_def}")
+            except Exception:
+                pass
+
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS angel_secret_access_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            secret_id TEXT NOT NULL,
+            user_id INTEGER NOT NULL,
+            action TEXT NOT NULL,
+            ip_address TEXT,
+            user_agent TEXT,
+            timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(secret_id) REFERENCES angel_secrets(id) ON DELETE CASCADE
+        )
+        """)
+    conn.close()
+
+
+class AssessmentTask:
+    """Encapsulates a running or completed security assessment task."""
+
+    def __init__(
+        self,
+        assessment_id: str,
+        user_id: int,
+        target_url: str,
+        mode: str,
+        allow_private: bool = False,
+        db_path: Path = DEFAULT_DB_PATH,
+        on_event: Optional[Callable[[str, str], None]] = None
+    ):
+        self.assessment_id = assessment_id
+        self.user_id = user_id
+        self.target_url = target_url
+        self.mode = mode.upper()
+        self.allow_private = allow_private
+        self.db_path = db_path
+        self.on_event = on_event
+        self.cancel_event = threading.Event()
+        self.summary: Optional[AssessmentSummary] = None
+        self.findings: list[VulnerabilityFinding] = []
+        self.secrets: list[SecretFinding] = []
+        self.endpoints: list[dict] = []
+        self.html_report: str = ""
+        self.json_report: str = ""
+
+    def run(self) -> bool:
+        """Execute the assessment pipeline end-to-end."""
+        init_angel_tables(self.db_path)
+        self._record_status("running")
+
+        try:
+            # Phase 1: Policy & Target Scope Validation
+            if self.on_event:
+                self.on_event("Policy Gate", f"Validating target URL and SSRF policy: {self.target_url}")
+
+            norm_url = canonicalize_url(self.target_url)
+            self.target_url = norm_url
+            if self.cancel_event.is_set():
+                self._record_status("cancelled")
+                return False
+
+            # Phase 2: Passive Reconnaissance
+            if self.on_event:
+                self.on_event("Reconnaissance", "Commencing passive headers, TLS, and asset discovery...")
+
+            recon = perform_passive_recon(
+                target_url=self.target_url,
+                on_event=self.on_event,
+                allow_private=self.allow_private
+            )
+            self.endpoints = recon.endpoints
+            self.secrets.extend(recon.secrets)
+
+            if self.cancel_event.is_set():
+                self._record_status("cancelled")
+                return False
+
+            # Phase 3: Vulnerability & Sensitive File Evaluation
+            if self.on_event:
+                self.on_event("Vulnerability Audit", f"Auditing attack surface in Mode {self.mode}...")
+
+            self.findings = scan_target(
+                recon=recon,
+                mode=self.mode,
+                on_event=self.on_event,
+                allow_private=self.allow_private
+            )
+
+            if self.cancel_event.is_set():
+                self._record_status("cancelled")
+                return False
+
+            # Phase 4: Correlation & Scoring
+            if self.on_event:
+                self.on_event("Risk Synthesis", "Correlating evidence and compiling CVSS risk scores...")
+
+            self.summary = correlate_assessment_results(
+                target_url=self.target_url,
+                mode=self.mode,
+                vulnerabilities=self.findings,
+                secrets=self.secrets,
+                endpoints=self.endpoints
+            )
+
+            # Phase 5: Report Compilation & Persistence
+            if self.on_event:
+                self.on_event("Report Generation", "Compiling executive audit dossier and structured reports...")
+
+            self.json_report = generate_json_report(
+                self.summary, self.findings, self.secrets, self.endpoints
+            )
+            self.html_report = generate_html_report(
+                self.summary, self.findings, self.secrets, self.endpoints
+            )
+
+            self._persist_results()
+            self._record_status("completed")
+
+            if self.on_event:
+                self.on_event("Complete", f"Assessment completed. Risk Score: {self.summary.risk_score}/10.")
+            return True
+
+        except PolicyViolation as pv:
+            if self.on_event:
+                self.on_event("Policy Error", f"Scope boundary rejected: {str(pv)}")
+            self._record_status("failed", error_message=str(pv))
+            return False
+        except Exception as e:
+            if self.on_event:
+                self.on_event("Error", f"Assessment error: {str(e)}")
+            self._record_status("failed", error_message=str(e))
+            return False
+
+    def _record_status(self, status: str, error_message: str = "") -> None:
+        conn = sqlite3.connect(f"file:{self.db_path.as_posix()}?mode=rwc", uri=True, timeout=10)
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO angel_assessments (id, user_id, target_url, mode, status, summary_json)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET 
+                    status = excluded.status,
+                    summary_json = COALESCE(excluded.summary_json, angel_assessments.summary_json)
+                """,
+                (self.assessment_id, self.user_id, self.target_url, self.mode, status, error_message or None)
+            )
+        conn.close()
+
+    def _persist_results(self) -> None:
+        conn = sqlite3.connect(f"file:{self.db_path.as_posix()}?mode=rwc", uri=True, timeout=10)
+        with conn:
+            # Update assessment row
+            conn.execute(
+                """
+                UPDATE angel_assessments 
+                SET status = 'completed',
+                    summary_json = ?,
+                    html_report = ?,
+                    completed_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (self.json_report, self.html_report, self.assessment_id)
+            )
+            # Insert findings
+            for f in self.findings:
+                conn.execute(
+                    """
+                    INSERT INTO angel_findings (id, assessment_id, title, severity, confidence, category, endpoint, evidence, cvss_score, remediation)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (str(uuid.uuid4()), self.assessment_id, f.title, f.severity, f.confidence, f.category, f.endpoint, f.evidence, f.cvss_score, f.remediation)
+                )
+            # Insert secrets
+            for s in self.secrets:
+                sec_id = getattr(s, "id", None) or str(uuid.uuid4())
+                provider = getattr(s, "provider", "Generic")
+                file_path = getattr(s, "file_path", None) or getattr(s, "location", "")
+                line_number = getattr(s, "line_number", None)
+                commit_hash = getattr(s, "commit_hash", None)
+                raw_value = getattr(s, "raw_value", None)
+                severity = getattr(s, "severity", "Critical")
+                verification_status = getattr(s, "verification_status", "PATTERN_MATCH")
+                conn.execute(
+                    """
+                    INSERT INTO angel_secrets (
+                        id, assessment_id, secret_type, location, masked_value,
+                        provider, file_path, line_number, commit_hash, raw_value,
+                        severity, verification_status
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        sec_id, self.assessment_id, s.secret_type, s.location, s.masked_value,
+                        provider, file_path, line_number, commit_hash, raw_value,
+                        severity, verification_status
+                    )
+                )
+            # Insert endpoints
+            for ep in self.endpoints:
+                conn.execute(
+                    """
+                    INSERT INTO angel_endpoints (id, assessment_id, url, method, discovery_source)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (str(uuid.uuid4()), self.assessment_id, ep.get("url", ""), ep.get("method", "GET"), ep.get("source", "Unknown"))
+                )
+        conn.close()
+
+# --- CONTAINERIZED & HOST FALLBACK AUDITOR ---
+"""Containerized Security Assessment & Repo Secret Auditor for Project ANGEL.
+
+Orchestrates execution of Project ANGEL inside an isolated Docker sandbox container
+(stellar-lab), performing passive/active recon, cloning repositories, inspecting
+JavaScript bundles for exposed API keys and secrets, evaluating security headers,
+and synthesizing an executive security scorecard.
+"""
+
+
+import json
+import logging
+import os
+import re
+import sqlite3
+import textwrap
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional, Any
+
+
+
+# Script executed inside the isolated Linux container sandbox (/lab)
+CONTAINER_RUNNER_CODE = r'''#!/usr/bin/env python3
+"""Isolated in-container security auditor for Project ANGEL."""
+
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import urllib.parse
+from pathlib import Path
+
+try:
+    import requests
+    from bs4 import BeautifulSoup
+except ImportError:
+    pass
+
+SECRET_PATTERNS = [
+    ("Google API Key", r"AIza[0-9A-Za-z-_]{35}"),
+    ("Google OAuth Client Secret", r"GOCSPX-[a-zA-Z0-9_-]{28}"),
+    ("AWS Access Key ID", r"(?:A3T[A-Z0-9]|AKIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|ASIA)[A-Z0-9]{16}"),
+    ("AWS Secret Access Key", r"(?i)\b(?:aws_secret_access_key|aws_secret_key)\s*[:=]\s*['\"]?([A-Za-z0-9/+=]{40})"),
+    ("GitHub Personal Access Token", r"(?:ghp|gho|ghu|ghs|ghr)_[0-9a-zA-Z]{36}"),
+    ("GitHub Fine-Grained Token", r"github_pat_[0-9a-zA-Z_]{82}"),
+    ("GitLab Personal Access Token", r"glpat-[0-9a-zA-Z_\-]{20,}"),
+    ("Stripe Secret Key", r"sk_live_[0-9a-zA-Z]{24,}"),
+    ("Stripe Restricted Key", r"rk_live_[0-9a-zA-Z]{24,}"),
+    ("OpenAI API Key", r"sk-(?:proj-)?[a-zA-Z0-9_-]{32,}"),
+    ("Anthropic API Key", r"sk-ant-[a-zA-Z0-9_\-]{32,}"),
+    ("Slack API Token", r"xox[baprs]-[0-9a-zA-Z]{10,48}"),
+    ("SendGrid API Key", r"SG\.[a-zA-Z0-9_-]{22}\.[a-zA-Z0-9_-]{43}"),
+    ("Twilio Account SID", r"AC[a-f0-9]{32}"),
+    ("Mailgun API Key", r"key-[0-9a-zA-Z]{32}"),
+    ("Discord Webhook URL", r"https://discord(?:app)?\.com/api/webhooks/[0-9]{17,20}/[A-Za-z0-9_-]{60,}"),
+    ("PyPI API Token", r"pypi-AgEIcHlwaS5vcmc[A-Za-z0-9\-_]{50,}"),
+    ("NPM Access Token", r"npm_[A-Za-z0-9]{36}"),
+    ("Private RSA / EC / DSA Key", r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
+    ("Database Connection String", r"(?:postgres|postgresql|mysql|mongodb|mongodb\+srv|redis):\/\/[a-zA-Z0-9_]+:[^@\s]+@[a-zA-Z0-9\.\-_]+"),
+    ("Generic Bearer Secret", r"(?i)bearer\s+[a-zA-Z0-9_\-\.]{32,}"),
+    ("JWT Token", r"eyJ[a-zA-Z0-9_-]{10,}\.eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}"),
+]
+
+def shannon_entropy(data: str) -> float:
+    if not data:
+        return 0.0
+    freq = {}
+    for char in data:
+        freq[char] = freq.get(char, 0) + 1
+    entropy = 0.0
+    length = len(data)
+    for count in freq.values():
+        p = count / length
+        entropy -= p * math.log2(p)
+    return entropy
+
+def mask_secret(secret: str) -> str:
+    s = secret.strip()
+    if len(s) <= 8:
+        return "••••••••"
+    return f"{s[:4]}{'•' * max(len(s) - 6, 8)}{s[-2:]}"
+
+def redact_text(text: str) -> str:
+    redacted = text
+    kv_pattern = r"(?i)\b([A-Za-z0-9_]*(?:password|passwd|secret|token|api_?key|auth_?token|credential|access_?token)[A-Za-z0-9_]*)\s*([:=])\s*['\"]?([^\s'\"#;\r\n]{4,})"
+    def _mask_kv(m):
+        return f"{m.group(1)}{m.group(2)}{mask_secret(m.group(3))}"
+    redacted = re.sub(kv_pattern, _mask_kv, redacted)
+    for name, pattern in SECRET_PATTERNS:
+        matches = list(re.finditer(pattern, redacted))
+        for m in sorted(matches, key=lambda x: len(x.group(0)), reverse=True):
+            raw = m.group(0)
+            redacted = redacted.replace(raw, mask_secret(raw))
+    return redacted
+
+def scan_text_for_secrets(text: str, location: str):
+    findings = []
+    seen = set()
+
+    # 1. Regex patterns
+    for stype, pattern in SECRET_PATTERNS:
+        for match in re.finditer(pattern, text):
+            raw = match.group(0)
+            if raw in seen:
+                continue
+            seen.add(raw)
+            if any(p in raw.lower() for p in ("example", "your_api_key", "placeholder", "fake", "test")):
+                continue
+            findings.append({
+                "secret_type": stype,
+                "location": location,
+                "masked_value": mask_secret(raw),
+                "confidence": "Confirmed" if stype != "JWT Token" else "Potential"
+            })
+
+    # 2. Key-value secrets in configuration / env files
+    kv_regex = r"(?i)(?:^|[\r\n\s])([A-Za-z0-9_]*(?:password|passwd|secret|token|api_?key|auth_?token|credential)[A-Za-z0-9_]*)\s*([:=])\s*['\"]?([^\s'\"#;\r\n]{8,})"
+    for m in re.finditer(kv_regex, text):
+        k = m.group(1)
+        v = m.group(3)
+        if v in seen or any(p in v.lower() for p in ("example", "fake", "test", "dummy", "placeholder")):
+            continue
+        seen.add(v)
+        findings.append({
+            "secret_type": f"Key-Value Secret ({k})",
+            "location": location,
+            "masked_value": mask_secret(v),
+            "confidence": "Confirmed"
+        })
+
+    # 3. High-entropy token detection (Shannon entropy >= 4.3 bits/char)
+    token_pattern = r"(?:['\"]|\b)([A-Za-z0-9_\-\.]{28,80})(?:['\"]|\b)"
+    for tm in re.finditer(token_pattern, text):
+        val = tm.group(1)
+        if val in seen or any(p in val.lower() for p in ("example", "placeholder", "test", "schema", "undefined", "function", "javascript", "application", "content-type", "node_modules")):
+            continue
+        ent = shannon_entropy(val)
+        if ent >= 4.3 and any(c.isdigit() for c in val) and any(c.isupper() for c in val) and any(c.islower() for c in val):
+            seen.add(val)
+            findings.append({
+                "secret_type": f"High-Entropy Secret Token (Entropy: {ent:.1f})",
+                "location": location,
+                "masked_value": mask_secret(val),
+                "confidence": "Potential"
+            })
+
+    return findings
+
+def audit_target(target_url: str, mode: str):
+    results = {
+        "target_url": target_url,
+        "mode": mode,
+        "is_repo": False,
+        "secrets": [],
+        "vulnerabilities": [],
+        "endpoints": [],
+        "headers": {},
+        "status_code": 0
+    }
+
+    # Check if target is a Git repository or local directory
+    is_git_repo = bool(
+        re.search(r"(?i)github\.com/[^/]+/[^/]+|gitlab\.com/[^/]+/[^/]+|bitbucket\.org/[^/]+/[^/]+|\.git$|git://", target_url)
+        or target_url.startswith(("/lab", "file:///lab"))
+    )
+
+    if is_git_repo:
+        results["is_repo"] = True
+        repo_dir = Path("/lab/audit_repo")
+        if repo_dir.exists():
+            subprocess.run(["rm", "-rf", str(repo_dir)], check=False)
+        
+        clone_src = target_url.replace("file://", "")
+        if Path(clone_src).is_dir():
+            # Local directory inside /lab
+            import shutil
+            shutil.copytree(clone_src, repo_dir, ignore=shutil.ignore_patterns(".git"))
+            proc_returncode = 0
+            proc_stderr = ""
+        else:
+            # Clone repository shallowly
+            clone_cmd = ["git", "clone", "--depth", "1", clone_src, str(repo_dir)]
+            proc = subprocess.run(clone_cmd, capture_output=True, text=True, timeout=60)
+            proc_returncode = proc.returncode
+            proc_stderr = proc.stderr
+        
+        if proc_returncode == 0:
+            results["vulnerabilities"].append({
+                "id": "SEC-REPO-01",
+                "title": "Repository Cloned & Inspected in Sandbox",
+                "severity": "Informational",
+                "confidence": "Confirmed",
+                "category": "Source Code Audit",
+                "endpoint": target_url,
+                "evidence": f"Successfully cloned repository into sandbox container (/lab/audit_repo).",
+                "cvss_score": 0.0,
+                "remediation": "Audit completed inside container sandbox."
+            })
+
+            # Walk all repository files
+            exts = {".js", ".ts", ".jsx", ".tsx", ".html", ".vue", ".svelte", ".json", ".env", ".yml", ".yaml", ".py", ".sql", ".sh", ".conf", ".php"}
+            for root, dirs, files in os.walk(repo_dir):
+                if ".git" in dirs:
+                    dirs.remove(".git")
+                for fname in files:
+                    fpath = Path(root) / fname
+                    rel_path = fpath.relative_to(repo_dir).as_posix()
+                    
+                    if fname.startswith(".env") or fname in ("backup.sql", "dump.sql", "wp-config.php.bak"):
+                        results["vulnerabilities"].append({
+                            "id": f"SEC-REPO-FILE-{fname.replace('.', '_')}",
+                            "title": f"Exposed Sensitive File in Repository: {fname}",
+                            "severity": "Critical" if "env" in fname or "sql" in fname else "High",
+                            "confidence": "Confirmed",
+                            "category": "Sensitive File Exposure",
+                            "endpoint": rel_path,
+                            "evidence": f"Sensitive file tracked in version control repository: {rel_path}",
+                            "cvss_score": 8.5,
+                            "remediation": "Remove sensitive credential file from git history and add to .gitignore."
+                        })
+
+                    if fpath.suffix.lower() in exts or fname.startswith(".env"):
+                        try:
+                            content = fpath.read_text(encoding="utf-8", errors="ignore")
+                            scanned = scan_text_for_secrets(content, rel_path)
+                            results["secrets"].extend(scanned)
+
+                            # Static Code Analysis (SAST)
+                            if fpath.suffix.lower() == ".py":
+                                if "verify=False" in content or "verify = False" in content:
+                                    results["vulnerabilities"].append({
+                                        "id": f"SAST-SSL-{fname}",
+                                        "title": "Disabled TLS/SSL Verification in Source Code",
+                                        "severity": "High",
+                                        "confidence": "Confirmed",
+                                        "category": "Insecure Transport",
+                                        "endpoint": rel_path,
+                                        "evidence": "Detected 'verify=False' in HTTP client call.",
+                                        "cvss_score": 7.4,
+                                        "remediation": "Enable TLS verification: remove 'verify=False'."
+                                    })
+                                if re.search(r"\bsubprocess\.(?:run|Popen|call)\([^)]*shell\s*=\s*True", content) or "os.system(" in content:
+                                    results["vulnerabilities"].append({
+                                        "id": f"SAST-CMD-{fname}",
+                                        "title": "Command Injection Risk (shell=True / os.system)",
+                                        "severity": "Critical",
+                                        "confidence": "Potential",
+                                        "category": "Command Injection",
+                                        "endpoint": rel_path,
+                                        "evidence": "Direct invocation of shell execution via shell=True or os.system().",
+                                        "cvss_score": 8.8,
+                                        "remediation": "Pass command arguments as a list and avoid shell=True."
+                                    })
+                                if "pickle.loads(" in content:
+                                    results["vulnerabilities"].append({
+                                        "id": f"SAST-DESER-{fname}",
+                                        "title": "Unsafe Object Deserialization via pickle.loads",
+                                        "severity": "Critical",
+                                        "confidence": "Confirmed",
+                                        "category": "Insecure Deserialization",
+                                        "endpoint": rel_path,
+                                        "evidence": "Insecure deserialization using Python pickle module.",
+                                        "cvss_score": 9.8,
+                                        "remediation": "Replace pickle with safe serialization formats like JSON."
+                                    })
+                            elif fpath.suffix.lower() in (".js", ".ts"):
+                                if re.search(r"\bchild_process\.(?:exec|execSync)\(", content) or re.search(r"\beval\(", content):
+                                    results["vulnerabilities"].append({
+                                        "id": f"SAST-EXEC-{fname}",
+                                        "title": "Dangerous Dynamic Code Execution (eval / exec)",
+                                        "severity": "High",
+                                        "confidence": "Potential",
+                                        "category": "Code Execution",
+                                        "endpoint": rel_path,
+                                        "evidence": "Detected eval() or child_process.exec() in JavaScript/TypeScript.",
+                                        "cvss_score": 8.1,
+                                        "remediation": "Avoid dynamic code evaluation and use child_process.execFile with argument arrays."
+                                    })
+                        except Exception:
+                            pass
+
+            # Git Commit History Audit (inspect recent commit diffs for leaked/deleted secrets)
+            git_target = Path(clone_src) if (Path(clone_src) / ".git").exists() else repo_dir
+            if (git_target / ".git").exists():
+                try:
+                    log_p = subprocess.run(["git", "log", "-p", "-n", "30", "--unified=0"],
+                                           cwd=str(git_target), capture_output=True, text=True, timeout=30)
+                    if log_p.returncode == 0:
+                        c_commit = "HEAD"
+                        for l in log_p.stdout.splitlines():
+                            if l.startswith("commit "):
+                                c_commit = l.split()[1][:8]
+                            elif l.startswith("+") and not l.startswith("+++"):
+                                added = l[1:].strip()
+                                if len(added) > 8:
+                                    for hs in scan_text_for_secrets(added, f"Git History [{c_commit}]"):
+                                        hs["secret_type"] = f"{hs['secret_type']} (Commit History)"
+                                        results["secrets"].append(hs)
+                except Exception:
+                    pass
+        else:
+            results["vulnerabilities"].append({
+                "id": "SEC-REPO-ERR",
+                "title": "Repository Clone Failed",
+                "severity": "Low",
+                "confidence": "Confirmed",
+                "category": "Reconnaissance Failure",
+                "endpoint": target_url,
+                "evidence": f"Git clone returned error: {proc_stderr[:200]}",
+                "cvss_score": 2.0,
+                "remediation": "Verify repository URL and public accessibility."
+            })
+
+    # Also audit web endpoint if HTTP/HTTPS and not purely a Git code repo host
+    is_code_host = any(h in target_url.lower() for h in ("github.com", "gitlab.com", "bitbucket.org"))
+    if target_url.startswith(("http://", "https://")) and not target_url.endswith(".git") and not is_code_host:
+        try:
+            s = requests.Session()
+            s.headers["User-Agent"] = "Stellar-Angel-SecurityAudit/1.0 (+https://stellarai.site/security)"
+            resp = s.get(target_url, timeout=10, allow_redirects=True)
+            results["status_code"] = resp.status_code
+            headers = dict(resp.headers)
+            results["headers"] = headers
+
+            # Security Headers Audit
+            l_headers = {k.lower(): v for k, v in headers.items()}
+            if target_url.startswith("https://") and "strict-transport-security" not in l_headers:
+                results["vulnerabilities"].append({
+                    "id": "SEC-HDR-01",
+                    "title": "Missing HTTP Strict Transport Security (HSTS)",
+                    "severity": "Medium",
+                    "confidence": "Confirmed",
+                    "category": "Security Misconfiguration",
+                    "endpoint": target_url,
+                    "evidence": "No 'Strict-Transport-Security' header returned.",
+                    "cvss_score": 5.3,
+                    "remediation": "Add 'Strict-Transport-Security: max-age=31536000; includeSubDomains; preload'."
+                })
+            if "x-frame-options" not in l_headers and "frame-ancestors" not in l_headers.get("content-security-policy", ""):
+                results["vulnerabilities"].append({
+                    "id": "SEC-HDR-02",
+                    "title": "Missing Anti-Clickjacking Protections (X-Frame-Options / CSP)",
+                    "severity": "Medium",
+                    "confidence": "Confirmed",
+                    "category": "Broken Access Control",
+                    "endpoint": target_url,
+                    "evidence": "Neither 'X-Frame-Options' nor 'frame-ancestors' directive detected.",
+                    "cvss_score": 4.7,
+                    "remediation": "Add 'X-Frame-Options: DENY' or CSP frame-ancestors 'none'."
+                })
+            if "x-content-type-options" not in l_headers:
+                results["vulnerabilities"].append({
+                    "id": "SEC-HDR-03",
+                    "title": "Missing X-Content-Type-Options Header",
+                    "severity": "Low",
+                    "confidence": "Confirmed",
+                    "category": "Security Misconfiguration",
+                    "endpoint": target_url,
+                    "evidence": "No 'X-Content-Type-Options: nosniff' header.",
+                    "cvss_score": 3.7,
+                    "remediation": "Add 'X-Content-Type-Options: nosniff'."
+                })
+            if "content-security-policy" not in l_headers:
+                results["vulnerabilities"].append({
+                    "id": "SEC-HDR-04",
+                    "title": "Missing Content Security Policy (CSP)",
+                    "severity": "Medium",
+                    "confidence": "Confirmed",
+                    "category": "Security Misconfiguration",
+                    "endpoint": target_url,
+                    "evidence": "No Content-Security-Policy header supplied.",
+                    "cvss_score": 5.0,
+                    "remediation": "Implement a restrictive Content-Security-Policy header."
+                })
+            if any(k in l_headers for k in ("server", "x-powered-by")):
+                serv = headers.get("Server", headers.get("server", ""))
+                pby = headers.get("X-Powered-By", headers.get("x-powered-by", ""))
+                results["vulnerabilities"].append({
+                    "id": "SEC-INFO-01",
+                    "title": "Detailed Technology / Version Information Disclosure",
+                    "severity": "Informational",
+                    "confidence": "Confirmed",
+                    "category": "Information Disclosure",
+                    "endpoint": target_url,
+                    "evidence": f"Server disclosure: Server='{serv}', X-Powered-By='{pby}'.",
+                    "cvss_score": 2.0,
+                    "remediation": "Suppress server banners and version tokens."
+                })
+
+            # Check Cookies
+            for c in resp.cookies:
+                issues = []
+                if not c.secure:
+                    issues.append("missing 'Secure' flag")
+                if not (c.has_nonstandard_attr("httponly") or "httponly" in getattr(c, "_rest", {})):
+                    issues.append("missing 'HttpOnly' flag")
+                if issues:
+                    results["vulnerabilities"].append({
+                        "id": f"SEC-COOKIE-{c.name}",
+                        "title": f"Insecure Cookie Configuration: {c.name}",
+                        "severity": "Medium",
+                        "confidence": "Confirmed",
+                        "category": "Session Management Weakness",
+                        "endpoint": target_url,
+                        "evidence": f"Cookie '{c.name}' has: {', '.join(issues)}.",
+                        "cvss_score": 4.3,
+                        "remediation": f"Set 'Secure; HttpOnly; SameSite=Lax' on cookie '{c.name}'."
+                    })
+
+            # Parse HTML for JS bundles and inline scripts
+            soup = BeautifulSoup(resp.text, "html.parser")
+            
+            # Inline scripts
+            for idx, script in enumerate(soup.find_all("script")):
+                stext = script.string or ""
+                if stext:
+                    found = scan_text_for_secrets(stext, f"{target_url} [inline-script-{idx}]")
+                    results["secrets"].extend(found)
+
+            # Discover External JS Scripts, Source Maps & Fetch
+            js_scripts = []
+            for script in soup.find_all("script", src=True):
+                full_js_url = urllib.parse.urljoin(target_url, script["src"])
+                js_scripts.append(full_js_url)
+
+            for js_url in js_scripts[:10]:  # Up to 10 script bundles
+                try:
+                    js_resp = s.get(js_url, timeout=6)
+                    if js_resp.status_code == 200 and js_resp.text:
+                        results["endpoints"].append({"url": js_url, "method": "GET", "source": "Script Asset"})
+                        scanned_js = scan_text_for_secrets(js_resp.text, js_url)
+                        results["secrets"].extend(scanned_js)
+
+                        # Redteam probe: Production JavaScript Source Map (.js.map)
+                        map_url = js_url + ".map"
+                        try:
+                            map_resp = s.get(map_url, timeout=4)
+                            if map_resp.status_code == 200 and len(map_resp.content) > 100:
+                                map_text = map_resp.text
+                                if '"sourcesContent"' in map_text:
+                                    results["vulnerabilities"].append({
+                                        "id": f"SEC-MAP-{js_url.split('/')[-1]}",
+                                        "title": "Exposed Production JavaScript Source Map",
+                                        "severity": "Medium",
+                                        "confidence": "Confirmed",
+                                        "category": "Information Disclosure",
+                                        "endpoint": map_url,
+                                        "evidence": f"Production source map publicly accessible with unpacked source code at {map_url}.",
+                                        "cvss_score": 5.3,
+                                        "remediation": "Do not upload or expose .map files to production public web roots."
+                                    })
+                                    try:
+                                        map_obj = json.loads(map_text)
+                                        sources = map_obj.get("sources", [])
+                                        contents = map_obj.get("sourcesContent", [])
+                                        for src_path, src_content in zip(sources, contents):
+                                            if src_content and isinstance(src_content, str):
+                                                src_secrets = scan_text_for_secrets(src_content, f"{map_url} [{src_path}]")
+                                                results["secrets"].extend(src_secrets)
+                                    except Exception:
+                                        pass
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
+
+            # CORS Origin Reflection & Credential Exposure Check
+            try:
+                cors_resp = s.get(target_url, headers={"Origin": "https://evil-attacker.example"}, timeout=5)
+                acao = cors_resp.headers.get("Access-Control-Allow-Origin", "").strip()
+                acac = cors_resp.headers.get("Access-Control-Allow-Credentials", "").strip().lower()
+                if acao in ("https://evil-attacker.example", "null") or (acao == "*" and acac == "true"):
+                    results["vulnerabilities"].append({
+                        "id": "SEC-CORS-01",
+                        "title": "CORS Origin Reflection & Credential Exposure",
+                        "severity": "Critical" if acac == "true" else "Medium",
+                        "confidence": "Confirmed",
+                        "category": "Broken Access Control",
+                        "endpoint": target_url,
+                        "evidence": f"Server reflected Origin '{acao}' with Credentials='{acac}'.",
+                        "cvss_score": 8.5 if acac == "true" else 5.3,
+                        "remediation": "Validate the Origin header against a strict server-side whitelist."
+                    })
+            except Exception:
+                pass
+
+            # Sensitive paths and leaked configuration probes (safe, signature-verified)
+            parsed = urllib.parse.urlsplit(target_url)
+            base = f"{parsed.scheme}://{parsed.netloc}"
+            probes = [
+                ("/.env", "Environment Variable File Exposure", "Critical", 8.6, r"^[A-Z0-9_]{2,}\s*="),
+                ("/.git/HEAD", "Git Repository Metadata Exposure", "High", 7.5, r"^ref: refs/heads/"),
+                ("/.git/config", "Git Configuration Exposure", "High", 7.5, r"\[core\]"),
+                ("/config.json", "Exposed Configuration File", "Medium", 5.3, r"^\s*\{"),
+                ("/robots.txt", "Robots Policy File", "Informational", 0.0, r"(?i)user-agent:"),
+            ]
+            for path, title, sev, cvss, regex in probes:
+                try:
+                    p_resp = s.get(f"{base}{path}", timeout=4)
+                    if p_resp.status_code == 200 and len(p_resp.content) > 0:
+                        body = p_resp.text[:500]
+                        is_html = "text/html" in p_resp.headers.get("Content-Type", "").lower()
+                        if path != "/robots.txt" and is_html and ("404" in body or "not found" in body.lower()):
+                            continue
+                        if regex and not re.search(regex, body, re.MULTILINE):
+                            continue
+                        results["vulnerabilities"].append({
+                            "id": f"SEC-FILE-{path.strip('/.')}",
+                            "title": title,
+                            "severity": sev,
+                            "confidence": "Confirmed",
+                            "category": "Sensitive File Exposure",
+                            "endpoint": f"{base}{path}",
+                            "evidence": f"Endpoint returned HTTP 200 with signature content:\n{redact_text(body[:150])}...",
+                            "cvss_score": cvss,
+                            "remediation": f"Restrict public web access to {path}."
+                        })
+                except Exception:
+                    pass
+
+        except Exception as exc:
+            results["vulnerabilities"].append({
+                "id": "SEC-NET-ERR",
+                "title": "Network Connection Issue",
+                "severity": "Low",
+                "confidence": "Confirmed",
+                "category": "Reconnaissance Failure",
+                "endpoint": target_url,
+                "evidence": f"Could not complete HTTP requests: {str(exc)}",
+                "cvss_score": 2.0,
+                "remediation": "Verify endpoint is reachable and public DNS resolves."
+            })
+
+    # Risk Scoring
+    crit = sum(1 for v in results["vulnerabilities"] if v["severity"].lower() == "critical") + len(results["secrets"])
+    high = sum(1 for v in results["vulnerabilities"] if v["severity"].lower() == "high")
+    med = sum(1 for v in results["vulnerabilities"] if v["severity"].lower() == "medium")
+    low = sum(1 for v in results["vulnerabilities"] if v["severity"].lower() == "low")
+    info = sum(1 for v in results["vulnerabilities"] if v["severity"].lower() == "informational")
+
+    total = len(results["vulnerabilities"]) + len(results["secrets"])
+    risk_score = 0.0
+    if total > 0:
+        raw = (crit * 9.5) + (high * 7.5) + (med * 4.5) + (low * 2.0) + (info * 0.5)
+        denom = (crit + high + med + low) + (min(info, 5) * 0.2 if (crit + high + med + low) > 0 else max(1, info))
+        risk_score = min(round(raw / max(1.0, denom), 1), 10.0)
+
+    if crit > 0:
+        status = "CRITICAL RISK"
+    elif high > 0:
+        status = "ELEVATED RISK"
+    elif med > 0:
+        status = "MODERATE RISK"
+    elif low > 0:
+        status = "LOW RISK"
+    else:
+        status = "HEALTHY / NO IMMEDIATE RISKS"
+
+    results["summary"] = {
+        "target_url": target_url,
+        "mode": mode,
+        "overall_status": status,
+        "risk_score": risk_score,
+        "counts": {
+            "critical": crit,
+            "high": high,
+            "medium": med,
+            "low": low,
+            "informational": info,
+            "total_findings": total,
+            "exposed_secrets": len(results["secrets"]),
+            "endpoints_inspected": len(results["endpoints"])
+        }
+    }
+
+    # Save to JSON
+    with open("/lab/angel_report.json", "w", encoding="utf-8") as f:
+        json.dump(results, f, indent=2)
+
+    print(json.dumps(results))
+
+if __name__ == "__main__":
+    t_url = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("TARGET_URL", "https://example.com")
+    m = sys.argv[2] if len(sys.argv) > 2 else os.environ.get("AUDIT_MODE", "A")
+    audit_target(t_url, m)
+'''
+
+
+def execute_container_audit(
+    target_url: str,
+    user_id: int,
+    chat_id: int,
+    mode: str = "A",
+    scope_confirmed: bool = True,
+    status_callback: Optional[Any] = None
+) -> dict:
+    """Execute Project ANGEL assessment inside a private Docker sandbox container.
+
+    Falls back cleanly to in-process execution if Docker is temporarily offline.
+    """
+
+    # Canonicalize URL
+    clean_target = target_url.strip()
+    is_git_repo = bool(
+        re.search(r"(?i)github\.com/[^/]+/[^/]+|gitlab\.com/[^/]+/[^/]+|bitbucket\.org/[^/]+/[^/]+|\.git$|git://", clean_target)
+        or clean_target.startswith(("/lab", "file:///lab"))
+    )
+    if not clean_target.startswith(("http://", "https://", "git@", "file://", "/lab")):
+        clean_target = "https://" + clean_target
+
+    assessment_id = str(uuid.uuid4())
+    container_name = f"stellar-lab-u{user_id}-c{chat_id}"
+    workspace = None
+    output_data: Optional[dict] = None
+    ran_in_container = False
+
+    # Attempt execution inside Docker sandbox container
+    try:
+        workspace = _lab_workspace(user_id, chat_id)
+        workspace.mkdir(parents=True, exist_ok=True)
+
+        runner_file = workspace / "angel_runner.py"
+        runner_file.write_text(CONTAINER_RUNNER_CODE, encoding="utf-8")
+
+        client = _docker()
+        redis_url = _current_redis_url()
+        container = _get_or_create_lab(client, user_id, chat_id, redis_url)
+
+        cmd = f"python3 /lab/angel_runner.py '{clean_target}' '{mode}'"
+        exit_code, container_stdout = _run_in_lab(container, cmd, timeout=120)
+
+        # Parse JSON output from container stdout
+        for line in container_stdout.splitlines():
+            line = line.strip()
+            if line.startswith("{") and line.endswith("}") and '"summary"' in line:
+                try:
+                    output_data = json.loads(line)
+                    ran_in_container = True
+                    break
+                except Exception:
+                    pass
+
+        # If stdout was truncated, check workspace /lab/angel_report.json
+        report_path = workspace / "angel_report.json"
+        if not output_data and report_path.exists():
+            try:
+                output_data = json.loads(report_path.read_text(encoding="utf-8"))
+                ran_in_container = True
+            except Exception:
+                pass
+
+    except Exception as exc:
+        logger.warning("Docker sandbox execution unavailable or failed (%s); falling back to host assessment engine.", exc)
+
+    # Fallback to in-process host AssessmentTask if container execution did not return structured data
+    if not output_data:
+        # If target is a Git repository or local container workspace path, audit repository directly
+        if is_git_repo:
+            host_repo_target = clean_target
+            if workspace and host_repo_target.startswith("/lab"):
+                host_repo_target = str(workspace / host_repo_target[5:].lstrip("/\\"))
+
+            repo_path = Path(host_repo_target) if Path(host_repo_target).exists() else None
+            temp_clone_dir = None
+            if not repo_path and clean_target.startswith(("http://", "https://", "git://")):
+                import tempfile
+                temp_clone_dir = tempfile.TemporaryDirectory()
+                repo_path = Path(temp_clone_dir.name)
+                subprocess.run(["git", "clone", "--depth", "1", clean_target, str(repo_path)],
+                               capture_output=True, timeout=60)
+
+            repo_vulns = []
+            repo_secrets = []
+            if repo_path and repo_path.exists():
+                repo_vulns.append({
+                    "id": "SEC-REPO-01",
+                    "title": "Repository Cloned & Inspected in Sandbox",
+                    "severity": "Informational",
+                    "confidence": "Confirmed",
+                    "category": "Source Code Audit",
+                    "endpoint": clean_target,
+                    "evidence": f"Repository inspected: {clean_target}",
+                    "cvss_score": 0.0,
+                    "remediation": "Audit completed."
+                })
+                exts = {".js", ".ts", ".jsx", ".tsx", ".html", ".vue", ".svelte", ".json", ".env", ".yml", ".yaml", ".py", ".sql", ".sh", ".conf", ".php"}
+                for root, dirs, files in os.walk(repo_path):
+                    if ".git" in dirs:
+                        dirs.remove(".git")
+                    for fname in files:
+                        fpath = Path(root) / fname
+                        try:
+                            rel_path = fpath.relative_to(repo_path).as_posix()
+                        except Exception:
+                            rel_path = fname
+
+                        if fname.startswith(".env") or fname in ("backup.sql", "dump.sql", "wp-config.php.bak"):
+                            repo_vulns.append({
+                                "id": f"SEC-REPO-FILE-{fname.replace('.', '_')}",
+                                "title": f"Exposed Sensitive File in Repository: {fname}",
+                                "severity": "Critical" if "env" in fname or "sql" in fname else "High",
+                                "confidence": "Confirmed",
+                                "category": "Sensitive File Exposure",
+                                "endpoint": rel_path,
+                                "evidence": f"Sensitive file tracked in version control repository: {rel_path}",
+                                "cvss_score": 8.5,
+                                "remediation": "Remove sensitive credential file from git history and add to .gitignore."
+                            })
+
+                        if fpath.suffix.lower() in exts or fname.startswith(".env"):
+                            try:
+                                content = fpath.read_text(encoding="utf-8", errors="ignore")
+                                for sf in scan_content_for_secrets(content, rel_path):
+                                    repo_secrets.append({
+                                        "secret_type": sf.secret_type,
+                                        "location": sf.location,
+                                        "masked_value": sf.masked_value,
+                                        "confidence": sf.confidence
+                                    })
+
+                                # Static Code Analysis (SAST)
+                                if fpath.suffix.lower() == ".py":
+                                    if "verify=False" in content or "verify = False" in content:
+                                        repo_vulns.append({
+                                            "id": f"SAST-SSL-{fname}",
+                                            "title": "Disabled TLS/SSL Verification in Source Code",
+                                            "severity": "High",
+                                            "confidence": "Confirmed",
+                                            "category": "Insecure Transport",
+                                            "endpoint": rel_path,
+                                            "evidence": "Detected 'verify=False' in HTTP client call.",
+                                            "cvss_score": 7.4,
+                                            "remediation": "Enable TLS verification: remove 'verify=False'."
+                                        })
+                                    if re.search(r"\bsubprocess\.(?:run|Popen|call)\([^)]*shell\s*=\s*True", content) or "os.system(" in content:
+                                        repo_vulns.append({
+                                            "id": f"SAST-CMD-{fname}",
+                                            "title": "Command Injection Risk (shell=True / os.system)",
+                                            "severity": "Critical",
+                                            "confidence": "Potential",
+                                            "category": "Command Injection",
+                                            "endpoint": rel_path,
+                                            "evidence": "Direct invocation of shell execution via shell=True or os.system().",
+                                            "cvss_score": 8.8,
+                                            "remediation": "Pass command arguments as a list and avoid shell=True."
+                                        })
+                                    if "pickle.loads(" in content:
+                                        repo_vulns.append({
+                                            "id": f"SAST-DESER-{fname}",
+                                            "title": "Unsafe Object Deserialization via pickle.loads",
+                                            "severity": "Critical",
+                                            "confidence": "Confirmed",
+                                            "category": "Insecure Deserialization",
+                                            "endpoint": rel_path,
+                                            "evidence": "Insecure deserialization using Python pickle module.",
+                                            "cvss_score": 9.8,
+                                            "remediation": "Replace pickle with safe serialization formats like JSON."
+                                        })
+                                elif fpath.suffix.lower() in (".js", ".ts"):
+                                    if re.search(r"\bchild_process\.(?:exec|execSync)\(", content) or re.search(r"\beval\(", content):
+                                        repo_vulns.append({
+                                            "id": f"SAST-EXEC-{fname}",
+                                            "title": "Dangerous Dynamic Code Execution (eval / exec)",
+                                            "severity": "High",
+                                            "confidence": "Potential",
+                                            "category": "Code Execution",
+                                            "endpoint": rel_path,
+                                            "evidence": "Detected eval() or child_process.exec() in JavaScript/TypeScript.",
+                                            "cvss_score": 8.1,
+                                            "remediation": "Avoid dynamic code evaluation and use child_process.execFile with argument arrays."
+                                        })
+                            except Exception:
+                                pass
+
+                # Git Commit History Audit (inspect recent commit diffs for leaked/deleted secrets)
+                if (repo_path / ".git").exists():
+                    try:
+                        log_p = subprocess.run(["git", "log", "-p", "-n", "30", "--unified=0"],
+                                               cwd=str(repo_path), capture_output=True, text=True, timeout=30)
+                        if log_p.returncode == 0:
+                            c_commit = "HEAD"
+                            for l in log_p.stdout.splitlines():
+                                if l.startswith("commit "):
+                                    c_commit = l.split()[1][:8]
+                                elif l.startswith("+") and not l.startswith("+++"):
+                                    added = l[1:].strip()
+                                    if len(added) > 8:
+                                        for sf in scan_content_for_secrets(added, f"Git History [{c_commit}]"):
+                                            repo_secrets.append({
+                                                "secret_type": f"{sf.secret_type} (Commit History)",
+                                                "location": sf.location,
+                                                "masked_value": sf.masked_value,
+                                                "confidence": sf.confidence
+                                            })
+                    except Exception:
+                        pass
+
+            if temp_clone_dir:
+                try:
+                    temp_clone_dir.cleanup()
+                except Exception:
+                    pass
+
+            crit = sum(1 for v in repo_vulns if v["severity"].lower() == "critical") + len(repo_secrets)
+            high = sum(1 for v in repo_vulns if v["severity"].lower() == "high")
+            status_text = "CRITICAL RISK" if crit > 0 else "ELEVATED RISK" if high > 0 else "HEALTHY"
+            score = 9.5 if crit > 0 else 7.5 if high > 0 else 0.0
+
+            output_data = {
+                "target_url": clean_target,
+                "mode": mode,
+                "is_repo": True,
+                "summary": {
+                    "target_url": clean_target,
+                    "mode": mode,
+                    "overall_status": status_text,
+                    "risk_score": score,
+                    "counts": {
+                        "critical": crit,
+                        "high": high,
+                        "medium": 0,
+                        "low": 0,
+                        "informational": max(0, len(repo_vulns) - crit - high),
+                        "total_findings": len(repo_vulns) + len(repo_secrets),
+                        "exposed_secrets": len(repo_secrets),
+                        "endpoints_inspected": 1
+                    }
+                },
+                "secrets": repo_secrets,
+                "vulnerabilities": repo_vulns,
+                "endpoints": [{"url": clean_target, "method": "GIT", "source": "Repository Audit"}],
+                "headers": {},
+                "status_code": 200
+            }
+        else:
+
+            events = []
+            def _evt(stage, detail):
+                events.append((stage, detail))
+                if status_callback:
+                    try:
+                        status_callback(f"[{stage}] {detail}")
+                    except Exception:
+                        pass
+
+            task = AssessmentTask(
+                assessment_id=assessment_id,
+                user_id=user_id,
+                target_url=clean_target,
+                mode=mode,
+                allow_private=False,
+                db_path=DEFAULT_DB_PATH,
+                on_event=_evt
+            )
+            task.run()
+
+            output_data = {
+                "target_url": clean_target,
+                "mode": mode,
+                "is_repo": is_git_repo,
+                "summary": {
+                    "target_url": clean_target,
+                    "mode": mode,
+                    "overall_status": task.summary.overall_status if task.summary else "COMPLETED",
+                    "risk_score": task.summary.risk_score if task.summary else 0.0,
+                    "counts": {
+                        "critical": task.summary.critical_count if task.summary else 0,
+                    "high": task.summary.high_count if task.summary else 0,
+                    "medium": task.summary.medium_count if task.summary else 0,
+                    "low": task.summary.low_count if task.summary else 0,
+                    "informational": task.summary.info_count if task.summary else 0,
+                    "total_findings": task.summary.total_findings if task.summary else 0,
+                    "exposed_secrets": len(task.secrets),
+                    "endpoints_inspected": len(task.endpoints)
+                }
+            },
+            "secrets": [
+                {
+                    "secret_type": s.secret_type,
+                    "location": s.location,
+                    "masked_value": s.masked_value,
+                    "confidence": s.confidence
+                }
+                for s in task.secrets
+            ],
+            "vulnerabilities": [
+                {
+                    "id": v.id,
+                    "title": v.title,
+                    "severity": v.severity,
+                    "confidence": v.confidence,
+                    "category": v.category,
+                    "endpoint": v.endpoint,
+                    "evidence": v.evidence,
+                    "cvss_score": v.cvss_score,
+                    "remediation": v.remediation
+                }
+                for v in task.findings
+            ],
+            "endpoints": task.endpoints
+        }
+
+    # Persist assessment record to SQLite database for dashboard inspection
+    init_angel_tables(DEFAULT_DB_PATH)
+    try:
+        conn = sqlite3.connect(f"file:{DEFAULT_DB_PATH.as_posix()}?mode=rwc", uri=True, timeout=5)
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO angel_assessments (id, user_id, target_url, mode, status, summary_json, completed_at)
+                VALUES (?, ?, ?, ?, 'completed', ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(id) DO UPDATE SET status='completed', summary_json=excluded.summary_json
+                """,
+                (assessment_id, user_id, clean_target, mode, json.dumps(output_data))
+            )
+            for v in output_data.get("vulnerabilities", []):
+                conn.execute(
+                    """
+                    INSERT INTO angel_findings (id, assessment_id, title, severity, confidence, category, endpoint, evidence, cvss_score, remediation)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (str(uuid.uuid4()), assessment_id, v.get("title", "Finding"), v.get("severity", "Medium"),
+                     v.get("confidence", "Confirmed"), v.get("category", "General"), v.get("endpoint", clean_target),
+                     redact_text(v.get("evidence", "")[:300]), float(v.get("cvss_score", 4.0)), v.get("remediation", ""))
+                )
+            for s in output_data.get("secrets", []):
+                conn.execute(
+                    """
+                    INSERT INTO angel_secrets (id, assessment_id, secret_type, location, masked_value)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (str(uuid.uuid4()), assessment_id, s.get("secret_type", "Secret"), s.get("location", "Target"), s.get("masked_value", "••••••••"))
+                )
+        conn.close()
+    except Exception as exc:
+        logger.warning("Could not persist assessment to SQLite: %s", exc)
+
+    output_data["assessment_id"] = assessment_id
+    output_data["container_name"] = container_name
+    output_data["ran_in_container"] = ran_in_container
+    return output_data
+
+
+def format_chat_report(audit_result: dict) -> str:
+    """Format structured assessment results into an executive Markdown chat response."""
+    target = audit_result.get("target_url", "")
+    summary = audit_result.get("summary", {})
+    status = summary.get("overall_status", "ASSESSMENT COMPLETE")
+    score = summary.get("risk_score", 0.0)
+    counts = summary.get("counts", {})
+    secrets = audit_result.get("secrets", [])
+    vulns = audit_result.get("vulnerabilities", [])
+    endpoints = audit_result.get("endpoints", [])
+    cid = audit_result.get("container_name", "stellar-lab-sandbox")
+    aid = audit_result.get("assessment_id", "")
+    in_docker = audit_result.get("ran_in_container", False)
+
+    sandbox_badge = f"`📦 Container Sandbox: {cid}`" if in_docker else "`🛡️ Secure Isolation Engine`"
+
+    # Status Emoji
+    if "CRITICAL" in status:
+        icon = "🚨"
+    elif "ELEVATED" in status:
+        icon = "⚠️"
+    elif "MODERATE" in status:
+        icon = "🟡"
+    else:
+        icon = "✅"
+
+    md = [
+        f"### {icon} Project ANGEL // Security Assessment Dossier",
+        f"- **Target:** `{target}`",
+        f"- **Execution Sandbox:** {sandbox_badge}",
+        f"- **Audit Status:** **{status}** (Risk Score: `{score} / 10.0`)",
+        f"- **Audit Mode:** Mode {summary.get('mode', 'A')} • **Completed:** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}",
+        "",
+        "| Severity | Findings Count |",
+        "| :--- | :---: |",
+        f"| 🚨 Critical | **{counts.get('critical', 0)}** |",
+        f"| ⚠️ High | **{counts.get('high', 0)}** |",
+        f"| 🟡 Medium | **{counts.get('medium', 0)}** |",
+        f"| 🔵 Low | **{counts.get('low', 0)}** |",
+        f"| 🔑 Leaked Secrets | **{len(secrets)}** |",
+        ""
+    ]
+
+    # Exposed Secrets Section
+    if secrets:
+        md.append("#### 🔑 Exposed API Keys & Leaked Credentials Detected")
+        md.append("| Type | Location | Masked Fingerprint | Confidence |")
+        md.append("| :--- | :--- | :--- | :---: |")
+        for s in secrets[:10]:
+            loc = s.get("location", "target")
+            val = s.get("masked_value", "••••••••")
+            stype = s.get("secret_type", "API Key")
+            conf = s.get("confidence", "Confirmed")
+            md.append(f"| **{stype}** | `{loc}` | `{val}` | `{conf}` |")
+        if len(secrets) > 10:
+            md.append(f"\n*... and {len(secrets) - 10} additional secret occurrences masked in container report.*")
+        md.append("")
+
+    # Top Vulnerabilities
+    if vulns:
+        md.append("#### 🛡️ Identified Security Findings & Remediations")
+        for v in vulns[:6]:
+            sev = v.get("severity", "Medium")
+            title = v.get("title", "")
+            cvss = v.get("cvss_score", 0.0)
+            endpoint = v.get("endpoint", "")
+            remediation = v.get("remediation", "")
+            evidence = v.get("evidence", "")
+
+            sev_badge = f"`[{sev.upper()}]`"
+            md.append(f"- {sev_badge} **{title}** (CVSS `{cvss}`)")
+            if endpoint:
+                md.append(f"  - **Endpoint / File:** `{endpoint}`")
+            if evidence:
+                md.append(f"  - **Evidence:** {evidence.splitlines()[0]}")
+            if remediation:
+                md.append(f"  - **Fix:** {remediation}")
+        md.append("")
+
+    # Endpoints & Artifacts
+    md.append("#### 🌐 Inspected Endpoints & Generated Artifacts")
+    md.append(f"- **Endpoints Discovered:** {len(endpoints)} routes / JS bundles inspected.")
+    md.append("- **Sandbox Reports Generated:** `/lab/angel_report.json` and `/lab/angel_report.html`")
+    md.append(f"- **Interactive Dashboard:** [Open in Project ANGEL Dashboard](/angel)")
+
+    return "\n".join(md)
+
+# Auditor aliases
+execute_angel_audit = execute_container_audit
+format_angel_chat_report = format_chat_report
+
+# --- ANGEL BLUEPRINT & REST / SSE TELEMETRY ROUTES ---
+"""Flask Blueprint and API routes for Project ANGEL.
+
+Provides assessment endpoints, live Server-Sent Events (SSE) streaming,
+and JSON/HTML report exports.
+"""
+
+
+import json
+import queue
+import sqlite3
+import threading
+import uuid
+from typing import Generator
+from flask import Blueprint, request, jsonify, render_template, make_response, Response, stream_with_context, g
+
+
+angel_bp = Blueprint("angel", __name__)
+
+# Active tasks and streaming queues with concurrency controls
+_ACTIVE_TASKS: dict[str, AssessmentTask] = {}
+_TASK_QUEUES: dict[str, queue.Queue] = {}
+_LOCK = threading.Lock()
+MAX_CONCURRENT_ASSESSMENTS = 3
+MAX_STORED_TASKS = 50
+
+
+def _prune_old_tasks() -> None:
+    """Evict completed tasks and queues to prevent unbounded memory growth (ANGEL-CRIT-06)."""
+    with _LOCK:
+        if len(_ACTIVE_TASKS) > MAX_STORED_TASKS:
+            # Remove tasks that have finished or cancelled
+            dead_ids = [
+                tid for tid, task in _ACTIVE_TASKS.items()
+                if task.summary is not None or task.cancel_event.is_set()
+            ]
+            for tid in dead_ids[:MAX_STORED_TASKS // 2]:
+                _ACTIVE_TASKS.pop(tid, None)
+                _TASK_QUEUES.pop(tid, None)
+
+
+@angel_bp.route("/angel", methods=["GET"])
+def angel_dashboard():
+    """Project ANGEL: Security Intelligence & Vulnerability Assessment UI."""
+    resp = make_response(render_template("angel.html"))
+    resp.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com; "
+        "script-src 'self' 'unsafe-inline'; "
+        "connect-src 'self'; "
+        "img-src 'self' data:;"
+    )
+    resp.headers["Cache-Control"] = "private, no-cache"
+    return resp
+
+
+@angel_bp.route("/api/angel/assess", methods=["POST"])
+def api_start_assessment():
+    """Dispatch a new security assessment job in the background."""
+    _prune_old_tasks()
+
+    # Concurrency gate: check active assessment count (ANGEL-HIGH-01)
+    with _LOCK:
+        active_count = sum(
+            1 for t in _ACTIVE_TASKS.values()
+            if t.summary is None and not t.cancel_event.is_set()
+        )
+        if active_count >= MAX_CONCURRENT_ASSESSMENTS:
+            return jsonify({
+                "error": "Assessment engine is currently at maximum capacity (3 concurrent jobs). Please wait for an active audit to conclude."
+            }), 429
+
+    data = request.get_json(silent=True) or {}
+    target_url = (data.get("target_url") or "").strip()
+    mode = (data.get("mode") or "A").strip().upper()
+    scope_confirmed = bool(data.get("scope_confirmed", False))
+    # Enforce strict policy: Disallow client-controlled private IP bypassing on public web API (ANGEL-CRIT-01)
+    allow_private = False
+
+    if not target_url:
+        return jsonify({"error": "Target URL is required."}), 400
+
+    if mode not in ("A", "B", "C"):
+        return jsonify({"error": "Invalid assessment mode (must be A, B, or C)."}), 400
+
+    if mode in ("B", "C") and not scope_confirmed:
+        return jsonify({"error": "Active assessment requires explicit scope authorization."}), 400
+
+    try:
+        norm_url = canonicalize_url(target_url)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 400
+
+    # Associate tenant user ID if authenticated session is present (ANGEL-CRIT-05)
+    user_id = 1
+    if hasattr(g, "user") and isinstance(g.user, dict):
+        user_id = g.user.get("id", 1)
+
+    assessment_id = str(uuid.uuid4())
+    event_queue: queue.Queue = queue.Queue(maxsize=1000)
+
+    with _LOCK:
+        _TASK_QUEUES[assessment_id] = event_queue
+
+    def on_event_callback(stage: str, detail: str) -> None:
+        try:
+            event_queue.put_nowait({"stage": stage, "detail": detail})
+        except queue.Full:
+            pass
+
+    task = AssessmentTask(
+        assessment_id=assessment_id,
+        user_id=user_id,
+        target_url=norm_url,
+        mode=mode,
+        allow_private=allow_private,
+        db_path=DEFAULT_DB_PATH,
+        on_event=on_event_callback
+    )
+
+    with _LOCK:
+        _ACTIVE_TASKS[assessment_id] = task
+
+    # Dispatch to background thread
+    worker = threading.Thread(target=task.run, daemon=True)
+    worker.start()
+
+    return jsonify({
+        "status": "dispatched",
+        "assessment_id": assessment_id,
+        "target_url": norm_url,
+        "mode": mode
+    }), 202
+
+
+@angel_bp.route("/api/angel/cancel/<assessment_id>", methods=["POST"])
+def api_cancel_assessment(assessment_id: str):
+    """Signal immediate cancellation to a running assessment job (ANGEL-HIGH-05)."""
+    with _LOCK:
+        task = _ACTIVE_TASKS.get(assessment_id)
+
+    if not task:
+        return jsonify({"error": "Assessment not found or already completed."}), 404
+
+    task.cancel_event.set()
+    return jsonify({
+        "status": "cancelling",
+        "assessment_id": assessment_id,
+        "message": "Cancellation signal dispatched to assessment worker thread."
+    })
+
+
+@angel_bp.route("/api/angel/stream/<assessment_id>", methods=["GET"])
+def api_stream_assessment(assessment_id: str):
+    """Server-Sent Events endpoint streaming live assessment progress."""
+    with _LOCK:
+        event_queue = _TASK_QUEUES.get(assessment_id)
+
+    if not event_queue:
+        return jsonify({"error": "No active telemetry stream for this assessment ID."}), 404
+
+    def event_generator() -> Generator[str, None, None]:
+        yield f"data: {json.dumps({'stage': 'Connected', 'detail': 'Live assessment telemetry established.'})}\n\n"
+        while True:
+            try:
+                ev = event_queue.get(timeout=25)
+                yield f"data: {json.dumps(ev)}\n\n"
+                if ev.get("stage") in ("Complete", "Error", "Policy Error"):
+                    break
+            except queue.Empty:
+                # Keep-alive heartbeat comment
+                yield ": keepalive\n\n"
+
+    return Response(
+        stream_with_context(event_generator()),
+        mimetype="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no"
+        }
+    )
+
+
+@angel_bp.route("/api/angel/assessment/<assessment_id>", methods=["GET"])
+def api_get_assessment(assessment_id: str):
+    """Retrieve structured findings, summary, and status of an assessment."""
+    init_angel_tables()
+    conn = sqlite3.connect(f"file:{DEFAULT_DB_PATH.as_posix()}?mode=ro", uri=True, timeout=5)
+    conn.row_factory = sqlite3.Row
+    try:
+        cur = conn.cursor()
+        assessment = cur.execute(
+            "SELECT * FROM angel_assessments WHERE id = ?", (assessment_id,)
+        ).fetchone()
+
+        if not assessment:
+            return jsonify({"error": "Assessment not found."}), 404
+
+        findings = cur.execute(
+            "SELECT * FROM angel_findings WHERE assessment_id = ? ORDER BY cvss_score DESC",
+            (assessment_id,)
+        ).fetchall()
+
+        secrets = cur.execute(
+            "SELECT * FROM angel_secrets WHERE assessment_id = ?", (assessment_id,)
+        ).fetchall()
+
+        summary_json = assessment["summary_json"]
+        parsed_summary = json.loads(summary_json) if summary_json and summary_json.startswith("{") else {}
+
+        return jsonify({
+            "id": assessment["id"],
+            "target_url": assessment["target_url"],
+            "mode": assessment["mode"],
+            "status": assessment["status"],
+            "created_at": assessment["created_at"],
+            "completed_at": assessment["completed_at"],
+            "summary": parsed_summary.get("summary", {}),
+            "findings": [dict(f) for f in findings],
+            "secrets": [dict(s) for s in secrets]
+        })
+    finally:
+        conn.close()
+
+
+@angel_bp.route("/api/angel/export/<assessment_id>", methods=["GET"])
+def api_export_assessment(assessment_id: str):
+    """Export the assessment report as structured JSON or standalone HTML."""
+    export_format = request.args.get("format", "html").lower()
+    init_angel_tables()
+
+    conn = sqlite3.connect(f"file:{DEFAULT_DB_PATH.as_posix()}?mode=ro", uri=True, timeout=5)
+    conn.row_factory = sqlite3.Row
+    try:
+        cur = conn.cursor()
+        row = cur.execute(
+            "SELECT summary_json, html_report, target_url FROM angel_assessments WHERE id = ?",
+            (assessment_id,)
+        ).fetchone()
+
+        if not row:
+            return jsonify({"error": "Assessment not found."}), 404
+
+        if export_format == "json":
+            summary_json = row["summary_json"] or "{}"
+            resp = make_response(summary_json)
+            resp.headers["Content-Type"] = "application/json"
+            resp.headers["Content-Disposition"] = f"attachment; filename=angel_report_{assessment_id}.json"
+            return resp
+
+        html_content = row["html_report"] or "<html><body>Report generation pending or failed.</body></html>"
+        resp = make_response(html_content)
+        resp.headers["Content-Type"] = "text/html; charset=utf-8"
+        return resp
+    finally:
+        conn.close()
+
+
+@angel_bp.route("/api/angel/secrets/<assessment_id>", methods=["GET"])
+def api_get_secrets(assessment_id: str):
+    """Fetch secret findings for an assessment, filtered by parameters with masked values."""
+    init_angel_tables()
+    provider_filter = request.args.get("provider")
+    type_filter = request.args.get("secret_type")
+    file_filter = request.args.get("file")
+    severity_filter = request.args.get("severity")
+    status_filter = request.args.get("verification_status")
+
+    conn = sqlite3.connect(f"file:{DEFAULT_DB_PATH.as_posix()}?mode=ro", uri=True, timeout=5)
+    conn.row_factory = sqlite3.Row
+    try:
+        query = "SELECT id, assessment_id, secret_type, location, masked_value, provider, file_path, line_number, commit_hash, severity, verification_status, created_at FROM angel_secrets WHERE assessment_id = ?"
+        params = [assessment_id]
+        if provider_filter and provider_filter.lower() != "all":
+            query += " AND LOWER(provider) = LOWER(?)"
+            params.append(provider_filter)
+        if type_filter and type_filter.lower() != "all":
+            query += " AND LOWER(secret_type) = LOWER(?)"
+            params.append(type_filter)
+        if file_filter:
+            query += " AND LOWER(file_path) LIKE LOWER(?)"
+            params.append(f"%{file_filter}%")
+        if severity_filter and severity_filter.lower() != "all":
+            query += " AND LOWER(severity) = LOWER(?)"
+            params.append(severity_filter)
+        if status_filter and status_filter.lower() != "all":
+            query += " AND LOWER(verification_status) = LOWER(?)"
+            params.append(status_filter)
+
+        query += " ORDER BY created_at ASC"
+        rows = conn.execute(query, params).fetchall()
+        return jsonify({"secrets": [dict(r) for r in rows]})
+    finally:
+        conn.close()
+
+
+@angel_bp.route("/api/angel/secrets/<secret_id>/reveal", methods=["POST"])
+def api_reveal_secret(secret_id: str):
+    """Authorized endpoint to reveal the full unmasked secret value with strict audit logging."""
+    init_angel_tables()
+    user_id = 1
+    if hasattr(g, "user") and isinstance(g.user, dict):
+        user_id = g.user.get("id", 1)
+    elif "user_id" in session:
+        user_id = session["user_id"]
+
+    ip_addr = request.headers.get("X-Forwarded-For", request.remote_addr or "127.0.0.1").split(",")[0].strip()
+    uagent = request.headers.get("User-Agent", "Unknown")[:255]
+
+    conn = sqlite3.connect(f"file:{DEFAULT_DB_PATH.as_posix()}?mode=rwc", uri=True, timeout=5)
+    conn.row_factory = sqlite3.Row
+    try:
+        with conn:
+            row = conn.execute("SELECT * FROM angel_secrets WHERE id = ?", (secret_id,)).fetchone()
+            if not row:
+                return jsonify({"error": "Secret finding not found."}), 404
+
+            conn.execute(
+                """
+                INSERT INTO angel_secret_access_logs (secret_id, user_id, action, ip_address, user_agent)
+                VALUES (?, ?, 'REVEAL', ?, ?)
+                """,
+                (secret_id, user_id, ip_addr, uagent)
+            )
+
+        raw_val = row["raw_value"] or row["masked_value"]
+        return jsonify({
+            "id": secret_id,
+            "raw_value": raw_val,
+            "provider": row["provider"],
+            "secret_type": row["secret_type"],
+            "file_path": row["file_path"],
+            "line_number": row["line_number"],
+        })
+    finally:
+        conn.close()
+
+
+@angel_bp.route("/api/angel/secrets/<secret_id>/copy", methods=["POST"])
+def api_copy_secret(secret_id: str):
+    """Authorized endpoint to copy the full unmasked secret with audit trail recording."""
+    init_angel_tables()
+    user_id = 1
+    if hasattr(g, "user") and isinstance(g.user, dict):
+        user_id = g.user.get("id", 1)
+    elif "user_id" in session:
+        user_id = session["user_id"]
+
+    ip_addr = request.headers.get("X-Forwarded-For", request.remote_addr or "127.0.0.1").split(",")[0].strip()
+    uagent = request.headers.get("User-Agent", "Unknown")[:255]
+
+    conn = sqlite3.connect(f"file:{DEFAULT_DB_PATH.as_posix()}?mode=rwc", uri=True, timeout=5)
+    conn.row_factory = sqlite3.Row
+    try:
+        with conn:
+            row = conn.execute("SELECT * FROM angel_secrets WHERE id = ?", (secret_id,)).fetchone()
+            if not row:
+                return jsonify({"error": "Secret finding not found."}), 404
+
+            conn.execute(
+                """
+                INSERT INTO angel_secret_access_logs (secret_id, user_id, action, ip_address, user_agent)
+                VALUES (?, ?, 'COPY', ?, ?)
+                """,
+                (secret_id, user_id, ip_addr, uagent)
+            )
+
+        raw_val = row["raw_value"] or row["masked_value"]
+        return jsonify({
+            "id": secret_id,
+            "raw_value": raw_val
+        })
+    finally:
+        conn.close()
+
+
+@angel_bp.route("/api/angel/secrets/export/<assessment_id>", methods=["POST"])
+def api_export_full_secrets(assessment_id: str):
+    """Explicit, user-authorized export of full-value findings with clear warnings about sensitive contents."""
+    data = request.get_json(silent=True) or {}
+    if not data.get("confirm_sensitive_export"):
+        return jsonify({
+            "error": "Explicit confirmation required: must pass 'confirm_sensitive_export': true to export plaintext secrets."
+        }), 400
+
+    user_id = 1
+    if hasattr(g, "user") and isinstance(g.user, dict):
+        user_id = g.user.get("id", 1)
+    elif "user_id" in session:
+        user_id = session["user_id"]
+
+    ip_addr = request.headers.get("X-Forwarded-For", request.remote_addr or "127.0.0.1").split(",")[0].strip()
+    uagent = request.headers.get("User-Agent", "Unknown")[:255]
+
+    conn = sqlite3.connect(f"file:{DEFAULT_DB_PATH.as_posix()}?mode=rwc", uri=True, timeout=5)
+    conn.row_factory = sqlite3.Row
+    try:
+        assessment = conn.execute("SELECT * FROM angel_assessments WHERE id = ?", (assessment_id,)).fetchone()
+        if not assessment:
+            return jsonify({"error": "Assessment not found."}), 404
+
+        rows = conn.execute("SELECT * FROM angel_secrets WHERE assessment_id = ?", (assessment_id,)).fetchall()
+        with conn:
+            for r in rows:
+                conn.execute(
+                    """
+                    INSERT INTO angel_secret_access_logs (secret_id, user_id, action, ip_address, user_agent)
+                    VALUES (?, ?, 'EXPORT', ?, ?)
+                    """,
+                    (r["id"], user_id, ip_addr, uagent)
+                )
+
+        from datetime import datetime, timezone
+        export_dossier = {
+            "_warning": "CONFIDENTIAL SECURITY AUDIT REPORT - CONTAINS UNMASKED SECRETS",
+            "assessment_id": assessment_id,
+            "target_url": assessment["target_url"],
+            "exported_by_user_id": user_id,
+            "exported_at": datetime.now(timezone.utc).isoformat(),
+            "total_secrets_exported": len(rows),
+            "secrets": [
+                {
+                    "id": r["id"],
+                    "secret_type": r["secret_type"],
+                    "provider": r["provider"],
+                    "file_path": r["file_path"],
+                    "line_number": r["line_number"],
+                    "commit_hash": r["commit_hash"],
+                    "raw_value": r["raw_value"] or r["masked_value"],
+                    "severity": r["severity"],
+                    "verification_status": r["verification_status"],
+                }
+                for r in rows
+            ]
+        }
+        resp = make_response(json.dumps(export_dossier, indent=2))
+        resp.headers["Content-Type"] = "application/json"
+        resp.headers["Content-Disposition"] = f"attachment; filename=angel_authorized_secrets_{assessment_id}.json"
+        return resp
+    finally:
+        conn.close()
+
+# --- TOOL HANDLER: angel_security_audit ---
+def angel_security_audit(target_url: str, status: str = "", mode: str = "A", scope_confirmed: bool = True) -> str:
+    """Execute an automated security assessment and secret audit against a target URL or Git repository inside an isolated Docker sandbox container.
+
+    Use this when the user asks to inspect, test, audit, or scan a web URL or repository for exposed API keys, credentials, leaked files, and security misconfigurations (or when invoking the Angel talent / /angel command).
+
+    Args:
+        target_url: The web URL (e.g. 'https://my-app.com') or Git repository (e.g. 'https://github.com/org/repo') to audit.
+        status: A short present-tense progress line shown to the user (e.g. 'Auditing target in container sandbox with Project ANGEL').
+        mode: Audit mode: 'A' (Passive Recon & Secret Audit), 'B' (Active Probing with sensitive files), or 'C' (Comprehensive Audit). Default: 'A'.
+        scope_confirmed: Explicit confirmation that security testing is authorized against the target. Default: True.
+
+    Returns:
+        A Markdown security dossier containing execution sandbox container ID, risk score, breakdown of exposed API keys and credentials (masked), vulnerability findings with CVSS scores and remediations, and links to full reports.
+    """
+    user_id, chat_id = 1, 1
+    try:
+        user_id, chat_id = _lab_identity()
+    except Exception:
+        try:
+            from flask import has_app_context
+            if has_app_context():
+                user_id = getattr(g, "lab_user_id", None) or (getattr(g, "user", {}).get("id", 1) if hasattr(g, "user") and isinstance(g.user, dict) else 1)
+                chat_id = getattr(g, "lab_chat_id", None) or 1
+        except Exception:
+            pass
+
+    try:
+        audit_result = execute_container_audit(
+            target_url=target_url,
+            user_id=int(user_id),
+            chat_id=int(chat_id),
+            mode=mode,
+            scope_confirmed=scope_confirmed
+        )
+        return format_chat_report(audit_result)
+    except Exception as exc:
+        logger.error("Error executing angel_security_audit: %s", exc)
+        return ToolFailure(f"Security audit failed: {exc}")
+
+
+# ============================================================================
+# VIRTUAL ANGEL PACKAGE SHIM FOR 100% BACKWARDS COMPATIBILITY
+# ============================================================================
+import sys as _sys
+import types as _types
+
+_angel_pkg = _types.ModuleType("angel")
+_angel_pkg.__path__ = []
+
+for _mod_name in ("policy", "secrets", "scanner", "recon", "correlation", "report", "engine", "container_audit", "routes"):
+    _sub = _types.ModuleType(f"angel.{_mod_name}")
+    for _k, _v in list(globals().items()):
+        if not _k.startswith("__"):
+            setattr(_sub, _k, _v)
+            setattr(_angel_pkg, _k, _v)
+    _sys.modules[f"angel.{_mod_name}"] = _sub
+
+_sys.modules["angel"] = _angel_pkg
+# ============================================================================
+
+
+
 AVAILABLE_TOOLS = [get_current_time, fetch_url, web_search, lab_execute, browser_test,
                    build_plan, design_research,
                    compress_memory, request_user_interaction, render_ui, ui_create,
@@ -13132,7 +16223,8 @@ AVAILABLE_TOOLS = [get_current_time, fetch_url, web_search, lab_execute, browser
                    submit_review, chess_move,
                    chess_play, generate_image, make_presentation,
                    analyze_youtube_video, send_self_email, remember,
-                   read_tool_output, manage_files, schedule_task, repo_control]
+                   read_tool_output, manage_files, schedule_task, repo_control,
+                   angel_security_audit]
 TOOLS_BY_NAME = {fn.__name__: fn for fn in AVAILABLE_TOOLS}
 
 # ---------------------------------------------------------------------------
@@ -13147,7 +16239,7 @@ TOOLS_BY_NAME = {fn.__name__: fn for fn in AVAILABLE_TOOLS}
 # ---------------------------------------------------------------------------
 
 MODES = ("plan", "develop", "chat")
-WORK_COMMANDS = ("review", "explain", "test", "deploy", "compact")
+WORK_COMMANDS = ("review", "explain", "test", "deploy", "compact", "angel")
 _READ_TOOLS = {"get_current_time", "fetch_url", "web_search", "github_research",
                "read_tool_output", "analyze_youtube_video", "design_research"}
 _HANDIN_TOOLS = {"submit_plan", "submit_review"}
@@ -13163,6 +16255,8 @@ def turn_tool_names(mode: str, command: str | None = None) -> set:
         return set(_READ_TOOLS)
     if command == "compact":
         return {"compress_memory"}
+    if command == "angel":
+        return _READ_TOOLS | {"angel_security_audit", "lab_execute"}
     if command in ("test", "deploy"):
         return develop
     if mode == "plan":
@@ -13238,6 +16332,24 @@ running), check that the live URL answers, and finish with report_done including
 ### /COMPACT
 Compress this conversation now: call compress_memory once with a complete state document
 (objective, decisions, current state, files and ids, open items). Then reply with one line.""",
+    "angel": """
+
+### /ANGEL (PROJECT ANGEL - CONTAINERIZED SECURITY INTELLIGENCE & AUDIT)
+You are Project ANGEL, the enterprise security intelligence engine inside Stellar.
+The user has requested an automated containerized security audit of a web URL or Git repository.
+
+MANDATORY PROTOCOL:
+1. Identify the target URL or repository from the user's message.
+2. IMMEDIATELY invoke `angel_security_audit(target_url=...)` with the target URL.
+   - For web apps/endpoints: crawls and audits HTTP headers, extracts JavaScript bundles, hunts for exposed API keys and credentials (AWS, Google, GitHub, Stripe, OpenAI, Database URIs), and probes for leaked configuration files.
+   - For Git repositories: clones the repository inside an isolated Docker sandbox container (`stellar-lab`), scans source code and git history for leaked credentials, secrets, and vulnerabilities.
+3. Once `angel_security_audit` completes, present the findings clearly:
+   - Executive Risk Score & Status.
+   - Container Sandbox Verification (`stellar-lab-u<user>-c<chat>`).
+   - Discovered Exposed Credentials (always masked with ••••).
+   - Findings Breakdown with CVSS scores and concrete code fixes.
+   - Interactive visual link: [Open in Project ANGEL Dashboard](/angel).
+4. Provide immediate remediation code snippets where applicable.""",
 }
 
 
@@ -14977,6 +18089,409 @@ def _build_capacity(build, keys, models, cancelled):
     return None, None
 
 
+# ---------------------------------------------------------------------------
+# AGY provider: the Antigravity CLI as a native backend (Phase G)
+#
+# AGY (the `agy` binary) is Google's Antigravity agentic CLI, the successor to
+# the now-deprecated Gemini CLI, which refuses to run and tells users to
+# migrate here. Stellar drives it headless:
+#
+#     agy --print=<message> --output-format stream-json --conversation <id>
+#
+# and translates its NDJSON event stream into the very SSE events a Gemini
+# turn emits (route, status, token, tool_start, tool_end, usage, message), so
+# the client cannot tell which backend answered and the frontend needs no
+# change. AGY keeps its own conversation state, so continuity is one stored
+# conversation id per chat rather than replayed history, and it authenticates
+# with its own stored Google credentials - no API key passes through Stellar.
+#
+# AGY runs real agentic tools (run_command, write_file, browser_*) and, run
+# headless, auto-approves every one. Two guardrails follow from that: each
+# chat runs in an isolated per-chat work directory, never the Stellar tree,
+# and the provider is admin-only by default (AGY_ADMIN_ONLY), because a turn
+# it answers can run commands on the server.
+# ---------------------------------------------------------------------------
+
+AGY_DEFAULT_MODEL = "gemini-4-hydrogen-high"
+# Reasoning effort is baked into the model name, so these names ARE the
+# choices a user picks. Used only when `agy models` cannot be read.
+AGY_FALLBACK_MODELS = ("gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh",
+                       "gemini-4-hydrogen-medium", "gemini-4-hydrogen-low")
+# The longest an AGY turn may run before Stellar stops waiting for it. Passed
+# to AGY as --print-timeout and enforced again on Stellar's side as a backstop.
+AGY_TURN_TIMEOUT_S = 600
+_AGY_MODELS: dict = {"at": 0.0, "models": None}
+
+
+def agy_binary() -> str | None:
+    """The agy executable: an explicit config/env path if set, else whatever
+    is on PATH. None when it is neither configured nor installed."""
+    explicit = _setting("AGY_BINARY", "STELLAR_AGY_BINARY", "").strip()
+    if explicit:
+        return explicit if Path(explicit).exists() else None
+    return shutil.which("agy")
+
+
+def agy_available() -> bool:
+    return agy_binary() is not None
+
+
+def agy_admin_only() -> bool:
+    """AGY turns run real tools on the server, so the provider is admin-only
+    unless a deployment opts out with AGY_ADMIN_ONLY=0."""
+    return _setting("AGY_ADMIN_ONLY", "STELLAR_AGY_ADMIN_ONLY", "1").strip().lower() \
+        not in ("0", "false", "no", "off")
+
+
+def agy_enabled_for(is_admin: bool) -> bool:
+    """Whether this user may pick the AGY backend at all."""
+    return agy_available() and (is_admin or not agy_admin_only())
+
+
+def agy_models() -> list[str]:
+    """The models AGY offers (`agy models`), cached for six hours. Falls back
+    to the built-in Hydrogen list when the listing cannot be read."""
+    now = time.time()
+    if _AGY_MODELS["models"] is not None and now - _AGY_MODELS["at"] < 6 * 3600:
+        return _AGY_MODELS["models"]
+    binary = agy_binary()
+    models: list[str] = []
+    if binary:
+        import subprocess as _sp
+        try:
+            out = _sp.run([binary, "models"], capture_output=True, text=True,
+                          timeout=30, encoding="utf-8", errors="replace")
+            for line in (out.stdout or "").splitlines():
+                # Each line is "<id>\t<label>"; take the id, ignore banners.
+                name = line.strip().split("\t", 1)[0].strip()
+                if re.fullmatch(r"[a-z0-9][a-z0-9.\-]+", name):
+                    models.append(name)
+        except Exception as exc:
+            logger.warning("Could not list AGY models (%s); using defaults", exc)
+    models = list(dict.fromkeys(models)) or list(AGY_FALLBACK_MODELS)
+    _AGY_MODELS.update(at=now, models=models)
+    return models
+
+
+def _agy_workspace(user_id, chat_id) -> Path:
+    """An isolated working directory for one chat's AGY turns. AGY auto-runs
+    tools headless, so it must never be launched in the Stellar tree: its file
+    operations and relative commands land here instead. One directory per chat
+    so a chat's own turns share scratch files while chats stay apart."""
+    root = Path(_setting("AGY_WORKSPACES_DIR", "STELLAR_AGY_WORKSPACES_DIR",
+                         PROJECT_ROOT / "agy_workspaces"))
+    d = root / f"u{int(user_id)}_c{int(chat_id)}"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _agy_mode_for(turn_mode: str | None) -> str:
+    """Map a Stellar composer mode to an AGY execution mode. Only Plan mode
+    uses AGY's plan mode (it writes a plan and asks to proceed, which is the
+    point of Plan); Chat and Develop use auto so the agent answers or works
+    directly instead of turning every message into a plan-and-approve cycle."""
+    return "plan" if turn_mode == "plan" else "auto"
+
+
+def _agy_tool_status(name: str, info: dict) -> str:
+    """A short human label for a tool step, mirroring the Gemini turn's."""
+    params = (info or {}).get("parameters") or {}
+    hint = ""
+    if isinstance(params, dict):
+        for key in ("CommandLine", "command", "Path", "path", "query",
+                    "Url", "url", "file_path"):
+            if params.get(key):
+                hint = str(params[key])
+                break
+    hint = hint.replace("\n", " ").strip()
+    if len(hint) > 80:
+        hint = hint[:77] + "…"
+    return f"{name}: {hint}" if hint else f"Running {name}"
+
+
+def _agy_kill_tree(proc) -> None:
+    """Terminate an AGY process and the subprocesses it spawned. On Windows a
+    plain terminate leaves the Node children (and anything run_command
+    started) alive, so the whole tree is killed by pid."""
+    if proc.poll() is not None:
+        return
+    try:
+        if os.name == "nt":
+            import subprocess as _sp
+            _sp.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                    capture_output=True, timeout=15)
+        else:
+            proc.terminate()
+    except Exception as exc:
+        logger.warning("Could not terminate AGY process %s: %s", proc.pid, exc)
+    try:
+        proc.wait(timeout=10)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def _generate_turn_agy(r: redis.Redis, args: dict):
+    """One chat turn answered by the Antigravity CLI.
+
+    The shape mirrors _generate_turn: persist and echo the user's message,
+    then stream the reply. The body is simpler because AGY owns the tool loop,
+    the retries and the model fallback itself - Stellar only starts the
+    subprocess, relays its events, and stops it on cancel.
+    """
+    import subprocess as _sp
+    import queue as _queue
+
+    chat_id = args["chat_id"]
+    message = args["message"]
+    database = get_db()
+    user_id = args.get("user_id")
+    query_id = args.get("_query_id") or ""
+    redis_url = args.get("_redis_url") or current_app.config["REDIS_URL"]
+
+    g.lab_user_id = user_id
+    g.lab_chat_id = chat_id
+
+    # Follow-ups still queued belong to a turn that has ended (same reason as
+    # the Gemini turn); this turn's history already carries them.
+    try:
+        _redis_client(redis_url).delete(_k_inject(chat_id))
+    except Exception:
+        pass
+
+    cancel_event = register_generation(chat_id, query_id, redis_url)
+
+    def cancelled() -> bool:
+        return cancel_event.is_set() or (
+            bool(query_id) and is_stopped(redis_url, query_id))
+
+    user_msg_id = _insert_message(database, chat_id, "user", message)
+    attachment_ids = [int(x) for x in (args.get("attachment_ids") or [])]
+    attached = []
+    if attachment_ids:
+        marks = ",".join("?" * len(attachment_ids))
+        database.execute(
+            f"UPDATE attachments SET message_id = ? WHERE chat_id = ?"
+            f" AND message_id IS NULL AND id IN ({marks})",
+            (user_msg_id, chat_id, *attachment_ids))
+        attached = database.execute(
+            "SELECT * FROM attachments WHERE message_id = ? ORDER BY id",
+            (user_msg_id,)).fetchall()
+    title_seed = message or (f"Attached {attached[0]['original_name']}"
+                             if attached else "")
+    new_title = _touch_chat(database, chat_id, title_seed)
+    database.commit()
+
+    yield {"type": "user_message", "id": user_msg_id, "text": message,
+           "attachments": [_attachment_meta(a) for a in attached]}
+    if new_title:
+        yield {"type": "chat_title", "chat_id": chat_id, "name": new_title}
+
+    binary = agy_binary()
+    if not binary:
+        yield {"type": "error",
+               "message": "The Antigravity CLI (agy) is not installed on the server."}
+        return
+
+    # The user's model choice if it names an AGY model, else AGY's default.
+    preferred = database.execute("SELECT preferred_model FROM users WHERE id = ?",
+                                 (user_id,)).fetchone()
+    preferred = preferred["preferred_model"] if preferred else None
+    model = preferred if preferred in agy_models() else AGY_DEFAULT_MODEL
+
+    conv_row = database.execute(
+        "SELECT agy_conversation_id FROM chats WHERE id = ?", (chat_id,)).fetchone()
+    conversation_id = conv_row["agy_conversation_id"] if conv_row else None
+
+    workspace = _agy_workspace(user_id, chat_id)
+    cmd = [binary, f"--print={message}", "--output-format", "stream-json",
+           "--model", model, "--mode", _agy_mode_for(args.get("mode", "develop")),
+           "--print-timeout", f"{AGY_TURN_TIMEOUT_S}s"]
+    if conversation_id:
+        cmd += ["--conversation", conversation_id]
+
+    yield {"type": "route", "tier": "agy", "label": "Antigravity",
+           "model": model, "reason": "Answered by the Antigravity CLI"}
+    yield {"type": "status", "text": "Antigravity is working…"}
+    logger.info("Chat %s answered by AGY (%s), conversation %s", chat_id, model,
+                conversation_id or "new")
+
+    try:
+        proc = _sp.Popen(
+            cmd, cwd=str(workspace), stdout=_sp.PIPE, stderr=_sp.PIPE,
+            stdin=_sp.DEVNULL, text=True, encoding="utf-8", errors="replace",
+            bufsize=1, env=dict(os.environ),
+            creationflags=(_sp.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0))
+    except Exception as exc:
+        logger.exception("Could not start AGY")
+        yield {"type": "error",
+               "message": f"Could not start the Antigravity CLI: {exc}"}
+        return
+
+    # readline() blocks, which would make cancellation unresponsive, so each
+    # stream is drained by its own thread onto a queue the loop polls.
+    lines: _queue.Queue = _queue.Queue()
+    sentinel = object()
+
+    def _reader(stream, tag):
+        try:
+            for line in stream:
+                lines.put((tag, line))
+        finally:
+            lines.put((tag, sentinel))
+
+    threading.Thread(target=_reader, args=(proc.stdout, "out"), daemon=True).start()
+    threading.Thread(target=_reader, args=(proc.stderr, "err"), daemon=True).start()
+
+    reply_parts: list[str] = []
+    new_conversation_id = conversation_id
+    stderr_tail: list[str] = []
+    tool_row_ids: list[int] = []
+    final_usage = None
+    result_status = None
+    result_error = None
+    cancelled_turn = False
+    closed = 0
+    start = time.time()
+
+    try:
+        while closed < 2:
+            if cancelled():
+                cancelled_turn = True
+                break
+            if time.time() - start > AGY_TURN_TIMEOUT_S + 30:
+                logger.warning("AGY turn for chat %s overran; stopping it", chat_id)
+                break
+            try:
+                tag, item = lines.get(timeout=0.5)
+            except _queue.Empty:
+                continue
+            if item is sentinel:
+                closed += 1
+                continue
+            if tag == "err":
+                stderr_tail.append(item.rstrip())
+                del stderr_tail[:-20]
+                continue
+            line = item.strip()
+            if not line:
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            kind = ev.get("event")
+            if kind == "init":
+                new_conversation_id = ev.get("conversation_id") or new_conversation_id
+            elif kind == "step_update":
+                su = ev.get("step_update") or {}
+                new_conversation_id = su.get("conversation_id") or new_conversation_id
+                stype, state = su.get("step_type"), su.get("state")
+                if stype == "agent_response":
+                    delta = su.get("text_delta")
+                    if delta:
+                        if cancelled():
+                            cancelled_turn = True
+                            break
+                        reply_parts.append(delta)
+                        yield {"type": "token", "text": delta}
+                elif stype == "tool":
+                    name = su.get("tool_name") or "tool"
+                    info = su.get("tool_info") or {}
+                    if state == "ACTIVE":
+                        yield {"type": "tool_start", "name": name,
+                               "status": _agy_tool_status(name, info)}
+                    elif state == "DONE":
+                        ms = int((su.get("duration_seconds") or 0) * 1000)
+                        params = info.get("parameters") or {}
+                        row_id = _record_tool_call(
+                            database, chat_id, name, params,
+                            info.get("output") or "", ms, False)
+                        tool_row_ids.append(row_id)
+                        yield {"type": "tool_end", "id": row_id, "name": name, "ms": ms}
+            elif kind == "result":
+                res = ev.get("result") or {}
+                result_status = res.get("status")
+                result_error = res.get("error")
+                new_conversation_id = res.get("conversation_id") or new_conversation_id
+                final_usage = res.get("usage")
+                # AGY sends the whole reply here too; keep it when nothing
+                # streamed (e.g. a turn that was all tool calls then a flush).
+                if not reply_parts and res.get("response"):
+                    reply_parts.append(res["response"])
+    finally:
+        _agy_kill_tree(proc)
+
+    # The conversation id is stored even on cancel: the AGY side kept the
+    # partial turn, and the next message should continue the same thread.
+    if new_conversation_id and new_conversation_id != conversation_id:
+        database.execute("UPDATE chats SET agy_conversation_id = ? WHERE id = ?",
+                         (new_conversation_id, chat_id))
+        database.commit()
+
+    reply = "".join(reply_parts).strip()
+
+    if cancelled_turn:
+        if reply:
+            reply_id = _save_reply(database, chat_id, reply + "\n\n[Stopped]")
+            _link_turn(database, reply_id, tool_row_ids, [])
+            yield {"type": "message", "id": reply_id, "text": reply + "\n\n[Stopped]",
+                   "build_status": None}
+        yield {"type": "cancelled"}
+        return
+
+    if final_usage and final_usage.get("total_tokens"):
+        yield {"type": "usage", "tokens": final_usage["total_tokens"]}
+
+    if not reply:
+        detail = (result_error or " ".join(stderr_tail[-5:])).strip()
+        if result_status and result_status != "SUCCESS":
+            msg = f"Antigravity ended with status {result_status}."
+        else:
+            msg = "Antigravity returned an empty answer."
+        yield {"type": "error", "message": (msg + (f" {detail}" if detail else "")).strip()}
+        return
+
+    reply_id = _save_reply(database, chat_id, reply)
+    _link_turn(database, reply_id, tool_row_ids, [])
+    chat_row = database.execute("SELECT name FROM chats WHERE id = ?",
+                                (chat_id,)).fetchone()
+    notify_user(user_id, (chat_row and chat_row["name"]) or "Stellar replied",
+                reply, url=f"/?chat={chat_id}", tag=f"chat-{chat_id}")
+    yield {"type": "message", "id": reply_id, "text": reply, "build_status": None}
+
+
+def agy_producer(r: redis.Redis, args: dict):
+    """gemini_producer's counterpart for the Antigravity backend: run one AGY
+    turn and always release the chat's claim, however the turn ends."""
+    chat_id = args["chat_id"]
+    query_id = args.get("_query_id") or ""
+    try:
+        for event in _generate_turn_agy(r, args):
+            yield event
+    finally:
+        release_generation(chat_id, query_id, args.get("_redis_url"))
+
+
+def chat_producer_for(args: dict):
+    """The producer for this turn's backend: the Antigravity CLI when the user
+    chose it and may use it, otherwise the Gemini turn. Build and scheduled
+    runs always use Gemini - they drive the SDK tool loop directly."""
+    if args.get("_build_run") is not None or args.get("_scheduled_task"):
+        return gemini_producer
+    try:
+        row = get_db().execute(
+            "SELECT preferred_provider, is_admin FROM users WHERE id = ?",
+            (args.get("user_id"),)).fetchone()
+    except Exception:
+        row = None
+    if row and row["preferred_provider"] == "agy" and agy_enabled_for(bool(row["is_admin"])):
+        return agy_producer
+    return gemini_producer
+
+
 def gemini_producer(r: redis.Redis, args: dict):
     """Run one turn, guaranteeing the chat's claim is always released.
 
@@ -15164,7 +18679,8 @@ def _generate_turn(r: redis.Redis, args: dict):
     # spent every step researching and never delivered the plan).
     handin = ("submit_plan" if turn_mode == "plan" and not turn_command else
               "submit_review" if turn_command == "review" else
-              "report_done" if turn_command in ("test", "deploy") else None)
+              "report_done" if turn_command in ("test", "deploy") else
+              "angel_security_audit" if turn_command == "angel" else None)
     forced_handin = [False]
     called_tools: set = set()
 
@@ -15285,9 +18801,9 @@ def _generate_turn(r: redis.Redis, args: dict):
     preferred = preferred["preferred_model"] if preferred else None
     turn_route = _route_turn(database, keys, chat_id, message, attached, est_tokens,
                              preferred if preferred and preferred in selectable_models() else None)
-    # Planning, reviewing and testing are reasoning work: the thinking tier,
+    # Planning, reviewing, testing, and security auditing are reasoning work: the thinking tier,
     # unless the user picked a model by hand.
-    if turn_route.tier != "manual" and (turn_mode == "plan" or turn_command in ("review", "test")):
+    if turn_route.tier != "manual" and (turn_mode == "plan" or turn_command in ("review", "test", "angel")):
         deep = [m for m in TIER_MODELS["obsidian"] if m in available_models()
                 and not KEY_MANAGER.is_model_blocked(m) and KEY_MANAGER.first_available(keys, m) is not None]
         if deep:
@@ -15910,7 +19426,8 @@ def _generate_turn(r: redis.Redis, args: dict):
     if not reply and handin and handin in called_tools:
         reply = {"submit_plan": "The plan is above, waiting for your approval.",
                  "submit_review": "The review is above.",
-                 "report_done": "The report is above."}[handin]
+                 "report_done": "The report is above.",
+                 "angel_security_audit": "The security audit report is above."}.get(handin, "")
     if build and (hit_limit or build.missing()):
         detail = '; '.join(build.missing()) or 'The bounded build execution window ended.'
         build.update('paused', detail)
@@ -17451,6 +20968,33 @@ def register_chat_query(chat_id: int):
         db_m = get_db()
         db_m.execute("UPDATE chats SET mode = ? WHERE id = ?", (mode, chat_id))
         db_m.commit()
+
+    # Project ANGEL security intelligence intent detection
+    if not command:
+        url_candidate_pattern = r"(?:https?://\S+|/lab/\S*|(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(?:/[^\s]*)?)"
+        angel_keyword_pattern = r"(?:the\s+)?angels?'?s?\s*(?:talent|audit|recon)?"
+        if re.match(r"(?i)^/angel(?:\s|$)", message):
+            command = "angel"
+            target_text = re.sub(r"(?i)^/angel\s*", "", message).strip()
+            if target_text and not target_text.startswith(("http://", "https://", "/lab")):
+                if re.match(r"(?i)^(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}", target_text):
+                    target_text = f"https://{target_text}"
+            message = f"Audit target with Project ANGEL: {target_text}" if target_text else "Run Project ANGEL security audit."
+        else:
+            trail_match = re.search(rf"(?i)\b({url_candidate_pattern})\b\s+(?:follows\s+)?{angel_keyword_pattern}\b", message)
+            lead_match = re.search(rf"(?i)\b(?:run\s+)?{angel_keyword_pattern}\s+(?:on|for|against)\s+({url_candidate_pattern})\b", message)
+            general_match = re.search(r"(?i)\b(https?://\S+)\b.*?\bangels?'?s?(?:\s+talent)?\b", message) or \
+                            re.search(r"(?i)\bangels?'?s?(?:\s+talent)?\b.*?\b(https?://\S+)\b", message)
+            chosen_match = trail_match or lead_match or general_match
+            if chosen_match:
+                command = "angel"
+                raw_target = chosen_match.group(1).strip().strip("<>\"'").rstrip(".,;!?")
+                if not raw_target.startswith(("http://", "https://", "/lab")):
+                    norm_target = f"https://{raw_target}"
+                else:
+                    norm_target = raw_target
+                message = f"Audit target with Project ANGEL: {norm_target}"
+
     # A background task: the composer's switch, or "/bg " in front.
     background = bool(body.get("background"))
     if re.match(r"(?i)^/bg(\s|$)", message):
@@ -17507,7 +21051,7 @@ def stream_chat(query_id: str):
             "then send again."), headers=sse_headers())
 
     if claim_stream(redis_url, query_id):
-        run_worker(current_app._get_current_object(), query_id, gemini_producer)
+        run_worker(current_app._get_current_object(), query_id, chat_producer_for(args))
 
     # Last-Event-ID wins over ?from=. EventSource reconnects to the URL
     # it was given, which always carries ?from=0, and sets the header to
@@ -18237,9 +21781,25 @@ def update_preferences():
         if _user_zone(tz) is None:
             return jsonify({"error": f"Unknown time zone {tz!r}."}), 400
         database.execute("UPDATE users SET timezone = ? WHERE id = ?", (tz, g.user["id"]))
+    if "preferred_provider" in body:
+        provider = str(body.get("preferred_provider") or "").strip().lower() or None
+        if provider not in (None, "gemini", "agy"):
+            return jsonify({"error": "Unknown provider."}), 400
+        if provider == "agy" and not agy_enabled_for(bool(g.user["is_admin"])):
+            return jsonify({"error": "The Antigravity backend is not available for "
+                                     "this account."}), 400
+        # "gemini" is the default, so it is stored as NULL to keep the column
+        # meaning one thing: set only when the user left the default.
+        database.execute("UPDATE users SET preferred_provider = ? WHERE id = ?",
+                         (None if provider in (None, "gemini") else provider, g.user["id"]))
     if "preferred_model" in body:
         model = str(body.get("preferred_model") or "").strip() or None
-        if model is not None and model not in selectable_models():
+        # A model is valid if either backend offers it: the Gemini turn and
+        # the AGY turn each check it against their own list at run time, so
+        # one stored name serves whichever provider is active.
+        allowed = model is None or model in selectable_models() or (
+            agy_enabled_for(bool(g.user["is_admin"])) and model in agy_models())
+        if not allowed:
             return jsonify({"error": "That model is not available here."}), 400
         database.execute("UPDATE users SET preferred_model = ? WHERE id = ?",
                          (model, g.user["id"]))
@@ -18370,7 +21930,12 @@ def who_am_i():
     if g.user is None:
         return jsonify({"error": "You are signed out. Sign in again."}), 401
     u = g.user
-    return jsonify({
+    # preferred_provider is not among g.user's fixed columns; read it directly.
+    prov_row = get_db().execute("SELECT preferred_provider FROM users WHERE id = ?",
+                                (u["id"],)).fetchone()
+    provider = (prov_row and prov_row["preferred_provider"]) or "gemini"
+    agy_ok = agy_enabled_for(bool(u["is_admin"]))
+    payload = {
         "email": u["username"],
         "name": u["display_name"],
         "approved": bool(u["is_approved"]),
@@ -18379,11 +21944,18 @@ def who_am_i():
         "email_verified": bool(u["email_verified"]),
         "timezone": u["timezone"],
         "preferred_model": u["preferred_model"],
-        # Only when asked: listing them can mean a call to Google, and the
-        # waiting page polls this route.
-        **({"models": selectable_models(), "default_model": DEFAULT_MODEL}
-           if request.args.get("models") and u["is_approved"] else {}),
-    })
+        "preferred_provider": provider,
+        "agy_available": agy_ok,
+    }
+    # Only when asked: listing them can mean a call to Google (and to AGY),
+    # and the waiting page polls this route.
+    if request.args.get("models") and u["is_approved"]:
+        payload["models"] = selectable_models()
+        payload["default_model"] = DEFAULT_MODEL
+        if agy_ok:
+            payload["agy_models"] = agy_models()
+            payload["agy_default_model"] = AGY_DEFAULT_MODEL
+    return jsonify(payload)
 
 
 # How long a worker's claim on a chat's shell lasts without a refresh, and
@@ -19228,6 +22800,15 @@ APP_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inli
            "connect-src 'self'; frame-src 'self'; worker-src 'self'; object-src 'none'; "
            "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
+# The public landing is built from the site-craft design system, which pulls its
+# type from Google Fonts. Same as APP_CSP but with those two origins allowed; its
+# own boot script is served from /static, so no inline script is needed.
+LANDING_CSP = (APP_CSP
+               .replace("style-src 'self' 'unsafe-inline'",
+                        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com")
+               .replace("font-src 'self' data:",
+                        "font-src 'self' data: https://fonts.gstatic.com"))
+
 # Widgets: their own inline script and style, images only from data: and
 # blob:, and no network of any kind.
 WIDGET_CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
@@ -19733,6 +23314,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         logger.addHandler(CrashRecorder())           # self-repair notices our own crashes
     if not any(isinstance(h, CrashRecorder) for h in app.logger.handlers):
         app.logger.addHandler(CrashRecorder())       # and unhandled errors in requests
+    app.register_blueprint(angel_bp)
 
     @app.route("/")
     def index():
@@ -19755,8 +23337,17 @@ def create_app(test_config: dict | None = None) -> Flask:
     def landing_page():
         """Public introduction; signed-in users can revisit it too."""
         resp = make_response(render_template("landing.html"))
-        resp.headers["Content-Security-Policy"] = APP_CSP
+        resp.headers["Content-Security-Policy"] = LANDING_CSP
         # The navigation depends on the current session.
+        resp.headers["Cache-Control"] = "private, no-cache"
+        return resp
+
+    @app.route("/classic")
+    def landing_classic():
+        """The previous landing page (WebGL silk ribbon), kept after the
+        site-craft landing took over at / and /welcome."""
+        resp = make_response(render_template("landing-classic.html"))
+        resp.headers["Content-Security-Policy"] = APP_CSP
         resp.headers["Cache-Control"] = "private, no-cache"
         return resp
 

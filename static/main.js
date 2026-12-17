@@ -2190,6 +2190,7 @@ const COMMANDS = [
   { name: "explain", group: "Work", args: "[what]", desc: "Step-by-step explanation of the latest result", run: (r) => runWork("explain", "/explain " + (r || "the latest result")) },
   { name: "test", group: "Work", args: "[what]", desc: "Verify what was just built, with a pass/fail report", run: (r) => runWork("test", "/test " + (r || "what was just built")) },
   { name: "deploy", group: "Projects", args: "[what]", desc: "Deploy the current project and check it is live", run: (r) => runWork("deploy", "/deploy " + (r || "the current project")) },
+  { name: "angel", group: "Security", args: "<url|repo>", desc: "Run Project ANGEL containerized security & secret audit", run: (r) => runWork("angel", "/angel " + (r || "")) },
   { name: "projects", group: "Projects", desc: "Your deployed projects", run: () => { const l = document.querySelector('[data-panel="deploy"]'); if (l) l.click(); } },
   { name: "restore", group: "Projects", desc: "Roll a project back to a checkpoint", run: openRestore },
 ];
@@ -2311,6 +2312,24 @@ el.composer.addEventListener("submit", async (e) => {
   if (text.startsWith("/") && !(running && !/^\/[a-z]+/i.test(text))) {
     submitting = true;
     try { if (await runSlash(text)) return; } finally { submitting = false; }
+  }
+
+  // Project ANGEL chat shorthand: <url> follows angels talent / <url> angel / angel <url>
+  const urlCandidate = "(?:https?:\\/\\/\\S+|\\/lab\\/\\S*|(?:[a-zA-Z0-9-]+\\.)+[a-zA-Z]{2,}(?:\\/[^\\s]*)?)";
+  const angelShorthand = "(?:the\\s+)?angels?'?s?\\s*(?:talent|audit|recon)?";
+  const angelTrailRe = new RegExp(`^(${urlCandidate})\\s+(?:follows\\s+)?${angelShorthand}$`, "i");
+  const angelLeadRe = new RegExp(`^(?:run\\s+)?${angelShorthand}\\s+(?:on\\s+|for\\s+|against\\s+)?(${urlCandidate})$`, "i");
+
+  const angelUrlMatch = text.match(angelTrailRe) || text.match(angelLeadRe);
+  if (angelUrlMatch && !running) {
+    let targetUrl = angelUrlMatch[1].replace(/^[<"']|[>"']$/g, "").replace(/[.,;!?]+$/, "");
+    if (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://") && !targetUrl.startsWith("/lab")) {
+      targetUrl = "https://" + targetUrl;
+    }
+    el.input.value = "";
+    autosize();
+    submitting = true;
+    try { await runWork("angel", "/angel " + targetUrl); return; } finally { submitting = false; }
   }
 
   if (running) {
@@ -3396,11 +3415,51 @@ termEl.restartBtn.addEventListener("click", async () => {
 const settingsEl = {
   name: document.getElementById("set-name"),
   tz: document.getElementById("set-tz"),
+  provider: document.getElementById("set-provider"),
+  providerRow: document.getElementById("set-provider-row"),
   model: document.getElementById("set-model"),
   memory: document.getElementById("set-memory"),
   tasks: document.getElementById("set-tasks"),
   status: document.getElementById("set-status"),
 };
+
+/* Fill the model dropdown for whichever backend is selected: the Gemini API
+   list (with an Auto option that routes), or AGY's own models. Kept in a
+   function so switching backend rebuilds it without reloading the dialog. */
+function fillModelOptions(me) {
+  const named = (m) => (window.stellarModelName ? window.stellarModelName(m) : m);
+  const option = (label, value, selected, id) => {
+    const o = new Option(label, value, false, selected);
+    if (id) o.title = id;
+    return o;
+  };
+  const help = document.getElementById("set-model-help");
+  if (settingsEl.provider.value === "agy") {
+    const models = me.agy_models || [];
+    const def = me.agy_default_model || models[0];
+    settingsEl.model.replaceChildren(
+      ...models.map((m) => option(named(m), m, m === me.preferred_model, m)),
+    );
+    if (!models.includes(me.preferred_model) && def) settingsEl.model.value = def;
+    help.textContent = "Antigravity's own models; reasoning effort is part of the model name.";
+  } else {
+    settingsEl.model.replaceChildren(
+      option(`Auto (${named(me.default_model)})`, "", false, me.default_model),
+      ...(me.models || []).filter((m) => m !== me.default_model)
+        .map((m) => option(named(m), m, m === me.preferred_model, m)),
+    );
+    if (!me.preferred_model) settingsEl.model.value = "";
+    const lite = (me.models || []).filter((m) => /lite/.test(m)).map(named);
+    help.textContent = lite.length
+      ? `${lite.join(" and ")} answer${lite.length > 1 ? "" : "s"} fastest, with a larger daily allowance and some loss in quality.`
+      : "The models these API keys can use.";
+  }
+}
+
+// Switching backend rebuilds the model list for that backend in place.
+settingsEl.provider.addEventListener("change", () => {
+  if (state.me) fillModelOptions(state.me);
+});
 
 function settingsSay(text, kind = "") {
   settingsEl.status.textContent = text;
@@ -3498,23 +3557,11 @@ async function openSettings() {
     state.me = me;
     settingsEl.name.value = me.name || "";
     settingsEl.tz.replaceChildren(...zoneList(me.timezone).map((z) => new Option(z, z, false, z === me.timezone)));
+    // The backend picker only appears where Antigravity is available to this account.
+    settingsEl.providerRow.hidden = !me.agy_available;
+    settingsEl.provider.value = me.agy_available && me.preferred_provider === "agy" ? "agy" : "gemini";
     // Every model by its one-word name (static/model-names.js); the real id stays in each option's tooltip.
-    const named = (m) => (window.stellarModelName ? window.stellarModelName(m) : m);
-    const option = (label, value, selected, id) => {
-      const o = new Option(label, value, false, selected);
-      if (id) o.title = id;
-      return o;
-    };
-    settingsEl.model.replaceChildren(
-      option(`Auto (${named(me.default_model)})`, "", false, me.default_model),
-      ...(me.models || []).filter((m) => m !== me.default_model)
-        .map((m) => option(named(m), m, m === me.preferred_model, m)),
-    );
-    if (!me.preferred_model) settingsEl.model.value = "";
-    const lite = (me.models || []).filter((m) => /lite/.test(m)).map(named);
-    document.getElementById("set-model-help").textContent = lite.length
-      ? `${lite.join(" and ")} answer${lite.length > 1 ? "" : "s"} fastest, with a larger daily allowance and some loss in quality.`
-      : "The models these API keys can use.";
+    fillModelOptions(me);
   } catch (err) {
     settingsSay("Couldn't load your settings. " + err.message, "error");
   }
@@ -3585,6 +3632,7 @@ document.getElementById("settings-form").addEventListener("submit", async (e) =>
       body: JSON.stringify({
         display_name: settingsEl.name.value,
         timezone: settingsEl.tz.value,
+        preferred_provider: settingsEl.providerRow.hidden ? "gemini" : settingsEl.provider.value,
         preferred_model: settingsEl.model.value,
       }),
     });

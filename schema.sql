@@ -45,6 +45,9 @@ CREATE TABLE IF NOT EXISTS users (
     -- IANA zone from the browser, for scheduled tasks.
     timezone       TEXT,
     preferred_model TEXT,
+    -- Which backend answers this user's turns: 'gemini' (the default) or
+    -- 'agy' (the Antigravity CLI). NULL means gemini.
+    preferred_provider TEXT,
     -- A password for the SSH gateway only, set in Settings. Separate from
     -- the sign-in password, which a Google account does not have. NULL
     -- means SSH sign-in goes through browser approval.
@@ -86,6 +89,9 @@ CREATE TABLE IF NOT EXISTS chats (
     context_tokens INTEGER,
     -- The composer's mode: plan, develop (the default) or chat.
     mode       TEXT    NOT NULL DEFAULT 'develop',
+    -- The AGY conversation this chat continues, set the first time the
+    -- Antigravity provider answers in it; passed to `agy --conversation`.
+    agy_conversation_id TEXT,
 
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
@@ -507,3 +513,84 @@ CREATE TABLE IF NOT EXISTS plans (
     FOREIGN KEY (chat_id) REFERENCES chats(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_plans_chat ON plans (chat_id, status);
+
+-- ---------------------------------------------------------------------
+-- angel_assessments  (Project ANGEL: Security Intelligence)
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS angel_assessments (
+    id            TEXT PRIMARY KEY,
+    user_id       INTEGER NOT NULL,
+    target_url    TEXT NOT NULL,
+    mode          TEXT NOT NULL,
+    status        TEXT NOT NULL,
+    summary_json  TEXT,
+    html_report   TEXT,
+    created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+    completed_at  TEXT,
+
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_angel_user ON angel_assessments (user_id);
+
+CREATE TABLE IF NOT EXISTS angel_findings (
+    id             TEXT PRIMARY KEY,
+    assessment_id  TEXT NOT NULL,
+    title          TEXT NOT NULL,
+    severity       TEXT NOT NULL,
+    confidence     TEXT NOT NULL,
+    category       TEXT NOT NULL,
+    endpoint       TEXT,
+    evidence       TEXT,
+    cvss_score     REAL,
+    remediation    TEXT,
+    created_at     TEXT NOT NULL DEFAULT (datetime('now')),
+
+    FOREIGN KEY (assessment_id) REFERENCES angel_assessments(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_angel_findings ON angel_findings (assessment_id);
+
+CREATE TABLE IF NOT EXISTS angel_endpoints (
+    id               TEXT PRIMARY KEY,
+    assessment_id    TEXT NOT NULL,
+    url              TEXT NOT NULL,
+    method           TEXT DEFAULT 'GET',
+    discovery_source TEXT,
+    status_code      INTEGER,
+    created_at       TEXT NOT NULL DEFAULT (datetime('now')),
+
+    FOREIGN KEY (assessment_id) REFERENCES angel_assessments(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS angel_secrets (
+    id                  TEXT PRIMARY KEY,
+    assessment_id       TEXT NOT NULL,
+    secret_type         TEXT NOT NULL,
+    provider            TEXT NOT NULL DEFAULT 'Generic',
+    location            TEXT NOT NULL,
+    file_path           TEXT,
+    line_number         INTEGER,
+    commit_hash         TEXT,
+    masked_value        TEXT NOT NULL,
+    raw_value           TEXT,
+    severity            TEXT NOT NULL DEFAULT 'Critical',
+    verification_status TEXT NOT NULL DEFAULT 'PATTERN_MATCH',
+    created_at          TEXT NOT NULL DEFAULT (datetime('now')),
+
+    FOREIGN KEY (assessment_id) REFERENCES angel_assessments(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_angel_secrets_assessment ON angel_secrets(assessment_id);
+CREATE INDEX IF NOT EXISTS idx_angel_secrets_provider ON angel_secrets(provider);
+
+CREATE TABLE IF NOT EXISTS angel_secret_access_logs (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    secret_id   TEXT NOT NULL,
+    user_id     INTEGER NOT NULL,
+    action      TEXT NOT NULL, -- 'REVEAL', 'COPY', 'EXPORT'
+    ip_address  TEXT,
+    user_agent  TEXT,
+    timestamp   TEXT NOT NULL DEFAULT (datetime('now')),
+
+    FOREIGN KEY (secret_id) REFERENCES angel_secrets(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_secret_access_logs ON angel_secret_access_logs(secret_id, user_id);
+
