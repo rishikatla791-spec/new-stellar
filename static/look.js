@@ -222,7 +222,7 @@
     } catch (e) { ok = false; }
     if (!card) return;
     card.classList.toggle("is-down", !ok);
-    stateText.textContent = ok ? "System Online" : "Can't reach Stellar";
+    stateText.textContent = ok ? "System Online" : "Can't reach Vormir";
   }
   if (card) {
     health();
@@ -317,6 +317,12 @@
   function decorate(empty) {
     if (empty.dataset.looked) return;
     empty.dataset.looked = "1";
+    // Vormir: the empty chat is the void itself, with only the chat bar on it.
+    if (document.documentElement.classList.contains("vx")) {
+      empty.replaceChildren();
+      document.dispatchEvent(new CustomEvent("stellar:home"));
+      return;
+    }
     const stage = el("div", "home-stage");
     stage.setAttribute("data-depth-scene", "26");
 
@@ -339,7 +345,7 @@
     splitHeadline(h, name ? [[`${greeting()},`], [`${name}.`, "ln-key is-grad"]] : [[`${greeting()}.`]]);
     copy.appendChild(h);
 
-    const sub = el("p", "ln-lede home-lede", "What should Stellar ");
+    const sub = el("p", "ln-lede home-lede", "What should Vormir ");
     const verb = el("span", "ln-key home-verb", VERBS[0]);
     sub.append(verb, " next?");
     copy.appendChild(sub);
@@ -428,7 +434,7 @@
       if (t && t.getAttribute("aria-expanded") !== "true") t.click();
     };
     sec("files").replaceChildren(
-      el("p", "panel-note", "Files you add go into this chat; Stellar's sandbox keeps its work in /lab."),
+      el("p", "panel-note", "Files you add go into this chat; Vormir's sandbox keeps its work in /lab."),
       action("upload", "Upload files", "Attach them to your next message", () => {
         const a = document.getElementById("attach");
         if (a) a.click();
@@ -436,7 +442,7 @@
       action("folder", "Browse /lab in the terminal", "The sandbox's own files", openTerminal),
     );
     sec("tools").replaceChildren(
-      el("p", "panel-note", "What Stellar can do. Pick one to start."),
+      el("p", "panel-note", "What Vormir can do. Pick one to start."),
       action("search", "Search the web", null, () => prefill("Search the web for ")),
       action("code", "Build a website", null, () => prefill("Build me a website for ")),
       action("term", "Run code", null, () => prefill("Write and run a Python script that ")),
@@ -577,9 +583,9 @@
     }
     const intro = el("p", "panel-note", list.length
       ? "Apps stay on for 90 hours after their last visit, then sleep and wake by themselves on the next visit."
-      : "No projects yet. Ask Stellar to build and deploy one.");
+      : "No projects yet. Ask Vormir to build and deploy one.");
     sec.replaceChildren(intro, ...list.map((pr) => projectCard(pr, renderProjects)),
-      action("globe", "Build and deploy a new site", "Describe it and Stellar does the rest",
+      action("globe", "Build and deploy a new site", "Describe it and Vormir does the rest",
         () => prefill("Build and deploy a website for ")));
     // While anything is starting, look again shortly.
     if (current === "deploy" && list.some((pr) => pr.state === "deploying" || (waking.has(pr.id) && pr.state !== "running"))) {

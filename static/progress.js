@@ -89,7 +89,7 @@
     const card = document.createElement("div");
     card.className = "work-card is-open";
     card.setAttribute("role", "group");
-    card.setAttribute("aria-label", "Stellar's steps");
+    card.setAttribute("aria-label", "Vormir's steps");
     card.innerHTML = '<button type="button" class="work-head" aria-expanded="true">'
       + '<span class="work-dot" aria-hidden="true"></span><span class="work-title"></span>'
       + `<span class="work-meta"></span><span class="work-chev">${CHEVRON}</span></button>`

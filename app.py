@@ -23522,14 +23522,16 @@ def create_app(test_config: dict | None = None) -> Flask:
     def web_manifest():
         """What makes Stellar installable: a name, icons, a start page."""
         manifest = {
-            "name": "Stellar", "short_name": "Stellar", "id": "/",
+            "name": "Vormir", "short_name": "Vormir", "id": "/",
             "description": "Your AI agent: chat, build, run code and deploy.",
             "start_url": "/?source=app", "scope": "/", "display": "standalone",
-            "background_color": "#05060f", "theme_color": "#0b1020",
+            # Installed, the app draws its own title bar (the native window controls sit at its right).
+            "display_override": ["window-controls-overlay", "standalone"],
+            "background_color": "#110013", "theme_color": "#110013",
             "icons": [
-                {"src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
-                {"src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
-                {"src": "/static/icons/icon-maskable-512.png", "sizes": "512x512",
+                {"src": "/static/vormir/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                {"src": "/static/vormir/icon-512.png", "sizes": "512x512", "type": "image/png"},
+                {"src": "/static/vormir/icon-maskable-512.png", "sizes": "512x512",
                  "type": "image/png", "purpose": "maskable"},
             ],
         }

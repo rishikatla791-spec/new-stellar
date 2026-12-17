@@ -83,7 +83,7 @@ async function api(path, options = {}) {
       headers: { ...jsonHeaders(), ...(options.headers || {}) },
     });
   } catch (err) {
-    throw new Error("Can't reach Stellar. Check your connection and try again.");
+    throw new Error("Can't reach Vormir. Check your connection and try again.");
   }
 
   if (res.status === 401) {
@@ -106,7 +106,7 @@ async function api(path, options = {}) {
     throw err;
   }
   if (body === null) {
-    const err = new Error("Stellar returned an unexpected response. Reload the page and try again.");
+    const err = new Error("Vormir returned an unexpected response. Reload the page and try again.");
     err.status = res.status;
     throw err;
   }
@@ -785,7 +785,7 @@ function renderEmptyState() {
   const h = document.createElement("h2");
   h.textContent = "What can I help with?";
   const p = document.createElement("p");
-  p.textContent = "Ask a question, attach a file, or ask Stellar to run code, search the web or build something. It can work in its own Linux sandbox.";
+  p.textContent = "Ask a question, attach a file, or ask Vormir to run code, search the web or build something. It can work in its own Linux sandbox.";
   empty.append(h, p);
   el.messages.appendChild(empty);
 }
@@ -823,7 +823,7 @@ function appendMessage(msg, { markdown = false } = {}) {
 
   const who = document.createElement("span");
   who.className = "sr-only";
-  who.textContent = task ? "Scheduled task:" : msg.message_type === "user" ? "You said:" : "Stellar said:";
+  who.textContent = task ? "Scheduled task:" : msg.message_type === "user" ? "You said:" : "Vormir said:";
   wrap.appendChild(who);
 
   const bubble = document.createElement("div");
@@ -909,7 +909,7 @@ function updateTitle() {
   const chat = state.chats.find((c) => c.id === state.chatId);
   const name = chatName(chat);
   el.topTitle.textContent = name;
-  document.title = (titleMarker ? "● " : "") + `${name} · Stellar`;
+  document.title = (titleMarker ? "● " : "") + `${name} · Vormir`;
 }
 
 /* A reply finishing in a background tab marks the tab until it is seen. */
@@ -1191,7 +1191,7 @@ function runTurn(qid, chatId, { rejoin = false } = {}) {
     };
     state.turn = turn;
     setComposerMode();
-    announce(rejoin ? "Rejoined a reply in progress" : "Stellar is replying");
+    announce(rejoin ? "Rejoined a reply in progress" : "Vormir is replying");
     openSource(turn, 0);
   });
 }
@@ -1509,7 +1509,7 @@ async function sendMessage(text, files, opts = {}) {
     }));
     if (background) {
       bgMode.set(false);
-      toast("Working on it in the background - you can close Stellar; you'll be notified when it's done.", { kind: "info", timeout: 6000 });
+      toast("Working on it in the background - you can close Vormir; you'll be notified when it's done.", { kind: "info", timeout: 6000 });
     }
   } catch (err) {
     // The text stays in the box until a message is actually accepted.
@@ -2006,7 +2006,7 @@ async function openSchedule(rest = "") {
   const chatId = await needChat();
   const { body, addAction } = commandDialog({ title: "Schedule a task" });
   body.innerHTML = `
-    <label class="field-label" for="sch-prompt">What should Stellar do?</label>
+    <label class="field-label" for="sch-prompt">What should Vormir do?</label>
     <textarea id="sch-prompt" class="field" rows="3" placeholder="e.g. Summarise the top AI news and email it to me"></textarea>
     <span class="field-label">When</span>
     <div class="cmd-row">
@@ -2183,7 +2183,7 @@ const COMMANDS = [
   { name: "compact", group: "Workspace", desc: "Compress the conversation, keep what matters", run: () => runWork("compact", "/compact") },
   { name: "model", group: "Workspace", desc: "Choose the model", run: () => { const b = document.getElementById("model-pill"); if (b) b.click(); } },
   { name: "tasks", group: "Workspace", desc: "Your scheduled tasks", run: () => openSettingsAt("set-tasks") },
-  { name: "memory", group: "Workspace", desc: "What Stellar remembers about you", run: () => openSettingsAt("set-memory") },
+  { name: "memory", group: "Workspace", desc: "What Vormir remembers about you", run: () => openSettingsAt("set-memory") },
   { name: "help", group: "Workspace", desc: "All commands", run: showHelp },
   { name: "bg", group: "Work", args: "<task>", desc: "Run a long task in the background, get notified", run: async (r) => { if (!r) { bgMode.set(true); refreshPlaceholder(); return; } bgMode.set(true); await needChat(); await sendMessage(r, pendingFiles()); } },
   { name: "review", group: "Work", args: "[what]", desc: "Structured review: verdict and findings with fixes", run: (r) => runWork("review", "/review " + (r || "the latest work in this chat")) },
@@ -2751,7 +2751,7 @@ function loadInterface(w, ev) {
 
 function interfaceLabel(ev) {
   if (ev.live) return liveLabel(ev.goal);
-  return ev.goal ? `Stellar asks · ${ev.goal}` : "Interactive widget from Stellar";
+  return ev.goal ? `Vormir asks · ${ev.goal}` : "Interactive widget from Vormir";
 }
 
 function renderInteraction(ev) {
@@ -2821,7 +2821,7 @@ function renderInteraction(ev) {
   // off as part of Stellar's own interface.
   const label = document.createElement("div");
   label.className = "widget-label";
-  label.textContent = isSpec ? interfaceLabel(ev) : live ? liveLabel(ev.goal) : "Interactive widget from Stellar";
+  label.textContent = isSpec ? interfaceLabel(ev) : live ? liveLabel(ev.goal) : "Interactive widget from Vormir";
   const frame = document.createElement("iframe");
   frame.className = "widget-frame";
   // allow-scripts WITHOUT allow-same-origin: the widget runs its own code
@@ -2852,7 +2852,7 @@ function renderInteraction(ev) {
   setTimeout(() => {
     if (!w.ready) {
       w.caption.textContent = "This widget couldn't load in this browser. "
-        + "Open Stellar in Chrome, Edge, Firefox or Safari to use it.";
+        + "Open Vormir in Chrome, Edge, Firefox or Safari to use it.";
     }
   }, 6000);
   return w;
@@ -2860,7 +2860,7 @@ function renderInteraction(ev) {
 
 /* Drawn by the page, so the title is text, never markup. */
 function liveLabel(title) {
-  return title ? `Live view · ${title}` : "Live view from Stellar";
+  return title ? `Live view · ${title}` : "Live view from Vormir";
 }
 
 /* A widget saved with the chat, drawn again after a reload. A live view
@@ -2963,7 +2963,7 @@ window.addEventListener("message", async (e) => {
         const text = String(msg.text || "").trim().slice(0, 300);
         if (!text || (w.notifiedAt && Date.now() - w.notifiedAt < 2000)) return;
         if (state.turn && state.turn.chatId === state.chatId) {
-          toast("Stellar is still answering; try again in a moment.");
+          toast("Vormir is still answering; try again in a moment.");
           return;
         }
         w.notifiedAt = Date.now();
@@ -3208,7 +3208,7 @@ function setTerminalFullscreen(on) {
   termEl.drawer.classList.toggle("fullscreen", full);
   termEl.fullBtn.setAttribute("aria-pressed", String(full));
   termEl.fullBtn.textContent = full ? "Exit full screen" : "Full screen";
-  termEl.title.textContent = full ? "Stellar Console" : "Sandbox terminal";
+  termEl.title.textContent = full ? "Vormir Console" : "Sandbox terminal";
   const chat = state.chats.find((c) => c.id === state.chatId);
   termEl.path.textContent = full && chat && chat.name ? `/lab · ${chat.name}` : "/lab";
   if (full && termEl.drawer.requestFullscreen && !document.fullscreenElement) {
@@ -3828,7 +3828,7 @@ async function currentPushSubscription() {
 async function enableNotifications() {
   if (!appEnv.worker || !("PushManager" in window) || !("Notification" in window)) {
     throw new Error(/iPhone|iPad/.test(navigator.userAgent)
-      ? "On iPhone, add Stellar to your Home Screen first (Share → Add to Home Screen), then open it from there."
+      ? "On iPhone, add Vormir to your Home Screen first (Share → Add to Home Screen), then open it from there."
       : "This browser can't receive notifications.");
   }
   const permission = await Notification.requestPermission();
@@ -3862,7 +3862,7 @@ const appSettings = (() => {
     <div class="app-settings-row">
       <button type="button" class="btn-secondary" id="set-push-toggle"></button>
       <button type="button" class="btn-ghost btn-sm" id="set-push-test" hidden>Send a test</button>
-      <button type="button" class="btn-secondary" id="set-install" hidden>Install Stellar</button>
+      <button type="button" class="btn-secondary" id="set-install" hidden>Install Vormir</button>
     </div>`;
   heading.parentNode.insertBefore(section, heading);
   return {
@@ -3882,7 +3882,7 @@ const ownKey = (() => {
   section.className = "own-key-settings";
   section.innerHTML = `
     <h3 class="settings-heading">Your own Gemini key</h3>
-    <p class="field-help">Add a free key from Google AI Studio (aistudio.google.com/apikey) and Stellar
+    <p class="field-help">Add a free key from Google AI Studio (aistudio.google.com/apikey) and Vormir
       uses it first for your messages, so the shared daily limit no longer applies to you.
       It is stored encrypted and never shown again.</p>
     <p class="field-help" id="set-key-state"></p>
@@ -3948,9 +3948,9 @@ async function refreshAppSettings() {
   const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
   appSettings.state.textContent = blocked && !sub
     ? "Notifications are blocked for this site; allow them in your browser's site settings."
-    : sub ? "Stellar notifies this device when a reply is ready or it is waiting for you - unless you are already looking at it."
-      : "Get a notification when a reply is ready, a scheduled task has run, or Stellar is waiting for your answer."
-        + (standalone ? "" : " You can also install Stellar as an app.");
+    : sub ? "Vormir notifies this device when a reply is ready or it is waiting for you - unless you are already looking at it."
+      : "Get a notification when a reply is ready, a scheduled task has run, or Vormir is waiting for your answer."
+        + (standalone ? "" : " You can also install Vormir as an app.");
 }
 
 if (appSettings) {

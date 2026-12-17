@@ -7,13 +7,13 @@
   if (!dialog || !before || !before.previousElementSibling) return;
 
   const MESSAGES = {
-    connected: ["GitHub is connected. Stellar can now work with the repositories you chose.", "ok"],
+    connected: ["GitHub is connected. Vormir can now work with the repositories you chose.", "ok"],
     installed: ["Your repository choice was saved on GitHub.", "ok"],
     denied: ["GitHub was not connected: the request was declined on GitHub.", "error"],
     expired: ["That GitHub sign-in link had expired. Press Connect GitHub again.", "error"],
     error: ["GitHub could not be connected. Try again in a minute.", "error"],
     busy: ["Too many tries. Wait a while, then connect GitHub again.", "error"],
-    unconfigured: ["GitHub is not set up on this Stellar yet.", "error"],
+    unconfigured: ["GitHub is not set up on this Vormir yet.", "error"],
   };
 
   const section = document.createElement("div");
@@ -53,16 +53,16 @@
     el.repos.hidden = !info.connected;
     el.disconnect.hidden = !(info.connected || info.needs_reconnect);
     if (!info.configured) {
-      el.state.textContent = "GitHub is not set up on this Stellar yet (an administrator adds Stellar's GitHub App).";
+      el.state.textContent = "GitHub is not set up on this Vormir yet (an administrator adds the GitHub App).";
     } else if (info.connected) {
-      el.state.textContent = `Connected as @${info.login}. Stellar can clone, push and open pull requests in the ` +
+      el.state.textContent = `Connected as @${info.login}. Vormir can clone, push and open pull requests in the ` +
         "repositories you chose, and asks you before anything that changes GitHub.";
     } else if (info.needs_reconnect) {
       el.state.textContent = `GitHub (@${info.login}) needs to be connected again.`;
       el.connect.textContent = "Connect again";
       el.connect.hidden = false;
     } else {
-      el.state.textContent = "Not connected. You sign in on github.com and choose which repositories Stellar may use.";
+      el.state.textContent = "Not connected. You sign in on github.com and choose which repositories Vormir may use.";
     }
   }
 
@@ -77,7 +77,7 @@
   }
 
   el.disconnect.addEventListener("click", async () => {
-    if (!window.confirm("Disconnect GitHub? Stellar stops using your repositories until you connect again.")) return;
+    if (!window.confirm("Disconnect GitHub? Vormir stops using your repositories until you connect again.")) return;
     el.disconnect.disabled = true;
     try {
       const res = await fetch("/api/github/disconnect", {

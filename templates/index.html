@@ -1,24 +1,24 @@
 {% extends "base.html" %}
-{% block title %}Stellar{% endblock %}
+{% block title %}Vormir{% endblock %}
 {# A fixed frame: only its panes scroll (see .app-page in main.css). #}
-{% block html_class %} class="app-page"{% endblock %}
+{% block html_class %} class="app-page vx"{% endblock %}
 
-{# The app wears Rishi's brand identity (2026-11-27): the #F6F6FF page, light scheme. #}
-{% block color_scheme %}<meta name="color-scheme" content="light">{% endblock %}
-{% block theme_color %}<meta name="theme-color" content="#F6F6FF">{% endblock %}
+{# Vormir (2026-12-17): the plum void of the logo, dark scheme. #}
+{% block color_scheme %}<meta name="color-scheme" content="dark">{% endblock %}
+{% block theme_color %}<meta name="theme-color" content="#110013">{% endblock %}
 
 {% block head %}
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='vormir/favicon.png') }}">
   {# The terminal library loads here only, not on the sign-in pages. #}
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/xterm.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='preview.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='operations.css') }}">
-  {# The identity kit (site-craft, identity/rishi), then Stellar's own layer on top. #}
+  {# The identity kit still provides the spinner, icons and tokens; Vormir's layer goes on top. #}
   <link rel="stylesheet" href="{{ url_for('static', filename='identity/fonts.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='identity/tokens.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='identity/palette.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='identity/brand.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='identity/orb.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='stellar.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vormir.css') }}">
 {% endblock %}
 
 {% block body %}
@@ -34,7 +34,7 @@
         <path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
       </svg>
     </button>
-    <span id="top-title" class="top-title">Stellar</span>
+    <span id="top-title" class="top-title">Vormir</span>
     <button type="button" id="top-new-chat" class="icon-btn" aria-label="New chat">
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
         <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
@@ -43,24 +43,44 @@
   </header>
   <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
 
-  {# The rail: a white glass panel. It shows the side of the current workspace
-     (Chat or Projects, switched in the top bar by stellar.js). #}
-  <aside id="sidebar" class="sidebar" aria-label="Stellar">
-    <div class="rail-top">
-      <a class="ln-brand" href="/" aria-label="Stellar home"><span class="ln-mark ln-orb-css" aria-hidden="true"></span>Stellar</a>
+  {# The title bar across the window, like a desktop app's (vormir.js). In the
+     installed app it is the window's own title bar (window-controls-overlay). #}
+  <header class="vx-bar">
+    <button type="button" id="vx-side-toggle" class="vx-ibtn" aria-label="Hide the sidebar"
+            aria-controls="sidebar" aria-expanded="true">
+      <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+        <rect x="3.5" y="4.5" width="17" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        <path d="M9.5 4.5v15" stroke="currentColor" stroke-width="1.6"/>
+      </svg>
+    </button>
+    <a class="vx-home" href="/" aria-label="Vormir home">
+      <img class="vx-home-mark" src="{{ url_for('static', filename='vormir/mark.png') }}" alt="" width="14" height="20">
+      <img class="vx-home-word" src="{{ url_for('static', filename='vormir/wordmark.png') }}" alt="Vormir" width="86" height="11">
+    </a>
+    <span class="vx-sep" aria-hidden="true">/</span>
+    <span class="vx-crumb" id="desk-title">New chat</span>
+    <span class="vx-grow"></span>
+    <div class="modes" role="tablist" aria-label="Workspace">
+      <button type="button" role="tab" class="is-on" aria-selected="true" data-mode="chat" data-tip="Chat">
+        <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-chat"/></svg><span class="sr-only">Chat</span>
+      </button>
+      <button type="button" role="tab" aria-selected="false" data-mode="projects" data-tip="Projects">
+        <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-code"/></svg><span class="sr-only">Projects</span>
+      </button>
     </div>
+  </header>
 
-    <button id="new-chat" class="ln-btn is-sm rail-new" type="button">
-      <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-plus"/></svg><span>New chat</span>
+  <aside id="sidebar" class="sidebar" aria-label="Vormir">
+    <button id="new-chat" class="vx-new" type="button">
+      <span class="vx-new-dot" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="12" height="12"><path d="M12 6v12M6 12h12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+      </span><span>New chat</span>
     </button>
 
-    {# Chat: talk to Stellar. The chat list stays in view (main.js fills it). #}
+    {# Chat: talk to Vormir. The chat list stays in view (main.js fills it). #}
     <div class="rail-mode rail-chat">
       <nav class="side-nav" aria-label="Chat">
-        <span class="nav-pill" aria-hidden="true"></span>
-        <button id="nav-home" class="side-link" type="button">
-          <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-home"/></svg><span>Home</span>
-        </button>
+        <button id="nav-home" class="side-link" type="button" hidden>Home</button>
         <button id="nav-scheduled" class="side-link" type="button">
           <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-clock"/></svg><span>Scheduled</span>
         </button>
@@ -68,17 +88,16 @@
           <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-grid"/></svg><span>Tools</span>
         </button>
       </nav>
-      <p class="rail-label">Chats</p>
+      <p class="rail-label">Recents</p>
       {# Filled by main.js from GET /api/chats. #}
       <nav class="chat-nav" aria-label="Your chats">
         <ul id="chat-list" class="chat-list"></ul>
       </nav>
     </div>
 
-    {# Projects: what Stellar builds and hosts. #}
+    {# Projects: what Vormir builds and hosts. #}
     <div class="rail-mode rail-projects">
       <nav class="side-nav" aria-label="Projects">
-        <span class="nav-pill" aria-hidden="true"></span>
         <button id="nav-deploy" class="side-link" type="button" data-panel="deploy" aria-controls="side-panel" aria-expanded="false">
           <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-rocket"/></svg><span>Your projects</span>
         </button>
@@ -93,19 +112,18 @@
           <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-folder"/></svg><span>Files</span>
         </button>
       </nav>
-      <p class="rail-note">Everything Stellar builds and hosts lives here. Open <b>Your projects</b> to wake, preview, roll back or delete an app.</p>
     </div>
 
-    {# The account, with the live service status under the name (operations.js). #}
+    {# The account; the live service status is the dot on the avatar (operations.js). #}
     <div class="sidebar-foot rail-foot">
       <div class="user-menu-wrap">
         <button id="user-btn" class="user-btn me" type="button"
                 aria-haspopup="menu" aria-expanded="false" aria-controls="user-menu">
-          <span class="avatar" id="avatar" aria-hidden="true"></span>
-          <span class="me-text">
-            <b class="user-name">{{ display_name }}</b>
-            <small class="system-card" id="runtime-system-card"><span class="system-dot ln-dot" aria-hidden="true"></span><span id="runtime-system-state">Checking services…</span></small>
+          <span class="vx-avatar-wrap">
+            <span class="avatar" id="avatar" aria-hidden="true"></span>
+            <small class="system-card" id="runtime-system-card"><span class="system-dot ln-dot" aria-hidden="true"></span><span id="runtime-system-state" class="sr-only">Checking services…</span></small>
           </span>
+          <span class="me-text"><b class="user-name">{{ display_name }}</b></span>
           <span id="runtime-system-detail" class="sr-only">Checking available features.</span>
         </button>
         <div id="user-menu" class="menu user-menu" role="menu" hidden>
@@ -120,13 +138,13 @@
           </form>
         </div>
       </div>
-      <button id="nav-settings" class="ibtn" type="button" aria-label="Settings">
+      <button id="nav-settings" class="vx-ibtn" type="button" aria-label="Settings">
         <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-settings"/></svg>
       </button>
     </div>
   </aside>
 
-  {# Opens beside the sidebar from Chat, Deploy, Files and Tools (look.js). #}
+  {# Opens beside the sidebar from Deploy, Files and Tools (look.js). #}
   <aside id="side-panel" class="side-panel" aria-labelledby="side-panel-title" hidden>
     <div class="side-panel-head">
       <h2 id="side-panel-title" class="side-panel-title">Chats</h2>
@@ -142,20 +160,6 @@
   </aside>
 
   <main class="chat" id="main" data-user-name="{{ display_name }}">
-    {# The desktop top bar: where you are, and the workspace switch (stellar.js). #}
-    <div class="deskbar">
-      <span class="desk-title" id="desk-title">Home</span>
-      <div class="modes" role="tablist" aria-label="Workspace">
-        <span class="modes-pill" aria-hidden="true"></span>
-        <button type="button" role="tab" class="is-on" aria-selected="true" data-mode="chat" data-tip="Chat">
-          <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-chat"/></svg><span class="sr-only">Chat</span>
-        </button>
-        <button type="button" role="tab" aria-selected="false" data-mode="projects" data-tip="Projects">
-          <svg class="ln-i is-sm" aria-hidden="true"><use href="{{ ICONS }}#i-code"/></svg><span class="sr-only">Projects</span>
-        </button>
-      </div>
-      <span class="desk-end" aria-hidden="true"></span>
-    </div>
     <div id="runtime-notice" class="runtime-notice" role="status" hidden></div>
 
     {# A log: screen readers read it in order. Streaming text is not
@@ -202,7 +206,7 @@
       <div class="composer-card">
         <div id="attach-tray" class="attach-tray" hidden></div>
         <label for="input" class="sr-only">Message</label>
-        <textarea id="input" rows="1" placeholder="Ask Stellar anything…" aria-describedby="composer-hint"></textarea>
+        <textarea id="input" rows="1" placeholder="Ask Vormir anything…" aria-describedby="composer-hint"></textarea>
         <div class="composer-row">
           <button type="button" id="attach" class="composer-icon composer-attach"
                   title="Attach files (or drop them anywhere, or paste)" aria-label="Attach files">
@@ -321,7 +325,7 @@
         <option value="gemini">Gemini API (default)</option>
         <option value="agy">Helios (agentic)</option>
       </select>
-      <p id="set-provider-help" class="field-help">Helios answers with Stellar's agentic backend, with its own tools, running on the server.</p>
+      <p id="set-provider-help" class="field-help">Helios answers with Vormir's agentic backend, with its own tools, running on the server.</p>
     </div>
 
     <label for="set-model" class="field-label">Model</label>
@@ -335,7 +339,7 @@
     </div>
     <p id="set-status" class="settings-status" role="status"></p>
 
-    <h3 class="settings-heading">What Stellar remembers about you</h3>
+    <h3 class="settings-heading">What Vormir remembers about you</h3>
     <ul id="set-memory" class="settings-list"></ul>
 
     <h3 class="settings-heading">Scheduled tasks</h3>
@@ -366,8 +370,7 @@
 <script src="{{ url_for('static', filename='preview.js') }}"></script>
 <script src="{{ url_for('static', filename='operations.js') }}"></script>
 <script src="{{ url_for('static', filename='identity/brand.js') }}"></script>
-<script src="{{ url_for('static', filename='identity/orb.js') }}"></script>
-<script src="{{ url_for('static', filename='stellar.js') }}"></script>
+<script src="{{ url_for('static', filename='vormir.js') }}"></script>
 <script src="{{ url_for('static', filename='progress.js') }}"></script>
 <script src="{{ url_for('static', filename='github-settings.js') }}"></script>
 {% endblock %}
