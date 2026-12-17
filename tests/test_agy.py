@@ -151,7 +151,7 @@ class AgyProvider(unittest.TestCase):
         # preamble, and AGY ran in the per-chat workspace, never the Stellar tree.
         print_arg = next(c for c in captured["cmd"] if c.startswith("--print="))
         self.assertTrue(print_arg.endswith("Hello there"))
-        self.assertIn("You are Stellar", print_arg)
+        self.assertIn("You are Vormir", print_arg)
         self.assertIn("agy_ws", captured["cwd"])
         self.assertNotIn("--conversation", captured["cmd"])
 
@@ -184,6 +184,9 @@ class AgyProvider(unittest.TestCase):
         self.assertEqual(starts[0]["name"], "run_command")
         self.assertIn("ls -la", starts[0]["status"])
         self.assertEqual(len(ends), 1)
+        self.assertEqual(starts[0]["title"], "Ran a command")
+        self.assertEqual(ends[0]["detail"], "ls -la")
+        self.assertRegex(ends[0]["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         with self.app.app_context():
             row = A.get_db().execute(
                 "SELECT tool_name, result FROM tool_calls WHERE chat_id=1").fetchone()
@@ -269,6 +272,54 @@ class AgyProvider(unittest.TestCase):
         # An unknown or suffix-less name falls back to high, never empty.
         self.assertEqual(A._agy_effort_for("some-other-model"), "high")
         self.assertEqual(A._agy_effort_for(""), "high")
+
+
+class AgyStepRows(unittest.TestCase):
+    """The title and detail each Helios step shows as a row in the conversation."""
+
+    def test_known_tool_gets_a_plain_title_and_its_main_argument(self):
+        s = A._tool_summary("run_command", {"CommandLine": "npm   test\n--watch"})
+        self.assertEqual(s, {"title": "Ran a command", "detail": "npm test --watch"})
+
+    def test_connector_tools_lose_their_server_prefix(self):
+        s = A._tool_summary("mcp_vormir_browser_navigate", {"url": "https://example.org"})
+        self.assertEqual(s["title"], "Opened a page in Browser")
+        self.assertEqual(s["detail"], "https://example.org")
+
+    def test_unknown_tool_is_humanised(self):
+        self.assertEqual(A._tool_summary("make_slides", {})["title"], "Make slides")
+
+    def test_server_secrets_in_the_detail_are_redacted(self):
+        with patch.object(A, "_secret_values", return_value=("sk-server-key-123456",)):
+            s = A._tool_summary("run_command", {"CommandLine": "curl -H 'Bearer sk-server-key-123456'"})
+        self.assertNotIn("sk-server-key-123456", s["detail"])
+        self.assertIn("[redacted]", s["detail"])
+
+
+class AgyConnectors(unittest.TestCase):
+    """Helios is told about the desktop app's connectors only while the app runs."""
+
+    def turn_prompt(self, env):
+        case = AgyProvider("test_streams_text_and_saves_the_reply")
+        case.setUp()
+        try:
+            cid = "conv-conn"
+            with patch.dict("os.environ", env):
+                _, captured = case.run_turn([init(cid), delta(cid, 1, "ok", done=True), result(cid, response="ok")])
+        finally:
+            case.tearDown()
+        return captured["cmd"], next(c for c in captured["cmd"] if c.startswith("--print="))
+
+    def test_no_connector_note_outside_the_desktop_app(self):
+        cmd, prompt = self.turn_prompt({"VORMIR_MCP_URL": ""})
+        self.assertNotIn("connectors", prompt)
+        self.assertNotIn("--settings", cmd)
+
+    def test_connector_note_in_the_desktop_app(self):
+        cmd, prompt = self.turn_prompt({"VORMIR_MCP_URL": "http://127.0.0.1:9/mcp"})
+        self.assertIn("browser_*", prompt)
+        self.assertTrue(prompt.endswith("Hello there"))
+        self.assertNotIn("--settings", cmd)
 
 
 class AgyGating(unittest.TestCase):

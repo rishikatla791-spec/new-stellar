@@ -1,565 +1,599 @@
-/* Vormir (2026-12-17): the app in the logo's world.
-   Loads last, over main.css + look.css + the identity kit (fonts, tokens, palette, brand). Every rule is
-   scoped to html.vx so nothing else changes.
+/* Vormir (2026-12-18): the desktop reference, built as it is.
+   Loads last, over main.css + look.css + the identity kit; every rule is scoped to html.vx.
 
-   Taken from the logo (static/vormir/mark.png, wordmark.png, cut from the master):
-     void   #110013  the plum-black the logo stands in (sampled), the whole window
-     stone  #A99BB5  the obelisks' lilac stone: secondary text, icons
-     ribbon #B9A3CF  the lavender ribbon: links, the rim that orbits the chat bar
-     ember  #FF7A3D  the Soul Stone: one small glowing point at a time, never text
-     ivory  #ECDFCA  the wordmark: the send button
-   Taken from the desktop reference (8x): a near-black window lit by a violet glow rising from the bottom
-   edge, a thin title bar, small type (13-15px), one centred column, plain replies, dark pill for the
-   user's turn, the bar at the bottom with attach on the left and the model on the right beneath it. */
-
-@property --vx-a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+   The reference is a 1600x900 window (a 1920x1080 screen at 120%), so its pixels are CSS pixels here:
+     - a 32px title bar: sidebar toggle, the app and the open chat on the left; a workspace button,
+       "Up to date", the connectors and the window's own controls on the right
+     - black from the top, lit from the bottom edge by a violet glow across the whole width
+     - one 772px column; 13px text on 19px lines; plain replies, bold lead-ins
+     - the user's turn: a dark indigo pill on the right with a small mark under it
+     - a run of work as one row: icon with a status dot, bold title, grey one-line summary,
+       "Finished 7:32 pm >" at the right
+     - the bar at the bottom (772 x 41, translucent over the glow), attach under it on the left and the
+       model and the mode under it on the right; a minimap of ticks at the left edge; a thin scrollbar
+   Only the logo is Vormir's: its mark in the title bar, its ember on the model's spark. */
 
 html.vx {
   color-scheme: dark;
-  --vx-void: #110013;
-  --vx-side: #150818;
-  --vx-raise: #1c0f22;
-  --vx-raise-2: #241629;
-  --vx-line: rgb(232 214 255 / .075);
-  --vx-line-2: rgb(232 214 255 / .13);
-  --vx-ink: #F3ECF5;
-  --vx-text: #DED4E4;
-  --vx-stone: #A99BB5;
-  --vx-faint: #7E7189;
-  --vx-ribbon: #B9A3CF;
-  --vx-violet: 139 104 255;
+  --vx-void: #000;
+  --vx-side: #060509;
+  --vx-raise: #121118;
+  --vx-raise-2: #1a1922;
+  --vx-line: rgb(255 255 255 / .07);
+  --vx-line-2: rgb(255 255 255 / .12);
+  --vx-ink: #fff;
+  --vx-text: #E6E6EB;
+  --vx-stone: #B4B3BF;
+  --vx-faint: #85839A;
+  --vx-lilac: #A9A4D6;
+  --vx-pill: #26223F;
+  --vx-glow: 110 123 244;
   --vx-ember: #FF7A3D;
-  --vx-ivory: #ECDFCA;
-  --vx-ok: #7FD3A8;
-  --vx-bad: #FF8A93;
-  --vx-side-w: 264px;
-  --vx-bar-h: 44px;
-  --vx-col: 768px;
+  --vx-green: #4CC072;
+  --vx-ok: #2FD07A;
+  --vx-bad: #FF6B76;
+  --vx-side-w: 260px;
+  --vx-bar-h: 32px;
+  --vx-col: 772px;
+  --vx-br-w: clamp(420px, 42vw, 820px);
   --vx-ease: cubic-bezier(.16, 1, .3, 1);
-  --vx-font: "Inter", "Segoe UI Variable Text", system-ui, sans-serif;
+  --vx-font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 
-  /* the old names main.css, look.css and the identity kit read, mapped to Vormir */
+  /* the names main.css, look.css and the identity kit read */
   --bg: var(--vx-void); --bg-raised: var(--vx-raise); --bg-input: var(--vx-raise); --bg-hover: rgb(255 255 255 / .05);
-  --border: var(--vx-line-2); --text: var(--vx-ink); --text-dim: var(--vx-stone);
-  --accent: var(--vx-ribbon); --accent-ink: #160719; --link: #CDB8F2; --user-bg: rgb(255 255 255 / .065);
-  --danger: var(--vx-bad); --danger-bg: #6E1B2C; --success: var(--vx-ok); --warn: #F2B278;
+  --border: var(--vx-line-2); --text: var(--vx-text); --text-dim: var(--vx-stone);
+  --accent: #8E92F5; --accent-ink: #0B0A1A; --link: #9EA6FF; --user-bg: var(--vx-pill);
+  --danger: var(--vx-bad); --danger-bg: #5A1620; --success: var(--vx-ok); --warn: #F2B278;
   --font: var(--vx-font); --display: var(--vx-font); --heading: var(--vx-font);
   --ink: var(--vx-ink); --ink-body: var(--vx-text); --ink-soft: var(--vx-stone); --ink-faint: var(--vx-faint);
-  --line: var(--vx-line); --line-strong: var(--vx-line-2); --line-loud: rgb(232 214 255 / .22);
-  --brand: var(--vx-ribbon); --brand-hover: #CDBBE0; --brand-press: #A48DBD; --brand-text: #CDB8F2;
-  --brand-soft: rgb(185 163 207 / .12); --spark: var(--vx-ember);
-  --ok: var(--vx-ok); --ok-soft: rgb(127 211 168 / .14); --bad: var(--vx-bad); --bad-soft: rgb(255 138 147 / .12);
+  --line: var(--vx-line); --line-strong: var(--vx-line-2); --line-loud: rgb(255 255 255 / .2);
+  --brand: #8E92F5; --brand-hover: #A3A7FA; --brand-press: #7479E6; --brand-text: #AEB3FF;
+  --brand-soft: rgb(142 146 245 / .12); --spark: var(--vx-ember);
+  --ok: var(--vx-ok); --ok-soft: rgb(47 208 122 / .14); --bad: var(--vx-bad); --bad-soft: rgb(255 107 118 / .12);
   --warn-soft: rgb(242 178 120 / .12);
   --font-text: var(--vx-font); --font-display: var(--vx-font);
-  --glass-line: var(--vx-line); --hairline-top: rgb(255 255 255 / .06);
+  --glass-line: var(--vx-line); --hairline-top: rgb(255 255 255 / .05);
 
-  height: 100%; background: var(--vx-void); color: var(--vx-text); scrollbar-color: rgb(185 163 207 / .22) transparent;
+  height: 100%; background: var(--vx-void); color: var(--vx-text);
+  scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .32) transparent;
 }
 html.vx body {
-  background: var(--vx-void); color: var(--vx-text);
-  font: 400 14.5px/1.6 var(--vx-font); letter-spacing: -.003em; -webkit-font-smoothing: antialiased;
+  background: transparent; color: var(--vx-text);   /* the light (body::before) sits under it, over the html's black */
+  font: 400 13px/19px var(--vx-font); letter-spacing: 0; -webkit-font-smoothing: antialiased;
 }
-html.vx ::selection { background: rgb(185 163 207 / .32); color: #fff; }
-html.vx :focus-visible { outline: 1.5px solid var(--vx-ribbon); outline-offset: 2px; }
+html.vx ::selection { background: rgb(142 146 245 / .38); color: #fff; }
+html.vx :focus-visible { outline: 1.5px solid #8E92F5; outline-offset: 2px; }
 html.vx .sr-only { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 html.vx .ln-i { display: block; width: 16px; height: 16px; }
-html.vx svg:not(.ln-i) { display: inline-block; vertical-align: middle; }
+html.vx svg:not(.ln-i) { display: inline-block; vertical-align: middle; flex: none; }
+html.vx [hidden] { display: none !important; }
 
-/* ------------------------------------------------------------------ 1. the frame */
+/* ------------------------------------------------------------------ 1. the frame and its light */
 html.vx .app {
-  position: relative; isolation: isolate; background: var(--vx-void);
+  position: relative; isolation: isolate; background: transparent;
   grid-template-columns: var(--vx-side-w) minmax(0, 1fr);
   grid-template-rows: var(--vx-bar-h) minmax(0, 1fr);
   grid-template-areas: "bar bar" "side main";
-  transition: grid-template-columns .42s var(--vx-ease);
+  transition: grid-template-columns .36s var(--vx-ease);
 }
 html.vx .app.is-collapsed { --vx-side-w: 0px; }
-html.vx .app.preview-open { grid-template-columns: var(--vx-side-w) minmax(320px, 1fr) minmax(380px, 1fr); grid-template-areas: "bar bar bar" "side main preview"; }
+html.vx .app.vx-browser-open { grid-template-columns: var(--vx-side-w) minmax(380px, 1fr) var(--vx-br-w); grid-template-areas: "bar bar bar" "side main browser"; }
+html.vx .app.preview-open { grid-template-columns: var(--vx-side-w) minmax(340px, 1fr) minmax(380px, 1fr); grid-template-areas: "bar bar bar" "side main preview"; }
 html.vx .app::before, html.vx .brand-corner { display: none !important; }
 html.vx .topbar { display: none; }
 
-/* the title bar: toggle, the mark and wordmark, the open chat; the workspace switch at the right */
-html.vx .vx-bar {
-  grid-area: bar; position: relative; z-index: 20; display: flex; align-items: center; gap: 6px;
-  height: var(--vx-bar-h); padding: 0 12px 0 10px; min-width: 0;
-  -webkit-app-region: drag; app-region: drag; user-select: none;
-}
-html.vx .vx-bar button, html.vx .vx-bar a { -webkit-app-region: no-drag; app-region: no-drag; }
-html.vx .vx-ibtn {
-  display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px;
-  background: none; color: var(--vx-stone); cursor: pointer;
-  transition: background-color .18s, color .18s, transform .12s;
-}
-html.vx .vx-ibtn:hover { background: rgb(255 255 255 / .06); color: var(--vx-ink); }
-html.vx .vx-ibtn:active { transform: scale(.94); }
-html.vx .vx-home { display: inline-flex; align-items: center; gap: 9px; margin-left: 4px; padding: 4px 6px; border-radius: 8px; text-decoration: none; }
-html.vx .vx-home:hover { background: rgb(255 255 255 / .04); }
-html.vx .vx-home-mark { display: block; width: auto; height: 20px; filter: drop-shadow(0 0 6px rgb(255 122 61 / .25)); }
-html.vx .vx-home-word { display: block; width: auto; height: 10px; opacity: .92; }
-html.vx .vx-sep { color: rgb(169 155 181 / .45); font-size: 13px; }
-html.vx .vx-crumb {
-  min-width: 0; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font: 500 13px/1 var(--vx-font); color: var(--vx-text); padding-left: 2px;
-}
-html.vx .vx-grow { flex: 1; align-self: stretch; }
-
-html.vx .modes { position: relative; display: flex; gap: 2px; padding: 0; background: none; box-shadow: none; }
-html.vx .modes-pill { display: none; }
-html.vx .modes button {
-  position: relative; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px;
-  background: none; color: var(--vx-faint); cursor: pointer; transition: background-color .18s, color .18s;
-}
-html.vx .modes button:hover { color: var(--vx-ink); background: rgb(255 255 255 / .05); }
-html.vx .modes button.is-on { color: var(--vx-ink); background: rgb(255 255 255 / .07); }
-html.vx .modes button[data-tip]::after {
-  content: attr(data-tip); position: absolute; top: calc(100% + 8px); right: 0; padding: 5px 9px; border-radius: 7px;
-  font: 500 12px/1 var(--vx-font); color: var(--vx-ink); background: var(--vx-raise-2); box-shadow: 0 0 0 1px var(--vx-line-2), 0 12px 30px -10px #000;
-  white-space: nowrap; pointer-events: none; opacity: 0; translate: 0 -3px; transition: opacity .16s, translate .16s;
-}
-html.vx .modes button[data-tip]:hover::after { opacity: 1; translate: 0 0; }
-
-/* in the installed app, the bar is the window's own title bar (native controls sit at its right) */
-@media (display-mode: window-controls-overlay) {
-  html.vx .vx-bar { padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 8px); }
-}
-
-/* ------------------------------------------------------------------ 2. the sidebar */
-html.vx .sidebar {
-  grid-area: side; position: relative; z-index: 3; display: flex; flex-direction: column; gap: 2px; min-height: 0; min-width: 0;
-  margin: 0; padding: 6px 10px 10px; border: 0; border-radius: 0; overflow: hidden;
-  background: transparent; box-shadow: none; backdrop-filter: none;
-  transition: opacity .3s var(--vx-ease), visibility .42s;
-}
-html.vx .app.is-collapsed .sidebar { opacity: 0; visibility: hidden; padding-inline: 0; }
-html.vx .sidebar > * { min-width: calc(var(--vx-side-w-open, 264px) - 20px); }
-
-html.vx .vx-new {
-  display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; margin: 0 0 6px; padding: 0 8px;
-  border: 0; border-radius: 9px; background: none; color: var(--vx-ink); cursor: pointer;
-  font: 500 13.5px/1 var(--vx-font); text-align: left; transition: background-color .18s;
-}
-html.vx .vx-new:hover { background: rgb(255 255 255 / .05); }
-html.vx .vx-new.is-on { background: none; }
-/* the Soul Stone: the one warm point in the window */
-html.vx .vx-new-dot {
-  display: grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 50%; color: #2A0B05;
-  background: radial-gradient(circle at 38% 32%, #FFC49A 0%, #FF8A4C 34%, #E2521C 72%, #9F2E0C 100%);
-  box-shadow: 0 0 0 1px rgb(255 170 120 / .25), 0 0 14px -2px rgb(255 122 61 / .75);
-  transition: transform .3s var(--vx-ease), box-shadow .3s;
-}
-html.vx .vx-new:hover .vx-new-dot { transform: rotate(90deg); box-shadow: 0 0 0 1px rgb(255 170 120 / .35), 0 0 20px 0 rgb(255 122 61 / .8); }
-
-html.vx .rail-mode { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; }
-html.vx .app[data-mode="chat"] .rail-projects, html.vx .app[data-mode="projects"] .rail-chat { display: none; }
-html.vx .side-nav { position: relative; display: grid; gap: 1px; padding: 0; }
-html.vx .nav-pill { display: none; }
-html.vx .side-link {
-  position: relative; display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 9px;
-  border: 0; border-radius: 9px; background: none; cursor: pointer;
-  color: var(--vx-stone); font: 450 13.5px/1 var(--vx-font); text-align: left; transition: background-color .18s, color .18s;
-}
-html.vx .side-link .ln-i { color: var(--vx-faint); transition: color .18s; }
-html.vx .side-link:hover { color: var(--vx-ink); background: rgb(255 255 255 / .045); }
-html.vx .side-link:hover .ln-i { color: var(--vx-stone); }
-html.vx .side-link.is-on, html.vx .side-link[aria-expanded="true"], html.vx #btn-terminal-toggle[aria-expanded="true"] {
-  color: var(--vx-ink); background: rgb(255 255 255 / .07); border-color: transparent;
-}
-html.vx .side-link.is-on .ln-i, html.vx .side-link[aria-expanded="true"] .ln-i { color: var(--vx-ribbon); }
-html.vx .side-link::before { display: none !important; }
-
-html.vx .rail-label { margin: 18px 0 4px; padding: 0 9px; font: 500 12px/1 var(--vx-font); letter-spacing: 0; text-transform: none; color: var(--vx-faint); }
-html.vx .rail-note { display: none; }
-
-html.vx .sidebar .chat-nav { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 0 4px 8px; scrollbar-width: thin; scrollbar-color: transparent transparent; }
-html.vx .sidebar .chat-nav:hover { scrollbar-color: rgb(185 163 207 / .2) transparent; }
-html.vx .sidebar .chat-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
-html.vx .sidebar .chat-item { position: relative; display: flex; align-items: center; border-radius: 9px; background: none; transition: background-color .18s; }
-html.vx .sidebar .chat-item:hover { background: rgb(255 255 255 / .045); }
-html.vx .sidebar .chat-item.active { background: rgb(255 255 255 / .075); box-shadow: none; }
-html.vx .sidebar .chat-open {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 4px 0 9px;
-  border: 0; background: none; cursor: pointer; color: var(--vx-stone); font: 400 13.5px/1 var(--vx-font); text-align: left;
-}
-html.vx .sidebar .chat-open > span, html.vx .sidebar .chat-open .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-html.vx .sidebar .chat-item:hover .chat-open, html.vx .sidebar .chat-open[aria-current="page"] { color: var(--vx-ink); }
-html.vx .sidebar .gen-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--vx-ember); box-shadow: 0 0 8px var(--vx-ember); }
-html.vx .sidebar .chat-more { width: 26px; height: 26px; margin-right: 3px; border: 0; border-radius: 7px; background: none; color: var(--vx-faint); }
-html.vx .sidebar .chat-more:hover { background: rgb(255 255 255 / .07); color: var(--vx-ink); }
-html.vx .sidebar .chat-list-empty { margin: 2px 9px; font-size: 13px; color: var(--vx-faint); }
-
-/* the account */
-html.vx .sidebar-foot, html.vx .rail-foot {
-  position: static; display: flex; align-items: center; gap: 2px; margin: 0; padding: 8px 0 0; border: 0; border-top: 1px solid var(--vx-line);
-}
-html.vx .rail-foot .user-menu-wrap { flex: 1; min-width: 0; }
-html.vx .user-btn.me {
-  display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; padding: 5px 6px; border: 0; border-radius: 10px; background: none;
-  color: var(--vx-ink); text-align: left; cursor: pointer; transition: background-color .18s;
-}
-html.vx .user-btn.me:hover, html.vx .user-btn.me[aria-expanded="true"] { background: rgb(255 255 255 / .05); }
-html.vx .vx-avatar-wrap { position: relative; flex: none; }
-html.vx .sidebar .avatar {
-  width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 50%;
-  font: 600 11px/1 var(--vx-font); letter-spacing: .02em; color: #1A0A1E;
-  background: linear-gradient(150deg, #E4D6F0, #B9A3CF 55%, #8E77A8); box-shadow: inset 0 1px 0 rgb(255 255 255 / .4);
-}
-html.vx .me-text { display: grid; min-width: 0; }
-html.vx .me-text .user-name { font: 500 13px/1.2 var(--vx-font); color: var(--vx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-html.vx .sidebar .system-card {
-  position: absolute; right: -1px; bottom: -1px; display: block; width: 10px; height: 10px; padding: 0; border: 0;
-  border-radius: 50%; background: var(--vx-void); box-shadow: none;
-}
-html.vx .sidebar .system-dot { position: absolute; inset: 2px; width: auto; height: auto; border-radius: 50%; background: var(--vx-ok); box-shadow: none; }
-html.vx .sidebar .system-card.is-down .system-dot, html.vx .sidebar .system-card.is-limited .system-dot { background: #F2B278; }
-html.vx .system-pulse { display: none; }
-html.vx .rail-foot .user-menu { bottom: calc(100% + 6px); left: 0; right: auto; width: 220px; }
-
-/* ------------------------------------------------------------------ 3. the void: the main pane and its horizon */
-html.vx .chat { grid-area: main; position: relative; isolation: isolate; padding: 0; overflow: hidden; }
-/* the glow rising from the bottom edge across the whole window (as in the reference), centred under the
-   conversation, in the logo's lavender with the Soul Stone's warmth at its heart; grain so it never bands */
-html.vx .app::after {
-  --vx-cx: calc(var(--vx-side-w) + (100% - var(--vx-side-w)) / 2);
-  content: ""; position: absolute; z-index: -1; left: 0; right: 0; bottom: 0; height: 62%; pointer-events: none;
+/* Black from the top; from about a fifth of the way down, a violet light rises to the bottom edge, the
+   whole width (sampled from the reference: #06030b at 1/3, #1a133e at 2/3, #4631a8 near the bar,
+   #707bee at the edge). A faint violet in the two top corners. */
+html.vx body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background:
-    url("vormir/grain.png"),
-    radial-gradient(22% 16% at var(--vx-cx) 100%, rgb(255 150 96 / .26), transparent 75%),
-    radial-gradient(48% 34% at var(--vx-cx) 100%, rgb(196 168 255 / .55), transparent 72%),
-    radial-gradient(80% 70% at var(--vx-cx) 104%, rgb(var(--vx-violet) / .42), transparent 72%),
-    radial-gradient(130% 100% at var(--vx-cx) 110%, rgb(86 52 196 / .32), transparent 75%);
-  background-size: 160px 160px, auto, auto, auto, auto;
-  -webkit-mask-image: linear-gradient(to top, #000 0%, rgb(0 0 0 / .8) 30%, transparent 100%);
-          mask-image: linear-gradient(to top, #000 0%, rgb(0 0 0 / .8) 30%, transparent 100%);
-  transform-origin: 50% 100%; animation: vx-breathe 9s ease-in-out infinite alternate;
+    radial-gradient(38% 26% at 0% 0%, rgb(58 38 150 / .32), transparent 72%),
+    radial-gradient(38% 26% at 100% 0%, rgb(58 38 150 / .26), transparent 72%),
+    radial-gradient(70% 22% at 50% 102%, rgb(120 134 250 / .32), transparent 80%),
+    linear-gradient(to top,
+      #707BEE 0%, #6160E7 4%, #543DC7 7.5%, #4631A8 11%, #3B2789 14.5%, #281A61 22%,
+      #1A133E 33%, #110C2C 44%, #0A0720 55%, #05030C 66%, #000 79%);
 }
-@keyframes vx-breathe { from { opacity: .84; transform: scaleY(.96); } to { opacity: 1; transform: scaleY(1.04); } }
 
 html.vx .runtime-notice {
-  align-self: center; width: fit-content; max-width: min(100% - 48px, 680px); margin: 2px auto 6px; padding: 6px 12px; border: 0;
+  align-self: center; width: fit-content; max-width: min(100% - 48px, 680px); margin: 4px auto; padding: 5px 12px; border: 0;
   border-radius: 999px; background: rgb(242 178 120 / .08); color: #E9B98D; font-size: 12px; line-height: 1.4;
   box-shadow: inset 0 0 0 1px rgb(242 178 120 / .14);
 }
 
+/* ------------------------------------------------------------------ 2. the title bar */
+html.vx .vx-bar {
+  grid-area: bar; position: relative; z-index: 30; display: flex; align-items: center; gap: 2px;
+  height: var(--vx-bar-h); padding: 0 0 0 8px; min-width: 0; user-select: none;
+  -webkit-app-region: drag; app-region: drag;
+}
+html.vx .vx-bar button, html.vx .vx-bar a, html.vx .vx-bar input { -webkit-app-region: no-drag; app-region: no-drag; }
+html.vx .vx-tb {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 24px; min-width: 24px; padding: 0 5px;
+  border: 0; border-radius: 6px; background: none; color: #CFCED8; cursor: default;
+  font: 600 11.5px/1 var(--vx-font); white-space: nowrap; transition: background-color .15s, color .15s;
+}
+html.vx .vx-tb:hover { background: rgb(255 255 255 / .08); color: #fff; }
+html.vx .vx-tb:active { background: rgb(255 255 255 / .12); }
+html.vx .vx-tb-label { padding: 0 6px; color: #ECEBF2; }
+html.vx #vx-side-toggle { margin-right: 6px; }
+html.vx #vx-workspace[aria-pressed="true"] { color: #fff; background: rgb(255 255 255 / .1); }
+
+html.vx .vx-home { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 5px; border-radius: 6px; text-decoration: none; }
+html.vx .vx-home:hover { background: rgb(255 255 255 / .06); }
+html.vx .vx-home-mark { display: block; width: auto; height: 14px; filter: drop-shadow(0 0 5px rgb(255 122 61 / .35)); }
+html.vx .vx-home-name { font: 500 12.5px/1 var(--vx-font); color: var(--vx-lilac); }
+html.vx .vx-sep { margin: 0 7px; color: #6B6880; font: 400 13px/1 var(--vx-font); }
+html.vx .vx-crumb-ico { color: #BDBBCB; margin-right: 6px; }
+html.vx .vx-crumb {
+  min-width: 0; max-width: 48ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 700 12.5px/1 var(--vx-font); color: #fff;
+}
+html.vx .vx-grow { flex: 1; align-self: stretch; }
+html.vx .vx-status { margin-left: 6px; }
+html.vx .vx-status.is-checking svg { animation: vx-spin .9s linear infinite; }
+html.vx .vx-status.is-behind { color: #FFC98A; }
+@keyframes vx-spin { to { transform: rotate(360deg); } }
+
+/* the connectors: an app icon and its name, as in the reference */
+html.vx .vx-connectors { display: flex; align-items: center; gap: 6px; margin-left: 10px; }
+html.vx .vx-conn { gap: 6px; }
+html.vx .vx-conn-ico {
+  position: relative; display: grid; place-items: center; width: 14px; height: 14px; border-radius: 4px; color: #fff;
+  transition: filter .2s, opacity .2s;
+}
+html.vx .vx-conn-ico.is-desk { background: linear-gradient(160deg, #2FAE78, #18704B); }
+html.vx .vx-conn-ico.is-web { background: linear-gradient(160deg, #7C86FF, #4B4FD6); }
+html.vx .vx-conn[data-conn="desktop"][aria-pressed="false"] .vx-conn-ico { filter: grayscale(1) brightness(.85); opacity: .8; }
+html.vx .vx-conn[data-conn="desktop"][aria-pressed="true"] .vx-conn-ico::after {
+  content: ""; position: absolute; right: -2px; bottom: -2px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--vx-ok); box-shadow: 0 0 0 1.5px #000;
+}
+html.vx .vx-conn.is-acting .vx-conn-ico { animation: vx-act .9s ease-in-out infinite alternate; }
+@keyframes vx-act { to { box-shadow: 0 0 0 3px rgb(47 208 122 / .35), 0 0 12px rgb(47 208 122 / .6); } }
+html.vx .vx-conn[aria-pressed="true"] { color: #fff; }
+
+/* the window's own controls (desktop app) */
+html.vx .vx-winctl { display: flex; align-self: stretch; margin-left: 14px; }
+html.vx .vx-winctl button {
+  display: grid; place-items: center; width: 46px; height: 100%; padding: 0; border: 0; border-radius: 0;
+  background: none; color: #DADAE2; cursor: default; transition: background-color .12s, color .12s;
+}
+html.vx .vx-winctl button:hover { background: rgb(255 255 255 / .09); color: #fff; }
+html.vx .vx-winctl button.is-close:hover { background: #C42B1C; color: #fff; }
+html.vx .vx-winctl .is-restore { display: none; }
+html.vx.vx-maximized .vx-winctl .is-restore { display: inline-block; }
+html.vx.vx-maximized .vx-winctl .is-max { display: none; }
+html.vx:not(.vx-desktop) .vx-bar { padding-right: 10px; }
+
+/* ------------------------------------------------------------------ 3. the sidebar (hidden until asked for) */
+html.vx .sidebar {
+  grid-area: side; position: relative; z-index: 3; display: flex; flex-direction: column; gap: 2px; min-height: 0; min-width: 0;
+  margin: 0; padding: 8px 8px 10px; border: 0; border-right: 1px solid var(--vx-line); border-radius: 0; overflow: hidden;
+  background: rgb(6 5 9 / .86); box-shadow: none; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  transition: opacity .25s var(--vx-ease), visibility .36s;
+}
+html.vx .app.is-collapsed .sidebar { opacity: 0; visibility: hidden; padding-inline: 0; border-right-width: 0; }
+html.vx .sidebar > * { min-width: 243px; }
+
+html.vx .vx-new {
+  display: flex; align-items: center; gap: 9px; width: 100%; height: 30px; margin: 0 0 6px; padding: 0 8px;
+  border: 0; border-radius: 7px; background: none; color: #fff; cursor: pointer;
+  font: 600 12.5px/1 var(--vx-font); text-align: left; transition: background-color .15s;
+}
+html.vx .vx-new:hover { background: rgb(255 255 255 / .06); }
+html.vx .vx-new.is-on { background: none; }
+html.vx .vx-new-dot {
+  display: grid; place-items: center; width: 18px; height: 18px; flex: none; border-radius: 5px; color: #fff;
+  background: rgb(255 255 255 / .1); box-shadow: none;
+}
+html.vx .rail-mode { display: flex; flex-direction: column; gap: 1px; flex: 1; min-height: 0; }
+html.vx .app[data-mode="chat"] .rail-projects, html.vx .app[data-mode="projects"] .rail-chat { display: none; }
+html.vx .side-nav { position: relative; display: grid; gap: 1px; padding: 0; }
+html.vx .nav-pill { display: none; }
+html.vx .side-link {
+  position: relative; display: flex; align-items: center; gap: 9px; width: 100%; height: 28px; padding: 0 8px;
+  border: 0; border-radius: 7px; background: none; cursor: pointer;
+  color: var(--vx-stone); font: 500 12.5px/1 var(--vx-font); text-align: left; transition: background-color .15s, color .15s;
+}
+html.vx .side-link .ln-i { width: 15px; height: 15px; color: var(--vx-faint); }
+html.vx .side-link:hover { color: #fff; background: rgb(255 255 255 / .05); }
+html.vx .side-link.is-on, html.vx .side-link[aria-expanded="true"], html.vx #btn-terminal-toggle[aria-expanded="true"] { color: #fff; background: rgb(255 255 255 / .08); }
+html.vx .side-link::before { display: none !important; }
+html.vx .rail-label { margin: 14px 0 4px; padding: 0 8px; font: 600 11px/1 var(--vx-font); letter-spacing: 0; text-transform: none; color: var(--vx-faint); }
+html.vx .rail-note { display: none; }
+html.vx .sidebar .chat-nav { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 0 4px 8px; scrollbar-color: transparent transparent; }
+html.vx .sidebar .chat-nav:hover { scrollbar-color: rgb(255 255 255 / .2) transparent; }
+html.vx .sidebar .chat-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+html.vx .sidebar .chat-item { position: relative; display: flex; align-items: center; border-radius: 7px; background: none; transition: background-color .15s; }
+html.vx .sidebar .chat-item:hover { background: rgb(255 255 255 / .05); }
+html.vx .sidebar .chat-item.active { background: rgb(255 255 255 / .09); box-shadow: none; }
+html.vx .sidebar .chat-open {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 4px 0 8px;
+  border: 0; background: none; cursor: pointer; color: var(--vx-stone); font: 500 12.5px/1 var(--vx-font); text-align: left;
+}
+html.vx .sidebar .chat-open > span, html.vx .sidebar .chat-open .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.vx .sidebar .chat-item:hover .chat-open, html.vx .sidebar .chat-open[aria-current="page"] { color: #fff; }
+html.vx .sidebar .gen-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--vx-ok); box-shadow: 0 0 8px var(--vx-ok); }
+html.vx .sidebar .chat-more { width: 24px; height: 24px; margin-right: 2px; border: 0; border-radius: 6px; background: none; color: var(--vx-faint); }
+html.vx .sidebar .chat-more:hover { background: rgb(255 255 255 / .08); color: #fff; }
+html.vx .sidebar .chat-list-empty { margin: 2px 8px; font-size: 12px; color: var(--vx-faint); }
+html.vx .sidebar-foot, html.vx .rail-foot { position: static; display: flex; align-items: center; gap: 2px; margin: 0; padding: 8px 0 0; border: 0; border-top: 1px solid var(--vx-line); }
+html.vx .rail-foot .user-menu-wrap { flex: 1; min-width: 0; }
+html.vx .user-btn.me {
+  display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: 100%; padding: 4px 6px; border: 0; border-radius: 8px; background: none;
+  color: #fff; text-align: left; cursor: pointer; transition: background-color .15s;
+}
+html.vx .user-btn.me:hover, html.vx .user-btn.me[aria-expanded="true"] { background: rgb(255 255 255 / .06); }
+html.vx .vx-avatar-wrap { position: relative; flex: none; }
+html.vx .sidebar .avatar {
+  width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 50%;
+  font: 700 10px/1 var(--vx-font); color: #fff; background: linear-gradient(150deg, #7C86FF, #4B36B8);
+}
+html.vx .me-text { display: grid; min-width: 0; }
+html.vx .me-text .user-name { font: 600 12.5px/1.2 var(--vx-font); color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.vx .sidebar .system-card { position: absolute; right: -2px; bottom: -2px; display: block; width: 9px; height: 9px; padding: 0; border: 0; border-radius: 50%; background: #000; box-shadow: none; }
+html.vx .sidebar .system-dot { position: absolute; inset: 1.5px; width: auto; height: auto; border-radius: 50%; background: var(--vx-ok); box-shadow: none; }
+html.vx .sidebar .system-card.is-down .system-dot, html.vx .sidebar .system-card.is-limited .system-dot { background: #F2B278; }
+html.vx .system-pulse { display: none; }
+html.vx .rail-foot .user-menu { bottom: calc(100% + 6px); left: 0; right: auto; width: 210px; }
+html.vx #nav-settings { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 7px; background: none; color: var(--vx-faint); cursor: pointer; }
+html.vx #nav-settings:hover { background: rgb(255 255 255 / .07); color: #fff; }
+
 /* ------------------------------------------------------------------ 4. the conversation */
+html.vx .chat { grid-area: main; position: relative; isolation: isolate; padding: 0; overflow: hidden; background: none; }
 html.vx .messages {
-  position: relative; padding: 18px 0 28px; scroll-padding-bottom: 24px;
-  scrollbar-width: thin; scrollbar-color: rgb(185 163 207 / .18) transparent;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
-          mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
+  position: relative; padding: 14px 0 34px; scroll-padding-bottom: 24px;
+  scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .34) transparent;
 }
 html.vx .messages:has(#empty-state) { overflow: hidden; padding: 0; }
 html.vx .empty { display: none; }
 
-html.vx .msg, html.vx .status, html.vx .below-messages { max-width: calc(var(--vx-col) + 48px); padding: 0 24px; }
-html.vx .msg { margin: 0 auto 22px; }
-html.vx .msg .bubble { font: 400 14.5px/1.7 var(--vx-font); color: var(--vx-text); }
-html.vx .msg.user .bubble {
-  max-width: 78%; padding: 8px 14px; border: 0; border-radius: 16px; color: var(--vx-ink);
-  background: rgb(255 255 255 / .065); box-shadow: inset 0 0 0 1px rgb(232 214 255 / .05);
+html.vx .msg, html.vx .status, html.vx .below-messages, html.vx .vx-run, html.vx .work-card {
+  box-sizing: border-box; width: 100%; max-width: calc(var(--vx-col) + 48px); padding: 0 24px; margin-left: auto; margin-right: auto;
 }
+html.vx .msg { margin-bottom: 30px; }
+html.vx .msg .bubble { font: 400 13px/19px var(--vx-font); color: var(--vx-text); }
 html.vx .msg.stellar .bubble { padding: 0; border: 0; background: none; box-shadow: none; }
 html.vx .msg.streaming .bubble { border: 0; }
-html.vx .bubble.md p { margin: 0 0 12px; }
-html.vx .bubble.md strong, html.vx .bubble.md b { color: var(--vx-ink); font-weight: 600; }
-html.vx .bubble.md h1, html.vx .bubble.md h2, html.vx .bubble.md h3, html.vx .bubble.md h4 { color: var(--vx-ink); font-family: var(--vx-font); font-weight: 600; letter-spacing: -.01em; }
-html.vx .bubble.md h3 { font-size: 16px; } html.vx .bubble.md h4 { font-size: 15px; }
-html.vx .bubble.md a { color: var(--link); text-decoration: underline; text-decoration-color: rgb(205 184 242 / .35); text-underline-offset: 3px; }
-html.vx .bubble.md a:hover { text-decoration-color: currentColor; }
-html.vx .bubble.md li::marker { color: var(--vx-faint); }
-html.vx .bubble.md blockquote { border-left: 2px solid rgb(185 163 207 / .45); color: var(--vx-stone); background: none; }
-html.vx .bubble.md hr { border-top-color: var(--vx-line-2); }
-html.vx .bubble.md mark { padding: 0 .15em; border-radius: 3px; color: var(--vx-ink); background: rgb(255 122 61 / .18); }
-html.vx .bubble.md :not(pre) > code {
-  padding: .12em .38em; border: 0; border-radius: 6px; font: 500 .86em/1 "Geist Mono", ui-monospace, monospace;
-  color: #E6D6FF; background: rgb(255 255 255 / .06); box-shadow: none;
-}
-html.vx .code-block {
-  border: 0; border-radius: 12px; overflow: hidden; background: #0A030D;
-  box-shadow: inset 0 0 0 1px var(--vx-line-2), 0 18px 40px -26px #000;
-}
-html.vx .code-head { background: rgb(255 255 255 / .025); border-bottom: 1px solid var(--vx-line); color: var(--vx-faint); font-family: "Geist Mono", monospace; font-size: 12px; }
-html.vx .bubble.md pre { background: #0A030D; color: #E4DAEA; }
-html.vx .bubble.md pre code { font-family: "Geist Mono", ui-monospace, monospace; font-size: 12.8px; }
-html.vx .table-wrap { border-color: var(--vx-line-2); border-radius: 10px; }
-html.vx .table-wrap th { background: rgb(255 255 255 / .035); color: var(--vx-ink); }
-html.vx .table-wrap th, html.vx .table-wrap td { border-bottom-color: var(--vx-line); }
 
-/* the reply's actions and the model's name */
-html.vx .reply-actions { display: flex; align-items: center; gap: 6px; margin-top: 4px; opacity: .8; }
-html.vx .copy-btn.copy-icon {
-  display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px;
-  background: none; color: var(--vx-faint); cursor: pointer; transition: background-color .18s, color .18s;
+/* the user's turn: an indigo pill on the right, a small mark under it */
+html.vx .msg.user { display: flex; flex-direction: column; align-items: flex-end; margin-top: 50px; margin-bottom: 30px; }
+html.vx .msg.user:first-child { margin-top: 6px; }
+html.vx .msg.user .bubble {
+  max-width: 72%; padding: 9px 10px; border: 0; border-radius: 12px; color: #fff;
+  font: 500 12.5px/18px var(--vx-font); background: var(--vx-pill); box-shadow: none; white-space: pre-wrap;
 }
-html.vx .copy-btn.copy-icon:hover { background: rgb(255 255 255 / .06); color: var(--vx-ink); box-shadow: none; }
+html.vx .vx-saved { display: grid; place-items: center; width: 22px; height: 22px; margin: 4px 0 0; color: #9B98AE; }
+
+html.vx .bubble.md p { margin: 0 0 9px; }
+html.vx .bubble.md p:last-child { margin-bottom: 0; }
+html.vx .bubble.md strong, html.vx .bubble.md b { color: #fff; font-weight: 700; }
+html.vx .bubble.md ul, html.vx .bubble.md ol { margin: 9px 0 12px; padding-left: 17px; }
+html.vx .bubble.md li { margin: 0 0 3.5px; padding-left: 1px; }
+html.vx .bubble.md li::marker { color: #fff; }
+html.vx .bubble.md h1, html.vx .bubble.md h2, html.vx .bubble.md h3, html.vx .bubble.md h4 {
+  margin: 16px 0 6px; color: #fff; font-family: var(--vx-font); font-weight: 700; letter-spacing: -.005em; line-height: 1.35;
+}
+html.vx .bubble.md h1 { font-size: 16px; } html.vx .bubble.md h2 { font-size: 15px; }
+html.vx .bubble.md h3 { font-size: 14px; } html.vx .bubble.md h4 { font-size: 13px; }
+html.vx .bubble.md a { color: var(--link); text-decoration: none; }
+html.vx .bubble.md a:hover { text-decoration: underline; text-underline-offset: 2px; }
+html.vx .bubble.md blockquote { margin: 8px 0; padding-left: 10px; border-left: 2px solid rgb(255 255 255 / .2); color: var(--vx-stone); background: none; }
+html.vx .bubble.md hr { border: 0; border-top: 1px solid var(--vx-line-2); margin: 14px 0; }
+html.vx .bubble.md :not(pre) > code {
+  padding: .1em .35em; border: 0; border-radius: 4px; font: 500 .9em/1 "Geist Mono", "Cascadia Mono", ui-monospace, monospace;
+  color: #E3E2F5; background: rgb(255 255 255 / .07); box-shadow: none;
+}
+/* files: green with a file icon, as in the reference (vormir-runs.js marks them) */
+html.vx .bubble.md .vx-file, html.vx .bubble.md :not(pre) > code.vx-file {
+  display: inline; padding: 0; border-radius: 0; background: none; color: var(--vx-green);
+  font: 500 1em/inherit var(--vx-font); white-space: normal; text-decoration: none;
+}
+html.vx .bubble.md .vx-file svg { margin: -2px 3px 0 1px; }
+html.vx .code-block { margin: 10px 0; border: 0; border-radius: 9px; overflow: hidden; background: #0B0A12; box-shadow: inset 0 0 0 1px var(--vx-line-2); }
+html.vx .code-head { background: rgb(255 255 255 / .03); border-bottom: 1px solid var(--vx-line); color: var(--vx-faint); font: 500 11px/1 "Geist Mono", monospace; }
+html.vx .bubble.md pre { background: #0B0A12; color: #E2E1EE; }
+html.vx .bubble.md pre code { font-family: "Geist Mono", "Cascadia Mono", ui-monospace, monospace; font-size: 12px; line-height: 18px; }
+html.vx .table-wrap { margin: 10px 0; border-color: var(--vx-line-2); border-radius: 8px; }
+html.vx .table-wrap th { background: rgb(255 255 255 / .04); color: #fff; font-weight: 600; }
+html.vx .table-wrap th, html.vx .table-wrap td { padding: 6px 10px; border-bottom-color: var(--vx-line); font-size: 12.5px; }
+
+/* the small icons under a reply */
+html.vx .reply-actions { display: flex; align-items: center; gap: 2px; margin: 10px 0 0 -4px; }
+html.vx .copy-btn.copy-icon {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px;
+  background: none; color: #9B98AE; cursor: pointer; transition: background-color .15s, color .15s;
+}
+html.vx .copy-btn.copy-icon svg { width: 14px; height: 14px; }
+html.vx .copy-btn.copy-icon:hover { background: rgb(255 255 255 / .07); color: #fff; box-shadow: none; }
 html.vx .copy-btn.copy-icon.is-done { color: var(--vx-ok); }
-html.vx .route-tag { background: none; color: var(--vx-faint); border: 0; box-shadow: none; font: 500 11.5px/1 var(--vx-font); padding: 0 4px; }
-html.vx .route-tag::before { background: var(--vx-ribbon); box-shadow: none; }
-html.vx .route-swift::before { background: #8FD8D2; }
-html.vx .route-obsidian::before { background: #C9A8FF; }
-html.vx .route-lunarity::before { background: var(--vx-ember); }
+html.vx .route-tag { margin-left: 4px; padding: 0; border: 0; background: none; box-shadow: none; color: var(--vx-faint); font: 500 11px/1 var(--vx-font); }
+html.vx .route-tag::before { display: none; }
+
+/* a run of Helios's work: one row, as in the reference */
+html.vx .vx-run { margin-top: 6px; margin-bottom: 18px; }
+html.vx .vx-run-head {
+  display: grid; grid-template-columns: 20px minmax(0, 1fr) auto auto 14px; align-items: center; column-gap: 12px;
+  width: calc(100% + 16px); margin: 0 -8px; padding: 5px 8px 5px 9px; border: 0; border-radius: 8px;
+  background: none; color: inherit; text-align: left; cursor: pointer; transition: background-color .15s;
+}
+html.vx .vx-run-head:hover { background: rgb(255 255 255 / .045); }
+html.vx .vx-run-ico { position: relative; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: var(--vx-ember); }
+html.vx .vx-run-ico svg { width: 15px; height: 15px; }
+html.vx .vx-run-dot { position: absolute; right: -2px; bottom: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--vx-ok); box-shadow: 0 0 0 1.5px #000; }
+html.vx .vx-run.is-running .vx-run-dot { background: #F2B278; animation: vx-pulse 1.1s ease-in-out infinite alternate; }
+html.vx .vx-run.is-error .vx-run-dot { background: var(--vx-bad); }
+@keyframes vx-pulse { from { opacity: .45; } to { opacity: 1; } }
+html.vx .vx-run.is-running .vx-run-ico svg { animation: vx-spin 2.4s linear infinite; }
+html.vx .vx-run-text { display: grid; min-width: 0; row-gap: 1px; }
+html.vx .vx-run-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 11px/15px var(--vx-font); color: #fff; }
+html.vx .vx-run-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 10.5px/14px var(--vx-font); color: #B9B8C6; }
+html.vx .vx-run-state, html.vx .vx-run-time { font: 500 11px/1 var(--vx-font); color: #CFCED9; white-space: nowrap; }
+html.vx .vx-run-time { color: #CFCED9; }
+html.vx .vx-run-chev { color: #8F8CA3; transition: transform .2s var(--vx-ease); }
+html.vx .vx-run-head[aria-expanded="true"] .vx-run-chev { transform: rotate(90deg); }
+html.vx .vx-run-steps { list-style: none; margin: 4px 0 2px 32px; padding: 0 0 0 10px; border-left: 1px solid var(--vx-line-2); display: grid; gap: 2px; }
+html.vx .vx-run-steps li { display: flex; gap: 8px; min-width: 0; font: 400 11.5px/17px var(--vx-font); color: #B9B8C6; }
+html.vx .vx-run-steps b { flex: none; font-weight: 600; color: #E6E6EB; }
+html.vx .vx-run-steps span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: "Geist Mono", "Cascadia Mono", monospace; font-size: 11px; }
+html.vx .vx-run-steps li.is-error b { color: var(--vx-bad); }
+
+/* the reference's minimap: a tick per message at the left edge */
+html.vx .vx-minimap {
+  position: absolute; left: 20px; top: 50%; z-index: 5; display: flex; flex-direction: column; gap: 0;
+  transform: translateY(-50%); max-height: 60%; overflow: hidden;
+}
+html.vx .vx-minimap button { display: grid; place-items: center start; width: 22px; height: 5.4px; padding: 0 0 0 4px; border: 0; background: none; cursor: pointer; }
+html.vx .vx-minimap button::before { content: ""; width: 7px; height: 1.6px; border-radius: 1px; background: rgb(196 186 255 / .55); transition: background-color .15s, width .15s; }
+html.vx .vx-minimap button.is-user::before { background: rgb(196 186 255 / .8); }
+html.vx .vx-minimap button.is-seen::before { background: #fff; }
+html.vx .vx-minimap button:hover::before { width: 11px; background: #fff; }
 
 /* while a reply is on its way */
-html.vx .status { font-style: normal; color: var(--vx-stone); }
+html.vx .status { font-style: normal; color: var(--vx-stone); margin-bottom: 20px; }
 html.vx .status::after { display: none; }
-html.vx .status.ln-verb { display: flex; align-items: center; gap: 10px; font: 450 13.5px/1.4 var(--vx-font); color: var(--vx-stone); }
+html.vx .status.ln-verb { display: flex; align-items: center; gap: 9px; font: 500 12.5px/1.4 var(--vx-font); color: var(--vx-stone); }
 html.vx .status.ln-verb::before, html.vx .status.ln-verb::after { display: none; }
-html.vx .status .ln-spin, html.vx .ln-verb .ln-spin { width: 15px; height: 15px; color: var(--vx-ribbon); }
-html.vx .ln-verb.is-waiting { color: var(--vx-stone); font-size: 13px; }
-html.vx .ln-verb-word { background: linear-gradient(90deg, var(--vx-stone) 0%, var(--vx-ink) 50%, var(--vx-stone) 100%) 0 0 / 200% 100%;
+html.vx .status .ln-spin, html.vx .ln-verb .ln-spin { width: 14px; height: 14px; color: var(--vx-ember); }
+html.vx .ln-verb-word { background: linear-gradient(90deg, #8A88A0 0%, #fff 50%, #8A88A0 100%) 0 0 / 200% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent; animation: vx-shimmer 2.4s linear infinite; }
 @keyframes vx-shimmer { to { background-position: -200% 0; } }
-html.vx .status-meta { margin-left: 2px; font: 500 11.5px/1 "Geist Mono", monospace; color: var(--vx-faint); }
+html.vx .status-meta { margin-left: 2px; font: 500 11px/1 var(--vx-font); color: var(--vx-faint); }
 html.vx .status-meta::before { content: "·"; margin-right: 8px; }
 
-/* the live checklist: a quiet card like the reference's tool rows */
-html.vx .work-card {
-  max-width: var(--vx-col); margin: 4px auto 14px; border-radius: 12px; background: rgb(255 255 255 / .025);
-  box-shadow: inset 0 0 0 1px var(--vx-line); overflow: hidden;
-}
-html.vx .work-head { min-height: 42px; padding: 0 12px 0 14px; font: 600 13px/1.2 var(--vx-font); color: var(--vx-ink); background: none; }
-html.vx .work-dot { background: var(--vx-ember); box-shadow: 0 0 8px var(--vx-ember); }
-html.vx .work-card.is-finished .work-dot { background: var(--vx-ok); box-shadow: 0 0 0 3px rgb(127 211 168 / .14); }
-html.vx .work-meta { font: 500 11.5px/1 var(--vx-font); color: var(--vx-faint); }
+/* the Gemini backend's checklist, in the same quiet style */
+html.vx .work-card { margin-top: 4px; margin-bottom: 16px; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+html.vx .work-head { min-height: 30px; padding: 0; font: 700 11.5px/1.2 var(--vx-font); color: #fff; background: none; }
+html.vx .work-dot { background: #F2B278; box-shadow: none; }
+html.vx .work-card.is-finished .work-dot { background: var(--vx-ok); box-shadow: none; }
+html.vx .work-meta { font: 500 11px/1 var(--vx-font); color: var(--vx-faint); }
 html.vx .work-chev { color: var(--vx-faint); }
-html.vx .work-steps li { font-size: 13px; color: var(--vx-text); border-top-color: var(--vx-line); }
-html.vx .work-steps li.is-done .work-ico { background: rgb(127 211 168 / .14); color: var(--vx-ok); }
+html.vx .work-steps li { font-size: 12px; color: var(--vx-text); border-top-color: var(--vx-line); }
+html.vx .work-steps li.is-done .work-ico { background: rgb(47 208 122 / .14); color: var(--vx-ok); }
 html.vx .work-steps li.is-done .work-text { color: var(--vx-stone); }
-html.vx .work-steps li.is-in_progress .work-ico { border-color: rgb(185 163 207 / .25); border-top-color: var(--vx-ribbon); }
-html.vx .work-steps li.is-in_progress .work-text { color: var(--vx-ink); }
-html.vx .work-steps li.is-pending .work-ico { border-color: var(--vx-line-2); }
 html.vx .work-steps li.is-pending .work-text { color: var(--vx-faint); }
 html.vx .work-note { color: var(--vx-faint); font-family: var(--vx-font); }
 
+html.vx .error-card { display: flex; align-items: center; gap: 10px; color: #FFB0B6; font-size: 12.5px; }
 html.vx .below-messages { margin: 0 auto; }
-html.vx .jump-latest {
-  background: var(--vx-raise-2); color: var(--vx-ink); border: 0; border-radius: 999px; font-size: 12.5px;
-  box-shadow: inset 0 0 0 1px var(--vx-line-2), 0 12px 30px -12px #000;
-}
-html.vx .conn-banner { border: 0; border-radius: 12px; background: rgb(242 178 120 / .08); box-shadow: inset 0 0 0 1px rgb(242 178 120 / .18); color: #E9B98D; }
+html.vx .jump-latest { background: var(--vx-raise-2); color: #fff; border: 0; border-radius: 999px; font-size: 12px; box-shadow: inset 0 0 0 1px var(--vx-line-2), 0 12px 30px -12px #000; }
+html.vx .conn-banner { border: 0; border-radius: 10px; background: rgb(242 178 120 / .08); box-shadow: inset 0 0 0 1px rgb(242 178 120 / .18); color: #E9B98D; }
 
-/* ------------------------------------------------------------------ 5. the chat bar
-   One bar, the textarea and send inside it; attach and the model beneath it (as in the reference).
-   The bar is drawn by ::before and its rim by ::after, both grid items over the first two rows, so the
-   row under the bar stays outside it. The rim is the logo's ribbon: a lavender arc with an ember tip
-   that orbits the bar slowly, faint at rest, bright while you type. */
+/* ------------------------------------------------------------------ 5. the bar: 772 x 41, translucent over the light */
 html.vx .composer {
-  position: relative; z-index: 4; width: 100%; max-width: calc(var(--vx-col) + 48px); margin: 0 auto; padding: 2px 24px 14px; box-sizing: border-box;
+  position: relative; z-index: 4; box-sizing: border-box; width: 100%; max-width: calc(var(--vx-col) + 48px);
+  margin: 0 auto; padding: 0 24px 9px;
 }
 html.vx .composer-card {
   position: relative; display: grid; min-height: 0; max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  grid-template-areas: "tray tray tray tray" "text text stop send" "attach gap model model";
-  align-items: end; column-gap: 0; row-gap: 0;
-}
-html.vx .composer-card::before, html.vx .composer-card::after {
-  content: ""; display: block; position: static; inset: auto; width: auto; height: auto; z-index: 0;
-  grid-row: 1 / 3; grid-column: 1 / -1; align-self: stretch; justify-self: stretch; border-radius: 18px; pointer-events: none;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+  grid-template-areas: "tray tray tray tray tray tray" "text text dictate stop send send" "attach gap model model mode mode";
+  align-items: center; column-gap: 0; row-gap: 0;
 }
 html.vx .composer-card::before {
-  background: linear-gradient(180deg, rgb(40 25 50 / .86), rgb(26 14 32 / .9));
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / .07),
-    inset 0 0 0 1px rgb(232 214 255 / .10),
-    0 1px 2px rgb(0 0 0 / .5),
-    0 26px 60px -26px rgb(0 0 0 / .9),
-    0 18px 70px -30px rgb(var(--vx-violet) / .55);
-  backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2);
-  transition: box-shadow .35s var(--vx-ease);
+  content: ""; display: block; position: static; z-index: 0; grid-row: 1 / 3; grid-column: 1 / -1; align-self: stretch; justify-self: stretch;
+  border-radius: 12px; pointer-events: none;
+  background: rgb(6 4 26 / .46);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .09), 0 10px 30px -18px rgb(0 0 0 / .6);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  transition: box-shadow .2s;
 }
-html.vx .composer.running .composer-card::before { display: block; }
-html.vx .composer-card::after {
-  padding: 1px;
-  background: conic-gradient(from var(--vx-a),
-    rgb(185 163 207 / 0) 0deg, rgb(185 163 207 / 0) 190deg,
-    rgb(185 163 207 / .8) 262deg, rgb(236 223 202 / 1) 328deg,
-    rgb(255 122 61 / .95) 348deg, rgb(255 122 61 / 0) 360deg);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor; mask-composite: exclude;
-  opacity: .4; animation: vx-orbit 14s linear infinite; transition: opacity .45s var(--vx-ease);
+html.vx .composer-card::after { display: none; }
+/* main.css and look.css restyle the bar while a reply runs (a travelling light, or nothing): keep it the bar */
+html.vx .composer.running .composer-card::before {
+  display: block; position: static; inset: auto; padding: 0; animation: none; -webkit-mask: none; mask: none;
+  background: rgb(6 4 26 / .46); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .14), 0 10px 30px -18px rgb(0 0 0 / .6);
 }
-@keyframes vx-orbit { to { --vx-a: 360deg; } }
-html.vx .composer-card:focus-within::after { opacity: 1; animation-duration: 7s; }
-html.vx .composer-card:focus-within::before {
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / .08),
-    inset 0 0 0 1px rgb(232 214 255 / .14),
-    0 1px 2px rgb(0 0 0 / .5),
-    0 26px 60px -26px rgb(0 0 0 / .9),
-    0 22px 80px -26px rgb(var(--vx-violet) / .85);
-}
+html.vx .composer-card:focus-within::before { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16), 0 10px 30px -18px rgb(0 0 0 / .6); }
 html.vx .composer-card > *, html.vx .composer-row > * { position: relative; z-index: 1; }
 html.vx .composer-row { display: contents; }
 
-html.vx .attach-tray { grid-area: tray; padding: 10px 12px 0; }
+html.vx .attach-tray { grid-area: tray; padding: 8px 10px 0; }
 html.vx .composer-card textarea {
-  grid-area: text; box-sizing: border-box; display: block; width: 100%; height: 52px; min-height: 52px; max-height: 240px; margin: 0;
-  padding: 15px 10px 15px 18px; border: 0; outline: none; resize: none; background: transparent; box-shadow: none;
-  color: var(--vx-ink); font: 400 14.5px/22px var(--vx-font); letter-spacing: -.003em; caret-color: var(--vx-ember);
-  scrollbar-width: thin; scrollbar-color: rgb(185 163 207 / .2) transparent;
+  grid-area: text; box-sizing: border-box; display: block; width: 100%; height: 41px; min-height: 41px; max-height: 220px; margin: 0;
+  padding: 11px 8px 11px 13px; border: 0; outline: none; resize: none; background: transparent; box-shadow: none;
+  color: #fff; font: 400 12.5px/19px var(--vx-font); caret-color: #fff;
+  scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .25) transparent;
 }
-html.vx .composer-card textarea::placeholder { color: #8A7C96; opacity: 1; }
+html.vx .composer-card textarea::placeholder { color: rgb(226 224 245 / .62); opacity: 1; }
 html.vx .composer-card textarea:focus { outline: none; box-shadow: none; }
 
+html.vx .vx-cbtn {
+  display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px;
+  background: none; color: #D9D8E6; cursor: pointer; transition: background-color .15s, color .15s;
+}
+html.vx .vx-cbtn:hover { background: rgb(255 255 255 / .09); color: #fff; }
+html.vx .vx-cbtn:disabled { opacity: .35; cursor: default; background: none; }
+html.vx .vx-dictate { grid-area: dictate; align-self: end; margin: 0 2px 8.5px 0; }
+html.vx .vx-dictate.is-on { color: #fff; background: rgb(255 255 255 / .12); }
+
 html.vx .composer-send, html.vx .composer-card:has(textarea:placeholder-shown):not(:has(.attach-chip)) .composer-send {
-  grid-area: send; display: grid; place-items: center; width: 34px; height: 34px; margin: 0 9px 9px 0; padding: 0; border: 0; border-radius: 50%;
-  color: #1A0A1E; background: var(--vx-ivory); cursor: pointer;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .6), 0 0 0 1px rgb(236 223 202 / .25), 0 6px 18px -6px rgb(236 223 202 / .45);
-  transition: background-color .2s, color .2s, box-shadow .25s, transform .12s;
+  grid-area: send; align-self: end; display: grid; place-items: center; width: 26px; height: 26px; margin: 0 7.5px 7.5px 2px; padding: 0;
+  border: 0; border-radius: 8px; color: #fff; background: rgb(255 255 255 / .16); cursor: pointer; box-shadow: none;
+  transition: background-color .15s, color .15s, transform .1s;
 }
-html.vx .composer-send svg { width: 16px; height: 16px; }
-html.vx .composer-send:hover { background: #FFF6E8; transform: none; box-shadow: inset 0 1px 0 rgb(255 255 255 / .7), 0 0 0 1px rgb(236 223 202 / .35), 0 8px 24px -6px rgb(236 223 202 / .6); }
-html.vx .composer-send:active { transform: scale(.92); }
-html.vx .composer-card:has(textarea:placeholder-shown):not(:has(.attach-chip)) .composer-send {
-  color: #8A7C96; background: rgb(255 255 255 / .06); box-shadow: inset 0 0 0 1px rgb(232 214 255 / .07); cursor: default;
-}
+html.vx .composer-send:hover { background: rgb(255 255 255 / .26); transform: none; }
+html.vx .composer-send:active { transform: scale(.93); }
+html.vx .composer-card:has(textarea:placeholder-shown):not(:has(.attach-chip)) .composer-send { background: rgb(255 255 255 / .1); color: #CFCDE0; cursor: default; }
 html.vx .composer-stop {
-  grid-area: stop; display: inline-flex; align-items: center; gap: 7px; height: 30px; margin: 0 8px 11px 0; padding: 0 12px;
-  border: 0; border-radius: 999px; background: rgb(255 255 255 / .08); color: var(--vx-ink); font: 500 12.5px/1 var(--vx-font); cursor: pointer;
+  grid-area: stop; align-self: end; display: grid; place-items: center; width: 26px; height: 26px; margin: 0 2px 7.5px 0; padding: 0;
+  border: 0; border-radius: 8px; background: rgb(255 255 255 / .16); color: #fff; cursor: pointer;
 }
-html.vx .composer-stop[hidden] { display: none; }
-html.vx .composer-stop:hover { background: rgb(255 255 255 / .12); }
-html.vx .composer-stop .stop-square { width: 9px; height: 9px; border-radius: 2px; background: var(--vx-ink); }
+html.vx .composer-stop:hover { background: rgb(255 255 255 / .26); }
+html.vx .composer-stop .stop-square { width: 8px; height: 8px; border-radius: 2px; background: #fff; }
 
-/* beneath the bar: attach on the left, the model on the right */
+/* under the bar: attach on the left; the model and the mode on the right */
 html.vx .composer-attach, html.vx .composer-icon.composer-attach {
-  grid-area: attach; justify-self: start; display: grid; place-items: center; width: 30px; height: 30px; margin: 8px 0 0 4px; padding: 0;
-  border: 0; border-radius: 8px; background: none; box-shadow: none; color: var(--vx-faint); cursor: pointer; transition: color .18s, background-color .18s;
+  grid-area: attach; justify-self: start; display: grid; place-items: center; width: 24px; height: 24px; margin: 3px 0 0 6px; padding: 0;
+  border: 0; border-radius: 6px; background: none; box-shadow: none; color: #D9D8E6; cursor: pointer; transition: color .15s, background-color .15s;
 }
-html.vx .composer-attach svg { width: 19px; height: 19px; }
-html.vx .composer-attach:hover { color: var(--vx-ink); background: rgb(255 255 255 / .05); box-shadow: none; }
+html.vx .composer-attach:hover { color: #fff; background: rgb(255 255 255 / .09); box-shadow: none; }
 html.vx .composer-spacer { display: block; grid-area: gap; }
-html.vx .model-wrap { grid-area: model; justify-self: end; position: relative; z-index: 6; margin: 8px 2px 0 0; }
+html.vx .model-wrap { grid-area: model; justify-self: end; position: relative; z-index: 6; margin: 3px 2px 0 0; }
 html.vx .model-pill {
-  display: inline-flex; align-items: center; gap: 7px; width: auto; height: 30px; padding: 0 8px 0 9px; border: 0; border-radius: 8px;
-  background: none; box-shadow: none; color: var(--vx-stone); font: 500 12.5px/1 var(--vx-font); cursor: pointer; transition: color .18s, background-color .18s;
+  display: inline-flex; align-items: center; gap: 5px; width: auto; height: 24px; padding: 0 6px; border: 0; border-radius: 6px;
+  background: none; box-shadow: none; color: #E4E3F2; font: 500 11.5px/1 var(--vx-font); cursor: pointer; transition: color .15s, background-color .15s;
 }
-html.vx .model-pill > span, html.vx .model-pill > svg:last-child { display: inline-block; }
-html.vx .model-pill > svg:last-child { width: 12px; height: 12px; color: var(--vx-faint); }
-html.vx .model-pill .model-spark { display: none; }
-html.vx .model-pill::before {
-  content: ""; width: 7px; height: 7px; flex: none; border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #FFC49A, #FF7A3D 55%, #C2410C); box-shadow: 0 0 8px rgb(255 122 61 / .8);
-}
-html.vx .model-pill:hover, html.vx .model-pill[aria-expanded="true"] { color: var(--vx-ink); background: rgb(255 255 255 / .05); }
-html.vx .composer-hint { height: auto; min-height: 0; max-width: calc(var(--vx-col) + 48px); margin: 0 auto; padding: 0 24px 10px; color: var(--vx-faint); font-size: 11.5px; text-align: center; }
+html.vx .model-pill > span { display: inline-block; }
+html.vx .model-pill .model-spark { display: inline-block; width: 13px; height: 13px; color: var(--vx-ember); filter: drop-shadow(0 0 4px rgb(255 122 61 / .45)); }
+html.vx .model-pill > svg:last-child { display: none; }
+html.vx .model-pill::before { display: none; }
+html.vx .model-pill:hover, html.vx .model-pill[aria-expanded="true"] { color: #fff; background: rgb(255 255 255 / .09); }
+html.vx .vx-mode-wrap { grid-area: mode; position: relative; justify-self: end; margin: 3px 6px 0 0; z-index: 6; }
+html.vx .vx-mode[data-mode="plan"] .vx-mode-mark { d: path("M5.5 6.2h5M5.5 8h5M5.5 9.8h3.2"); }
+html.vx .vx-mode[data-mode="chat"] .vx-mode-mark { d: path("M5.6 8h.01M8 8h.01M10.4 8h.01"); stroke-width: 2; }
+html.vx .vx-mode-menu { position: absolute; right: -4px; bottom: calc(100% + 8px); width: 248px; }
+html.vx .vx-mode-menu .menu-item { display: grid; gap: 3px; width: 100%; text-align: left; border: 0; background: none; cursor: pointer; }
+html.vx .vx-mode-menu .menu-item b { font-weight: 600; color: #fff; font-size: 12.5px; }
+html.vx .vx-mode-menu .menu-item small { color: var(--vx-faint); font-size: 11.5px; line-height: 1.35; }
+html.vx .vx-mode-menu .menu-item[aria-checked="true"] b::after { content: " ✓"; color: var(--vx-ok); }
+html.vx .composer-hint { height: auto; min-height: 0; max-width: calc(var(--vx-col) + 48px); margin: 0 auto; padding: 0 24px 7px; color: rgb(255 255 255 / .62); font-size: 11px; text-align: center; }
 html.vx .composer-hint:empty { display: none; }
-html.vx .attach-chip { background: rgb(255 255 255 / .05); border: 0; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--vx-line-2); color: var(--vx-ink); }
+html.vx .attach-chip { background: rgb(255 255 255 / .07); border: 0; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--vx-line-2); color: #fff; }
 
-/* the empty chat: the void, and the bar alone in it, a little above the middle */
-html.vx .chat:has(#empty-state) .composer { position: absolute; left: 0; right: 0; top: 43%; transform: translateY(-50%); padding-bottom: 0; }
-html.vx .chat:has(#empty-state) .composer-card textarea { height: 60px; min-height: 60px; padding: 19px 12px 19px 22px; font-size: 15px; }
-html.vx .chat:has(#empty-state) .composer-send { margin: 0 12px 13px 0; }
+/* the empty chat: the black, the light, and the bar a little above the middle */
+html.vx .chat:has(#empty-state) .composer { position: absolute; left: 0; right: 0; top: 46%; transform: translateY(-50%); padding-bottom: 0; }
 html.vx .chat:has(#empty-state) .composer-hint, html.vx .chat:has(#empty-state) .below-messages,
-html.vx .chat:has(#empty-state) .runtime-notice { display: none; }
+html.vx .chat:has(#empty-state) .runtime-notice, html.vx .chat:has(#empty-state) .vx-minimap { display: none; }
 
 /* the model menu, opening upward from the right */
 html.vx .model-menu {
-  left: auto; right: -4px; bottom: calc(100% + 10px); width: 300px; padding: 6px;
-  background: var(--vx-raise); color: var(--vx-ink); border: 0; border-radius: 14px;
-  box-shadow: inset 0 0 0 1px var(--vx-line-2), 0 30px 70px -20px #000;
-}
-html.vx .model-search { color: var(--vx-faint); border-bottom-color: var(--vx-line); }
-html.vx .model-search input { color: var(--vx-ink); font-family: var(--vx-font); }
-html.vx .model-search input::placeholder { color: var(--vx-faint); }
-html.vx .model-auto, html.vx .model-option { color: var(--vx-text); border-radius: 8px; font: 450 13px/1.2 var(--vx-font); }
-html.vx .model-auto:hover, html.vx .model-option:hover, html.vx .model-option:focus-visible { background: rgb(255 255 255 / .06); color: var(--vx-ink); }
-html.vx .model-auto-note, html.vx .model-tag, html.vx .model-empty { color: var(--vx-faint); }
-html.vx .model-auto .switch { background: rgb(255 255 255 / .12); box-shadow: none; }
-html.vx .model-auto[aria-checked="true"] .switch { background: var(--vx-ribbon); }
-html.vx .model-option .model-spark { color: var(--vx-ribbon); }
-html.vx .model-option .model-pearl { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--vx-ribbon); box-shadow: none; }
-html.vx .model-option[aria-selected="true"] .model-pearl { background: var(--vx-ember); box-shadow: 0 0 8px rgb(255 122 61 / .7); }
-
-/* ------------------------------------------------------------------ 6. menus, panels, dialogs, toasts */
-html.vx .menu {
-  background: var(--vx-raise); border: 0; border-radius: 12px; padding: 5px;
+  left: auto; right: -4px; bottom: calc(100% + 8px); width: 290px; padding: 5px;
+  background: var(--vx-raise); color: #fff; border: 0; border-radius: 10px;
   box-shadow: inset 0 0 0 1px var(--vx-line-2), 0 24px 60px -18px #000;
 }
-html.vx .menu-item { border-radius: 8px; color: var(--vx-text); font: 450 13px/1.2 var(--vx-font); padding: 8px 10px; }
-html.vx .menu-item:hover, html.vx .menu-item:focus-visible { background: rgb(255 255 255 / .06); color: var(--vx-ink); }
+html.vx .model-search { color: var(--vx-faint); border-bottom-color: var(--vx-line); }
+html.vx .model-search input { color: #fff; font-family: var(--vx-font); font-size: 12.5px; }
+html.vx .model-search input::placeholder { color: var(--vx-faint); }
+html.vx .model-auto, html.vx .model-option { color: var(--vx-text); border-radius: 6px; font: 500 12.5px/1.2 var(--vx-font); }
+html.vx .model-auto:hover, html.vx .model-option:hover, html.vx .model-option:focus-visible { background: rgb(255 255 255 / .07); color: #fff; }
+html.vx .model-auto-note, html.vx .model-tag, html.vx .model-empty { color: var(--vx-faint); }
+html.vx .model-auto .switch { background: rgb(255 255 255 / .14); box-shadow: none; }
+html.vx .model-auto[aria-checked="true"] .switch { background: #8E92F5; }
+html.vx .model-option .model-spark { color: var(--vx-ember); }
+html.vx .model-option .model-pearl { width: 6px; height: 6px; flex: none; border-radius: 50%; background: rgb(255 255 255 / .3); box-shadow: none; }
+html.vx .model-option[aria-selected="true"] .model-pearl { background: var(--vx-ember); }
+
+/* ------------------------------------------------------------------ 6. the Browser connector's panel */
+html.vx .vx-browser {
+  grid-area: browser; display: flex; flex-direction: column; min-width: 0; min-height: 0;
+  background: #07070B; border-left: 1px solid var(--vx-line);
+}
+html.vx .vx-br-bar { display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 6px; border-bottom: 1px solid var(--vx-line); }
+html.vx .vx-br-url {
+  flex: 1; min-width: 0; height: 24px; margin: 0 4px; padding: 0 10px; border: 0; border-radius: 6px; outline: none;
+  background: rgb(255 255 255 / .06); color: #fff; font: 400 12px/24px var(--vx-font);
+}
+html.vx .vx-br-url:focus { background: rgb(255 255 255 / .09); box-shadow: inset 0 0 0 1px rgb(142 146 245 / .5); }
+html.vx .vx-br-url::placeholder { color: var(--vx-faint); }
+html.vx .vx-browser.is-loading [data-br="reload"] svg { animation: vx-spin .9s linear infinite; }
+html.vx .vx-br-view { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; }
+html.vx .vx-br-empty { margin: 0; color: var(--vx-faint); font-size: 12px; }
+
+/* ------------------------------------------------------------------ 7. menus, panels, dialogs, toasts */
+html.vx .menu { background: var(--vx-raise); border: 0; border-radius: 10px; padding: 4px; box-shadow: inset 0 0 0 1px var(--vx-line-2), 0 24px 60px -18px #000; }
+html.vx .menu-item { border-radius: 6px; color: var(--vx-text); font: 500 12.5px/1.2 var(--vx-font); padding: 7px 9px; }
+html.vx .menu-item:hover, html.vx .menu-item:focus-visible { background: rgb(255 255 255 / .07); color: #fff; }
 html.vx .menu-item.danger { color: var(--vx-bad); }
 
 html.vx .side-panel {
   position: fixed; left: calc(var(--vx-side-w) + 6px); top: calc(var(--vx-bar-h) + 4px); bottom: 10px; width: 340px; z-index: 66;
-  border: 0; border-radius: 16px; background: rgb(28 15 34 / .94); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+  border: 0; border-radius: 12px; background: rgb(14 13 20 / .95); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
   box-shadow: inset 0 0 0 1px var(--vx-line-2), 0 40px 80px -30px #000;
 }
-html.vx .side-panel-head { padding: 16px 12px 8px 18px; }
-html.vx .side-panel-title { font: 600 14px/1.2 var(--vx-font); letter-spacing: -.01em; text-transform: none; color: var(--vx-ink); }
-html.vx .side-panel-close { color: var(--vx-faint); border-radius: 8px; width: 30px; height: 30px; }
-html.vx .side-panel-close:hover { background: rgb(255 255 255 / .06); color: var(--vx-ink); }
-html.vx .panel-note { color: var(--vx-stone); font-size: 13px; }
-html.vx .panel-action { background: rgb(255 255 255 / .035); border: 0; border-radius: 12px; color: var(--vx-ink); box-shadow: inset 0 0 0 1px var(--vx-line); }
-html.vx .panel-action svg { color: var(--vx-ribbon); }
+html.vx .side-panel-head { padding: 14px 10px 8px 16px; }
+html.vx .side-panel-title { font: 700 13px/1.2 var(--vx-font); letter-spacing: 0; text-transform: none; color: #fff; }
+html.vx .side-panel-close { color: var(--vx-faint); border-radius: 6px; width: 26px; height: 26px; }
+html.vx .side-panel-close:hover { background: rgb(255 255 255 / .07); color: #fff; }
+html.vx .panel-note { color: var(--vx-stone); font-size: 12.5px; }
+html.vx .panel-action { background: rgb(255 255 255 / .04); border: 0; border-radius: 10px; color: #fff; box-shadow: inset 0 0 0 1px var(--vx-line); }
+html.vx .panel-action svg { color: #8E92F5; }
 html.vx .panel-action small { color: var(--vx-faint); }
-html.vx .panel-action:hover { background: rgb(255 255 255 / .06); border: 0; box-shadow: inset 0 0 0 1px var(--vx-line-2); transform: none; }
-
-html.vx .project-card { background: rgb(255 255 255 / .03); border: 0; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--vx-line); }
-html.vx .project-name { color: var(--vx-ink); }
+html.vx .panel-action:hover { background: rgb(255 255 255 / .07); border: 0; box-shadow: inset 0 0 0 1px var(--vx-line-2); transform: none; }
+html.vx .project-card { background: rgb(255 255 255 / .03); border: 0; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--vx-line); }
+html.vx .project-name { color: #fff; }
 html.vx .project-state, html.vx .project-meta, html.vx .checkpoint-when { color: var(--vx-faint); }
 html.vx .project-url { color: var(--link); }
-html.vx .project-meta code { background: rgb(255 255 255 / .05); color: var(--vx-stone); box-shadow: none; }
-html.vx .project-btn { background: rgb(255 255 255 / .05); color: var(--vx-ink); border: 0; box-shadow: inset 0 0 0 1px var(--vx-line-2); }
-html.vx .project-btn:hover { background: rgb(255 255 255 / .09); color: var(--vx-ink); }
-html.vx .project-btn.primary { background: var(--vx-ivory); color: #1A0A1E; box-shadow: none; }
-html.vx .project-btn.danger { background: rgb(255 138 147 / .1); color: var(--vx-bad); box-shadow: inset 0 0 0 1px rgb(255 138 147 / .25); }
-html.vx .state-running .project-dot { background: var(--vx-ok); box-shadow: 0 0 0 3px rgb(127 211 168 / .14); }
+html.vx .project-meta code { background: rgb(255 255 255 / .06); color: var(--vx-stone); box-shadow: none; }
+html.vx .project-btn { background: rgb(255 255 255 / .06); color: #fff; border: 0; box-shadow: inset 0 0 0 1px var(--vx-line-2); }
+html.vx .project-btn:hover { background: rgb(255 255 255 / .1); color: #fff; }
+html.vx .project-btn.primary { background: #fff; color: #000; box-shadow: none; }
+html.vx .project-btn.danger { background: rgb(255 107 118 / .1); color: var(--vx-bad); box-shadow: inset 0 0 0 1px rgb(255 107 118 / .25); }
+html.vx .state-running .project-dot { background: var(--vx-ok); box-shadow: 0 0 0 3px rgb(47 208 122 / .14); }
 html.vx .project-history, html.vx .checkpoint { border-color: var(--vx-line); }
-html.vx .checkpoint-msg { color: var(--vx-ink); }
+html.vx .checkpoint-msg { color: #fff; }
+html.vx .toast { background: var(--vx-raise-2); color: #fff; border: 0; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--vx-line-2), 0 24px 60px -18px #000; font-size: 12.5px; }
 
-html.vx .toast { background: var(--vx-raise-2); color: var(--vx-ink); border: 0; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--vx-line-2), 0 24px 60px -18px #000; font-size: 13px; }
-
-html.vx .dialog {
-  background: var(--vx-raise); color: var(--vx-text); border: 0; border-radius: 18px;
-  box-shadow: inset 0 0 0 1px var(--vx-line-2), 0 50px 100px -30px #000;
-}
-html.vx .dialog::backdrop { background: rgb(10 0 12 / .62); backdrop-filter: blur(6px); }
-html.vx .dialog-title, html.vx .settings-heading { font-family: var(--vx-font); font-weight: 600; letter-spacing: -.015em; color: var(--vx-ink); }
-html.vx .dialog-title { font-size: 17px; }
-html.vx .settings-heading { font-size: 14px; }
-html.vx .field-label { color: var(--vx-ink); font-size: 13px; font-weight: 500; }
-html.vx .field-help, html.vx .settings-status, html.vx .ssh-state { color: var(--vx-faint); font-size: 12.5px; }
-html.vx .field {
-  background: rgb(0 0 0 / .25); color: var(--vx-ink); border: 0; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--vx-line-2);
-  font-family: var(--vx-font); transition: box-shadow .18s;
-}
-html.vx .field:focus { outline: none; box-shadow: inset 0 0 0 1px var(--vx-ribbon), 0 0 0 3px rgb(185 163 207 / .16); }
-html.vx select.field option { background: var(--vx-raise); color: var(--vx-ink); }
-html.vx .btn-primary { background: var(--vx-ivory); color: #1A0A1E; border: 0; border-radius: 999px; font-weight: 600; box-shadow: inset 0 1px 0 rgb(255 255 255 / .6); }
-html.vx .btn-primary:hover { background: #FFF6E8; }
-html.vx .btn-secondary, html.vx .btn-ghost { background: rgb(255 255 255 / .05); color: var(--vx-ink); border: 0; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--vx-line-2); }
-html.vx .btn-secondary:hover, html.vx .btn-ghost:hover { background: rgb(255 255 255 / .09); }
-html.vx .btn-danger { background: #8E2235; color: #fff; border: 0; border-radius: 999px; }
+html.vx .dialog { background: var(--vx-raise); color: var(--vx-text); border: 0; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--vx-line-2), 0 50px 100px -30px #000; }
+html.vx .dialog::backdrop { background: rgb(0 0 0 / .6); backdrop-filter: blur(4px); }
+html.vx .dialog-title, html.vx .settings-heading { font-family: var(--vx-font); font-weight: 700; letter-spacing: -.005em; color: #fff; }
+html.vx .dialog-title { font-size: 15px; }
+html.vx .settings-heading { font-size: 13px; }
+html.vx .field-label { color: #fff; font-size: 12.5px; font-weight: 600; }
+html.vx .field-help, html.vx .settings-status, html.vx .ssh-state { color: var(--vx-faint); font-size: 12px; }
+html.vx .field { background: rgb(0 0 0 / .3); color: #fff; border: 0; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--vx-line-2); font-family: var(--vx-font); font-size: 12.5px; }
+html.vx .field:focus { outline: none; box-shadow: inset 0 0 0 1px #8E92F5, 0 0 0 3px rgb(142 146 245 / .16); }
+html.vx select.field option { background: var(--vx-raise); color: #fff; }
+html.vx .btn-primary { background: #fff; color: #000; border: 0; border-radius: 8px; font-weight: 600; box-shadow: none; }
+html.vx .btn-primary:hover { background: #E8E8F0; }
+html.vx .btn-secondary, html.vx .btn-ghost { background: rgb(255 255 255 / .06); color: #fff; border: 0; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--vx-line-2); }
+html.vx .btn-secondary:hover, html.vx .btn-ghost:hover { background: rgb(255 255 255 / .1); }
+html.vx .btn-danger { background: #A3212F; color: #fff; border: 0; border-radius: 8px; }
 html.vx .btn-primary:active, html.vx .btn-secondary:active, html.vx .btn-ghost:active, html.vx .btn-danger:active { transform: scale(.97); }
-html.vx .ssh-command { background: #0A030D; color: #E4DAEA; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--vx-line); }
+html.vx .ssh-command { background: #0B0A12; color: #E2E1EE; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--vx-line); }
 html.vx .settings-list li { border-color: var(--vx-line); }
+html.vx .drop-overlay { background: rgb(0 0 0 / .78); color: #fff; border: 1.5px dashed rgb(142 146 245 / .55); border-radius: 14px; backdrop-filter: blur(6px); }
 
-html.vx .drop-overlay { background: rgb(17 0 19 / .82); color: var(--vx-ink); border: 1.5px dashed rgb(185 163 207 / .5); border-radius: 18px; backdrop-filter: blur(6px); }
-
-/* the sandbox terminal and the preview, in the void's colours */
-html.vx .terminal-drawer { background: #0A030D; border: 0; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--vx-line-2), 0 34px 70px -30px #000; }
-html.vx .terminal-toolbar { background: rgb(255 255 255 / .025); border-bottom-color: var(--vx-line); color: var(--vx-stone); }
+html.vx .terminal-drawer { background: #0B0A12; border: 0; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--vx-line-2), 0 34px 70px -30px #000; }
+html.vx .terminal-toolbar { background: rgb(255 255 255 / .03); border-bottom-color: var(--vx-line); color: var(--vx-stone); }
 html.vx .terminal-toolbar .btn-ghost { background: none; color: var(--vx-stone); box-shadow: inset 0 0 0 1px var(--vx-line-2); }
-html.vx .terminal-toolbar .btn-ghost:hover { background: rgb(255 255 255 / .06); color: var(--vx-ink); }
-html.vx .terminal-title { color: var(--vx-ink); }
+html.vx .terminal-toolbar .btn-ghost:hover { background: rgb(255 255 255 / .07); color: #fff; }
+html.vx .terminal-title { color: #fff; }
 html.vx .terminal-brand { display: none; }
-html.vx .preview-pane { grid-area: preview; background: #0E0310; border-left: 1px solid var(--vx-line); color: var(--vx-text); }
+html.vx .preview-pane { grid-area: preview; background: #07070B; border-left: 1px solid var(--vx-line); color: var(--vx-text); }
 html.vx .preview-toolbar { border-bottom-color: var(--vx-line); }
-html.vx .preview-toolbar select { background: rgb(0 0 0 / .25); border-color: var(--vx-line-2); color: var(--vx-ink); }
-html.vx .preview-viewport { background: #0A030D; }
+html.vx .preview-toolbar select { background: rgb(0 0 0 / .3); border-color: var(--vx-line-2); color: #fff; }
+html.vx .preview-viewport { background: #0B0A12; }
 html.vx .preview-eyebrow, html.vx .preview-status { color: var(--vx-faint); }
 
-/* ------------------------------------------------------------------ 7. motion off when asked */
+/* ------------------------------------------------------------------ 8. motion off when asked */
 @media (prefers-reduced-motion: reduce) {
-  html.vx .app::after, html.vx .composer-card::after, html.vx .ln-verb-word { animation: none; }
+  html.vx .ln-verb-word, html.vx .vx-run.is-running .vx-run-ico svg, html.vx .vx-run.is-running .vx-run-dot { animation: none; }
   html.vx .app { transition: none; }
 }
 
-/* ------------------------------------------------------------------ 8. phones come later; keep them usable */
+/* ------------------------------------------------------------------ 9. narrow windows and phones: keep them usable */
 @media (max-width: 767px) {
-  html.vx .app, html.vx .app.preview-open { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "top" "main"; }
-  html.vx .vx-bar { display: none; }
-  html.vx .topbar { display: flex; grid-area: top; background: rgb(17 0 19 / .92); border-bottom: 1px solid var(--vx-line); color: var(--vx-ink); }
+  html.vx .app, html.vx .app.preview-open, html.vx .app.vx-browser-open { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "top" "main"; }
+  html.vx .vx-bar, html.vx .vx-minimap, html.vx .vx-browser { display: none; }
+  html.vx .topbar { display: flex; grid-area: top; background: rgb(0 0 0 / .9); border-bottom: 1px solid var(--vx-line); color: #fff; }
   html.vx .sidebar { position: fixed; inset: 0 auto 0 0; width: 280px; background: var(--vx-side); }
   html.vx .side-panel { left: 0; top: 0; bottom: 0; border-radius: 0; }
 }
+
+/* Files Helios names (file:// links): green, like the files in its steps */
+html.vx .msg .local-file { color: var(--vx-green); font-weight: 600; cursor: default; }
+/* The desktop app runs Helios on this PC; the server-runner notice means nothing there */
+html.vx-desktop #runtime-notice { display: none !important; }

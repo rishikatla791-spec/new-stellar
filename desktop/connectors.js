@@ -1,0 +1,348 @@
+/* Vormir's connectors, as tools for Helios.
+
+   Browser   a real browser inside the Vormir window (a WebContentsView beside the
+             chat). The user sees every page Helios opens, and can use it too.
+   Desktops  this PC's screen, mouse and keyboard (desk.py). Off until the user
+             switches it on in the title bar; switching it off stops it at once.
+
+   Helios (the AGY CLI, run by app.py for each turn) reaches them through an MCP
+   server on 127.0.0.1 that only answers with this launch's bearer token. A tool
+   whose connector is off is not listed, and is refused if called anyway. */
+"use strict";
+
+const http = require("node:http");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { execFile } = require("node:child_process");
+const { WebContentsView } = require("electron");
+
+const MAX_BODY = 1024 * 1024;
+const PAGE_TEXT_LIMIT = 15000;
+const SHOT_WIDTH = 1280;
+const SEARCH = "https://duckduckgo.com/?q=";
+
+/* ------------------------------------------------------------------ Browser */
+
+const READ_PAGE = `(() => {
+  const shown = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; };
+  document.querySelectorAll("[data-vx-id]").forEach((el) => el.removeAttribute("data-vx-id"));
+  const elements = []; let n = 0;
+  const sel = "a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[contenteditable=true]";
+  for (const el of document.querySelectorAll(sel)) {
+    if (elements.length >= 150 || !shown(el)) continue;
+    const id = String(++n); el.setAttribute("data-vx-id", id);
+    const label = (el.innerText || el.value || el.getAttribute("aria-label") || el.getAttribute("placeholder")
+      || el.getAttribute("title") || el.getAttribute("name") || "").trim().replace(/\\s+/g, " ").slice(0, 80);
+    const item = { id, tag: el.tagName.toLowerCase(), label };
+    const kind = el.getAttribute("type") || el.getAttribute("role"); if (kind) item.type = kind;
+    if (el.href) item.href = String(el.href).slice(0, 200);
+    elements.push(item);
+  }
+  const text = (document.body ? document.body.innerText : "").replace(/\\n{3,}/g, "\\n\\n").slice(0, ${PAGE_TEXT_LIMIT});
+  return { url: location.href, title: document.title, text, elements };
+})()`;
+
+function normaliseUrl(input) {
+  const raw = String(input || "").trim();
+  if (!raw) throw new Error("No address given.");
+  if (/^https?:\/\//i.test(raw)) return new URL(raw).toString();
+  if (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^localhost:\d+/i.test(raw)) {
+    throw new Error("Only web pages (http and https) open in Browser.");
+  }
+  if (!/\s/.test(raw) && (/^[\w-]+(\.[\w-]+)+(:\d+)?(\/.*)?$/.test(raw) || /^localhost(:\d+)?/i.test(raw))) {
+    return new URL(`${/^localhost|^127\./i.test(raw) ? "http" : "https"}://${raw}`).toString();
+  }
+  return SEARCH + encodeURIComponent(raw);
+}
+
+class BrowserConnector {
+  constructor({ getWindow, onState, onOpenRequest }) {
+    this.getWindow = getWindow;
+    this.onState = onState;
+    this.onOpenRequest = onOpenRequest;
+    this.view = null;
+    this.attached = false;
+  }
+
+  ensureView() {
+    if (this.view && !this.view.webContents.isDestroyed()) return this.view;
+    const view = new WebContentsView({
+      webPreferences: { partition: "persist:vormir-browser", sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    view.setBackgroundColor("#0b0b10");
+    const wc = view.webContents;
+    // A page's new windows open here, in the same panel.
+    wc.setWindowOpenHandler(({ url }) => { this.navigate(url).catch(() => {}); return { action: "deny" }; });
+    wc.on("will-navigate", (e, url) => { if (!/^https?:/i.test(url)) e.preventDefault(); });
+    for (const ev of ["did-navigate", "did-navigate-in-page", "page-title-updated", "did-start-loading", "did-stop-loading"]) {
+      wc.on(ev, () => this.emit());
+    }
+    this.view = view;
+    return view;
+  }
+
+  state() {
+    const wc = this.view && !this.view.webContents.isDestroyed() ? this.view.webContents : null;
+    if (!wc) return { url: "", title: "", loading: false, canBack: false, canForward: false };
+    const nav = wc.navigationHistory;
+    return { url: wc.getURL() === "about:blank" ? "" : wc.getURL(), title: wc.getTitle(), loading: wc.isLoading(),
+      canBack: nav.canGoBack(), canForward: nav.canGoForward() };
+  }
+
+  emit() { this.onState(this.state()); }
+
+  show(bounds) {
+    const win = this.getWindow();
+    if (!win) return;
+    const view = this.ensureView();
+    if (!this.attached) { win.contentView.addChildView(view); this.attached = true; }
+    view.setBounds({ x: Math.round(bounds.x), y: Math.round(bounds.y),
+      width: Math.max(0, Math.round(bounds.width)), height: Math.max(0, Math.round(bounds.height)) });
+    this.emit();
+  }
+
+  hide() {
+    const win = this.getWindow();
+    if (win && this.view && this.attached) win.contentView.removeChildView(this.view);
+    this.attached = false;
+  }
+
+  async navigate(input) {
+    const url = normaliseUrl(input);
+    const wc = this.ensureView().webContents;
+    if (!this.attached) this.onOpenRequest();
+    try {
+      await wc.loadURL(url);
+    } catch (err) {
+      // An aborted load (a redirect, the user clicking away) is not a failure to report.
+      if (!/ERR_ABORTED/.test(String(err && err.message))) throw err;
+    }
+    return this.state();
+  }
+
+  async run(script) {
+    const wc = this.ensureView().webContents;
+    if (!this.attached) this.onOpenRequest();
+    return wc.executeJavaScript(script, true);
+  }
+
+  async read() {
+    const page = await this.run(READ_PAGE);
+    return page;
+  }
+
+  async click(id) {
+    const ok = await this.run(`(() => { const el = document.querySelector('[data-vx-id="' + ${JSON.stringify(String(id))} + '"]');
+      if (!el) return false; el.scrollIntoView({ block: "center" }); el.click(); return true; })()`);
+    if (!ok) throw new Error(`No element ${id} on the page. Read the page again for fresh ids.`);
+    await new Promise((r) => setTimeout(r, 600));
+    return this.state();
+  }
+
+  async type(id, text, submit) {
+    const ok = await this.run(`(() => { const el = document.querySelector('[data-vx-id="' + ${JSON.stringify(String(id))} + '"]');
+      if (!el) return false; el.scrollIntoView({ block: "center" }); el.focus();
+      if ("value" in el) { el.select && el.select(); } return true; })()`);
+    if (!ok) throw new Error(`No element ${id} on the page. Read the page again for fresh ids.`);
+    const wc = this.view.webContents;
+    await wc.insertText(String(text));
+    if (submit) {
+      wc.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
+      wc.sendInputEvent({ type: "char", keyCode: "\r" });
+      wc.sendInputEvent({ type: "keyUp", keyCode: "Enter" });
+      await new Promise((r) => setTimeout(r, 800));
+    }
+    return this.state();
+  }
+
+  async scroll(direction, amount) {
+    const px = Math.max(100, Math.min(Number(amount) || 600, 5000)) * (direction === "up" ? -1 : 1);
+    await this.run(`window.scrollBy({ top: ${px}, behavior: "instant" }); true`);
+    return this.state();
+  }
+
+  async history(step) {
+    const wc = this.ensureView().webContents;
+    const nav = wc.navigationHistory;
+    if (step === "back" && nav.canGoBack()) nav.goBack();
+    else if (step === "forward" && nav.canGoForward()) nav.goForward();
+    else if (step === "reload") wc.reload();
+    await new Promise((r) => setTimeout(r, 700));
+    return this.state();
+  }
+
+  async screenshot() {
+    if (!this.attached) { this.onOpenRequest(); await new Promise((r) => setTimeout(r, 500)); }
+    let img = await this.ensureView().webContents.capturePage();
+    if (img.getSize().width > SHOT_WIDTH) img = img.resize({ width: SHOT_WIDTH });
+    return img.toPNG().toString("base64");
+  }
+}
+
+/* ------------------------------------------------------------------ Desktops */
+
+class DesktopConnector {
+  constructor({ python, script, onActivity }) {
+    this.python = python;
+    this.script = script;
+    this.onActivity = onActivity;
+    this.enabled = false;
+    this.scale = 1;
+  }
+
+  run(args, input) {
+    if (!this.enabled) return Promise.reject(new Error("The Desktops connector is off. Ask the user to switch it on in Vormir's title bar."));
+    this.onActivity();
+    return new Promise((resolve, reject) => {
+      const child = execFile(this.python, ["-I", this.script, ...args], { timeout: 30000, windowsHide: true },
+        (err, stdout) => {
+          let out = {};
+          try { out = JSON.parse(String(stdout).trim().split("\n").pop() || "{}"); } catch (e) { out = {}; }
+          if (err || out.error) reject(new Error(out.error || String(err.message || err)));
+          else resolve(out);
+        });
+      if (input !== undefined) { child.stdin.end(String(input)); }
+    });
+  }
+
+  async screenshot() {
+    const file = path.join(os.tmpdir(), `vormir-desk-${crypto.randomUUID()}.png`);
+    try {
+      const info = await this.run(["screenshot", file, "1600"]);
+      this.scale = info.scale || 1;
+      return { info, png: fs.readFileSync(file).toString("base64") };
+    } finally {
+      fs.rm(file, { force: true }, () => {});
+    }
+  }
+
+  // Coordinates come in the last screenshot's pixels; the helper wants the screen's.
+  toScreen(v) { return String(Math.round(Number(v) / (this.scale || 1))); }
+
+  click(x, y, button, double) {
+    if (!Number.isFinite(Number(x)) || !Number.isFinite(Number(y))) return Promise.reject(new Error("x and y must be numbers."));
+    return this.run(["click", this.toScreen(x), this.toScreen(y), button === "right" ? "right" : "left", double ? "2" : "1"]);
+  }
+
+  type(text) { return this.run(["type"], String(text || "")); }
+
+  key(combo) {
+    if (!/^[a-z0-9+ ]{1,40}$/i.test(String(combo || ""))) return Promise.reject(new Error("Keys look like ctrl+s or enter."));
+    return this.run(["key", String(combo)]);
+  }
+}
+
+/* ------------------------------------------------------------------ the tools */
+
+const obj = (properties, required = []) => ({ type: "object", properties, required });
+const TOOLS = [
+  { name: "browser_navigate", connector: "browser", description: "Open a web page (or search for words) in the Browser panel the user watches inside Vormir. Returns the page's url and title.",
+    inputSchema: obj({ url: { type: "string", description: "An address, or words to search for" } }, ["url"]) },
+  { name: "browser_read", connector: "browser", description: "Read the page open in Browser: its text and its clickable or typable elements, each with an id for browser_click and browser_type.",
+    inputSchema: obj({}) },
+  { name: "browser_click", connector: "browser", description: "Click an element of the page by the id browser_read gave it.",
+    inputSchema: obj({ element_id: { type: "string" } }, ["element_id"]) },
+  { name: "browser_type", connector: "browser", description: "Type into a field of the page by its id from browser_read; submit presses Enter after.",
+    inputSchema: obj({ element_id: { type: "string" }, text: { type: "string" }, submit: { type: "boolean" } }, ["element_id", "text"]) },
+  { name: "browser_scroll", connector: "browser", description: "Scroll the page up or down.",
+    inputSchema: obj({ direction: { type: "string", enum: ["up", "down"] }, amount: { type: "number", description: "Pixels, default 600" } }, ["direction"]) },
+  { name: "browser_back", connector: "browser", description: "Go back one page in Browser.", inputSchema: obj({}) },
+  { name: "browser_screenshot", connector: "browser", description: "See the Browser panel as an image.", inputSchema: obj({}) },
+  { name: "desktop_screenshot", connector: "desktop", description: "See this computer's screen. Coordinates for desktop_click are in this image's pixels.",
+    inputSchema: obj({}) },
+  { name: "desktop_click", connector: "desktop", description: "Click on this computer's screen at a point of the last desktop_screenshot.",
+    inputSchema: obj({ x: { type: "number" }, y: { type: "number" }, button: { type: "string", enum: ["left", "right"] }, double: { type: "boolean" } }, ["x", "y"]) },
+  { name: "desktop_type", connector: "desktop", description: "Type text on this computer, into whatever has the focus.",
+    inputSchema: obj({ text: { type: "string" } }, ["text"]) },
+  { name: "desktop_key", connector: "desktop", description: "Press a key or shortcut on this computer, like enter, ctrl+s or alt+tab.",
+    inputSchema: obj({ keys: { type: "string" } }, ["keys"]) },
+];
+
+const text = (value) => [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 1) }];
+const image = (png) => ({ type: "image", data: png, mimeType: "image/png" });
+
+function createConnectors({ getWindow, python, deskScript, send }) {
+  const browser = new BrowserConnector({
+    getWindow,
+    onState: (s) => send("connector:browser-state", s),
+    onOpenRequest: () => send("connector:open-browser"),
+  });
+  const desktop = new DesktopConnector({ python, script: deskScript, onActivity: () => send("connector:desktop-activity") });
+  const enabled = () => ({ browser: true, desktop: desktop.enabled });
+
+  async function call(name, args) {
+    const tool = TOOLS.find((t) => t.name === name);
+    if (!tool) throw new Error(`Unknown tool ${name}.`);
+    if (!enabled()[tool.connector]) throw new Error(`The ${tool.connector === "desktop" ? "Desktops" : "Browser"} connector is off. Ask the user to switch it on in Vormir's title bar.`);
+    switch (name) {
+      case "browser_navigate": return text(await browser.navigate(args.url));
+      case "browser_read": return text(await browser.read());
+      case "browser_click": return text(await browser.click(args.element_id));
+      case "browser_type": return text(await browser.type(args.element_id, args.text, !!args.submit));
+      case "browser_scroll": return text(await browser.scroll(args.direction, args.amount));
+      case "browser_back": return text(await browser.history("back"));
+      case "browser_screenshot": return [image(await browser.screenshot()), ...text(browser.state())];
+      case "desktop_screenshot": { const s = await desktop.screenshot(); return [image(s.png), ...text(s.info)]; }
+      case "desktop_click": return text(await desktop.click(args.x, args.y, args.button, args.double));
+      case "desktop_type": return text(await desktop.type(args.text));
+      case "desktop_key": return text(await desktop.key(args.keys));
+      default: throw new Error(`Unknown tool ${name}.`);
+    }
+  }
+
+  async function answer(msg) {
+    if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } };
+    const { id, method, params = {} } = msg;
+    if (id === undefined || id === null) return null;                     // a notification
+    const ok = (result) => ({ jsonrpc: "2.0", id, result });
+    switch (method) {
+      case "initialize":
+        return ok({ protocolVersion: typeof params.protocolVersion === "string" ? params.protocolVersion : "2025-06-18",
+          capabilities: { tools: { listChanged: false } }, serverInfo: { name: "vormir", version: "0.1.0" } });
+      case "ping": return ok({});
+      case "tools/list": {
+        const on = enabled();
+        return ok({ tools: TOOLS.filter((t) => on[t.connector]).map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
+      }
+      case "tools/call":
+        try { return ok({ content: await call(String(params.name || ""), params.arguments || {}) }); }
+        catch (err) { return ok({ content: text(String((err && err.message) || err)), isError: true }); }
+      default: return { jsonrpc: "2.0", id, error: { code: -32601, message: `No method ${method}` } };
+    }
+  }
+
+  function startServer() {
+    const token = crypto.randomBytes(24).toString("hex");
+    const expected = Buffer.from(`Bearer ${token}`);
+    return new Promise((resolve, reject) => {
+      const server = http.createServer((req, res) => {
+        const given = Buffer.from(String(req.headers.authorization || ""));
+        const host = String(req.headers.host || "");
+        if (req.url !== "/mcp") { res.writeHead(404).end(); return; }
+        if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)
+            || host !== `127.0.0.1:${server.address().port}`) { res.writeHead(401).end(); return; }
+        if (req.method === "DELETE") { res.writeHead(200).end(); return; }
+        if (req.method !== "POST") { res.writeHead(405, { Allow: "POST" }).end(); return; }
+        let size = 0; const chunks = [];
+        req.on("data", (c) => { size += c.length; if (size > MAX_BODY) req.destroy(); else chunks.push(c); });
+        req.on("end", async () => {
+          let body;
+          try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+          catch (e) { res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } })); return; }
+          const replies = (await Promise.all((Array.isArray(body) ? body : [body]).map(answer))).filter(Boolean);
+          if (!replies.length) { res.writeHead(202).end(); return; }
+          res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(Array.isArray(body) ? replies : replies[0]));
+        });
+      });
+      server.on("error", reject);
+      server.listen(0, "127.0.0.1", () => resolve({ server, url: `http://127.0.0.1:${server.address().port}/mcp`, token }));
+    });
+  }
+
+  return { browser, desktop, enabled, startServer, normaliseUrl };
+}
+
+module.exports = { createConnectors, normaliseUrl, TOOLS };

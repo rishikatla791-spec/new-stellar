@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'">
+<title>Vormir</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; -webkit-app-region: drag; }
+  body { display: grid; place-items: center; }
+  body::after {
+    content: ""; position: fixed; inset: auto 0 0 0; height: 55%; pointer-events: none;
+    background: radial-gradient(90% 100% at 50% 110%, rgb(98 104 236 / .55), rgb(60 40 150 / .25) 45%, transparent 75%);
+  }
+  img { height: 64px; opacity: .9; animation: breathe 2.4s ease-in-out infinite alternate; }
+  @keyframes breathe { from { opacity: .45; transform: scale(.97); } to { opacity: .95; transform: scale(1); } }
+</style>
+</head>
+<body>
+  <img src="../static/vormir/mark.png" alt="Vormir">
+</body>
+</html>

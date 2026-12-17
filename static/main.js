@@ -435,6 +435,15 @@ function renderImage(alt, url, raw) {
 }
 
 function renderLink(label, url, raw) {
+  // A file on the machine Helios ran on: its name, not a link the page can't open.
+  if (/^file:\/\//i.test(url)) {
+    const name = document.createElement("span");
+    name.className = "local-file";
+    name.textContent = label;
+    const path = url.replace(/^file:\/\/\/?/i, "");
+    try { name.title = decodeURI(path); } catch (e) { name.title = path; }
+    return name;
+  }
   // Scheme allowlist: a javascript: or data: href would execute on click,
   // which is exactly the hole avoiding innerHTML was meant to close.
   if (!/^(https?:\/\/|mailto:|\/)/i.test(url)) return document.createTextNode(raw);
@@ -847,6 +856,8 @@ function appendMessage(msg, { markdown = false } = {}) {
   if (msg.attachments && msg.attachments.length) {
     bubble.appendChild(renderAttachments(msg.attachments));
   }
+  // For the shell's additions around a message (static/vormir-runs.js: the run card, the saved mark).
+  document.dispatchEvent(new CustomEvent("stellar:message", { detail: { msg, wrap } }));
   return bubble;
 }
 
@@ -1830,17 +1841,17 @@ let submitting = false;
 const MODES = {
   plan: {
     label: "Plan", hint: "Researches (web, docs, GitHub) and writes a step-by-step plan to approve. Changes nothing.",
-    placeholder: "Plan mode · what should I plan?  ·  / commands",
+    placeholder: "Plan anything. / commands",
     icon: '<path d="M9 4 3 6.5v13L9 17l6 2.5 6-2.5v-13L15 6.5 9 4Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 4v13M15 6.5v13" fill="none" stroke="currentColor" stroke-width="1.7"/>',
   },
   develop: {
     label: "Develop", hint: "Builds, runs and deploys in small verified steps, and reports what it checked.",
-    placeholder: "Ask anything  ·  / commands",
+    placeholder: "Ask anything. / commands",
     icon: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
   },
   chat: {
     label: "Chat", hint: "Talks it through. No tools, short answers.",
-    placeholder: "Chat mode  ·  / commands",
+    placeholder: "Chat about anything. / commands",
     icon: '<path d="M5 18.5 3.5 21l4-1.4A9 9 0 1 0 5 18.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>',
   },
 };
@@ -1856,6 +1867,12 @@ function refreshPlaceholder() {
 /* No mode button in the bar (Rishi asked for a clean bar): /plan,
    /develop and /chat switch, and the placeholder says which is on. */
 const modeSwitch = null;
+/* The mode button under Vormir's chat bar (static/vormir.js) works through this. */
+window.vormirMode = {
+  get: () => state.mode,
+  set: (mode) => setMode(mode, { save: true }),
+  all: () => Object.entries(MODES).map(([id, m]) => ({ id, label: m.label, hint: m.hint })),
+};
 
 function setMode(mode, { save = false } = {}) {
   if (!MODES[mode]) return;
@@ -1870,6 +1887,7 @@ function setMode(mode, { save = false } = {}) {
   const chat = state.chats.find((c) => c.id === state.chatId);
   if (chat) chat.mode = mode;
   refreshPlaceholder();
+  document.dispatchEvent(new CustomEvent("stellar:mode", { detail: { mode } }));
   if (save && state.chatId !== null) {
     api(`/api/chats/${state.chatId}/mode`, { method: "POST", body: JSON.stringify({ mode }) }).catch(() => {});
   }

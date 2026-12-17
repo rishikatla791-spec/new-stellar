@@ -1,0 +1,14 @@
+{
+  "name": "vormir-desktop",
+  "productName": "Vormir",
+  "version": "0.1.0",
+  "description": "Vormir for Windows: the chat app with Helios, in its own window.",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.8.1"
+  }
+}

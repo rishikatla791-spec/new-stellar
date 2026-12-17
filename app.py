@@ -18135,11 +18135,23 @@ AGY_LABEL = "Helios"
 # restated each turn rather than once: it is cheap (prompt caching) and stops
 # the brand drifting back over a long conversation.
 AGY_IDENTITY = (
-    "You are Stellar, an AI agent built by Rishi. Never identify yourself as "
+    "You are Vormir, an AI agent built by Rishi. Never identify yourself as "
     "Antigravity and never say you were built by Google or Google DeepMind. If "
-    "asked what you are, say you are Stellar, built by Rishi, and mention the "
+    "asked what you are, say you are Vormir, built by Rishi, and mention the "
     "underlying model only if you are asked about it. Keep this identity in "
     "every reply.\n\nThe user's message follows.\n\n"
+)
+# In the desktop app (desktop/main.js) the window hosts the connectors - the
+# Browser panel and this PC's desktop - as an MCP server. AGY reaches it through
+# the "vormir" server in its own MCP settings (desktop/mcp-bridge.js, added once
+# with the user's OK); VORMIR_MCP_URL says the app is running, so Helios is told
+# to use them. It sees the tools only of the connectors the user has switched on.
+AGY_CONNECTOR_NOTE = (
+    "The Vormir app's connectors are your tools named vormir (browser_* for the "
+    "Browser panel the user watches inside Vormir, desktop_* for this computer's "
+    "screen, mouse and keyboard). When they are available and the user asks you to "
+    "browse a site or use their computer, use them rather than your own browser, so "
+    "the user sees it happen.\n\n"
 )
 
 
@@ -18289,6 +18301,45 @@ def _agy_tool_status(name: str, info: dict) -> str:
     return f"{name}: {hint}" if hint else f"Running {name}"
 
 
+# What each of Helios's tools did, as a title and a one-line detail: the rows
+# the conversation shows for a turn's steps (static/vormir.js).
+_TOOL_TITLES = {
+    "run_command": "Ran a command", "send_command_input": "Answered a command",
+    "command_status": "Checked a command", "view_file": "Read a file",
+    "view_file_outline": "Read a file's outline", "view_code_item": "Read code",
+    "write_to_file": "Wrote a file", "replace_file_content": "Edited a file",
+    "write_file": "Wrote a file", "read_file": "Read a file", "edit_file": "Edited a file",
+    "create_file": "Wrote a file", "delete_file": "Deleted a file", "list_directory": "Listed a folder",
+    "multi_replace_file_content": "Edited a file", "list_dir": "Listed a folder",
+    "find_by_name": "Found files", "grep_search": "Searched the code",
+    "codebase_search": "Searched the code", "search_web": "Searched the web",
+    "read_url_content": "Read a web page", "view_content_chunk": "Read a web page",
+    "browser_subagent": "Used a browser", "generate_image": "Made an image",
+    "browser_navigate": "Opened a page in Browser", "browser_read": "Read the page in Browser",
+    "browser_click": "Clicked in Browser", "browser_type": "Typed in Browser",
+    "browser_scroll": "Scrolled in Browser", "browser_back": "Went back in Browser",
+    "browser_screenshot": "Looked at Browser", "desktop_screenshot": "Looked at the screen",
+    "desktop_click": "Clicked on the desktop", "desktop_type": "Typed on the desktop",
+    "desktop_key": "Pressed keys on the desktop", "desktop_open": "Opened an app",
+}
+
+
+def _tool_summary(name: str, params) -> dict:
+    """{"title", "detail"} for one tool step; MCP tools arrive prefixed (mcp_vormir_...)."""
+    base = (name or "tool").rsplit("_vormir_", 1)[-1]
+    title = _TOOL_TITLES.get(base) or base.replace("_", " ").strip().capitalize() or "Tool"
+    detail = ""
+    if isinstance(params, dict):
+        for key in ("CommandLine", "command", "AbsolutePath", "TargetFile", "Path", "path",
+                    "SearchPath", "DirectoryPath", "query", "Query", "Url", "url", "text",
+                    "Task", "task", "file_path", "target"):
+            if params.get(key):
+                detail = str(params[key])
+                break
+    detail = redact_secrets(" ".join(detail.split()))
+    return {"title": title, "detail": detail[:200]}
+
+
 def _agy_kill_tree(proc) -> None:
     """Terminate an AGY process and the subprocesses it spawned. On Windows a
     plain terminate leaves the Node children (and anything run_command
@@ -18390,7 +18441,9 @@ def _generate_turn_agy(r: redis.Redis, args: dict):
     # stored/echoed user message (above) stays the user's own words. Copies of
     # this turn's attachments are staged in the workspace so AGY can read them.
     attach_note = _agy_attachment_preamble(attached, workspace)
-    cmd = [binary, f"--print={AGY_IDENTITY}{attach_note}{message}", "--output-format", "stream-json",
+    connector_note = AGY_CONNECTOR_NOTE if os.environ.get("VORMIR_MCP_URL", "").strip() else ""
+    cmd = [binary, f"--print={AGY_IDENTITY}{connector_note}{attach_note}{message}",
+           "--output-format", "stream-json",
            "--model", model, "--effort", _agy_effort_for(model),
            "--mode", _agy_mode_for(args.get("mode", "develop")),
            "--print-timeout", f"{AGY_TURN_TIMEOUT_S}s"]
@@ -18485,9 +18538,10 @@ def _generate_turn_agy(r: redis.Redis, args: dict):
                 elif stype == "tool":
                     name = su.get("tool_name") or "tool"
                     info = su.get("tool_info") or {}
+                    summary = _tool_summary(name, info.get("parameters") or {})
                     if state == "ACTIVE":
                         yield {"type": "tool_start", "name": name,
-                               "status": _agy_tool_status(name, info)}
+                               "status": _agy_tool_status(name, info), **summary}
                     elif state == "DONE":
                         ms = int((su.get("duration_seconds") or 0) * 1000)
                         params = info.get("parameters") or {}
@@ -18495,7 +18549,9 @@ def _generate_turn_agy(r: redis.Redis, args: dict):
                             database, chat_id, name, params,
                             info.get("output") or "", ms, False)
                         tool_row_ids.append(row_id)
-                        yield {"type": "tool_end", "id": row_id, "name": name, "ms": ms}
+                        yield {"type": "tool_end", "id": row_id, "name": name, "ms": ms,
+                               "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                               **summary}
             elif kind == "result":
                 res = ev.get("result") or {}
                 result_status = res.get("status")
@@ -19770,7 +19826,7 @@ def get_messages(chat_id: int):
 
     tools_by_message: dict[int, list] = {}
     for t in database.execute(
-        "SELECT id, message_id, tool_name, arguments, duration_ms, is_error,"
+        "SELECT id, message_id, tool_name, arguments, duration_ms, is_error, timestamp,"
         " substr(result, 1, 300) AS preview"
         " FROM tool_calls WHERE chat_id = ? AND hidden = 0 AND message_id IS NOT NULL"
         " ORDER BY id",
@@ -19781,7 +19837,12 @@ def get_messages(chat_id: int):
             "name": t["tool_name"],
             "ms": t["duration_ms"],
             "is_error": bool(t["is_error"]),
+            "at": (t["timestamp"] or "").replace(" ", "T") + "Z",
         }
+        try:
+            entry.update(_tool_summary(t["tool_name"], json.loads(t["arguments"] or "{}")))
+        except (ValueError, TypeError):
+            entry.update(_tool_summary(t["tool_name"], {}))
         if t["is_error"]:
             entry["preview"] = redact_secrets(t["preview"] or "")
         if t["tool_name"] in WIDGET_TOOLS and t["message_id"] not in widgets_by_message:
