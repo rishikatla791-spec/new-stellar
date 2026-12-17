@@ -91,6 +91,7 @@ class AgyProvider(unittest.TestCase):
             "OUTPUTS_DIR": str(root / "out"), "DEPLOYMENTS_DIR": str(root / "deploy"),
             "SANDBOX_DIR": str(root / "sandbox"),
             "AGY_WORKSPACES_DIR": str(root / "agy_ws"),
+            "UPLOADS_DIR": str(root / "uploads"),
         })
         with self.app.app_context():
             A.init_db()
@@ -228,6 +229,39 @@ class AgyProvider(unittest.TestCase):
         _, captured = self.run_turn(lines)
         j = captured["cmd"].index("--effort")
         self.assertEqual(captured["cmd"][j + 1], "high")
+
+    def test_attachments_are_staged_and_named_for_the_agent(self):
+        # A real file on disk in the chat's uploads dir.
+        with self.app.app_context():
+            updir = A._uploads_dir(1, 1)
+            (updir / "pic_ab12.png").write_bytes(b"\x89PNG\r\n\x1a\n fake image bytes")
+            db = A.get_db()
+            db.execute(
+                "INSERT INTO attachments(id,chat_id,user_id,stored_name,original_name,"
+                "mime_type,size_bytes) VALUES(7,1,1,'pic_ab12.png','iron-man.png',"
+                "'image/png',17)")
+            db.commit()
+
+        cid = "conv-att"
+        lines = [init(cid), delta(cid, 1, "ok", done=True), result(cid, response="ok")]
+        _, captured = self.run_turn(lines, args={"attachment_ids": [7]})
+
+        print_arg = next(c for c in captured["cmd"] if c.startswith("--print="))
+        # The agent is told the file exists, with its workspace-relative path,
+        # original name, and kind.
+        self.assertIn("attachments/pic_ab12.png", print_arg)
+        self.assertIn("iron-man.png", print_arg)
+        self.assertIn("image", print_arg)
+        # And a copy actually lands in the workspace for its file tools to open.
+        staged = Path(captured["cwd"]) / "attachments" / "pic_ab12.png"
+        self.assertTrue(staged.is_file())
+
+    def test_no_attachment_note_when_message_has_none(self):
+        cid = "conv-noatt"
+        lines = [init(cid), delta(cid, 1, "ok", done=True), result(cid, response="ok")]
+        _, captured = self.run_turn(lines)
+        print_arg = next(c for c in captured["cmd"] if c.startswith("--print="))
+        self.assertNotIn("attachments/", print_arg)
 
     def test_agy_effort_for_parses_suffix(self):
         self.assertEqual(A._agy_effort_for("gemini-4-hydrogen-xhigh"), "xhigh")

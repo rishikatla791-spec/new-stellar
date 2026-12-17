@@ -18227,6 +18227,52 @@ def _agy_effort_for(model: str) -> str:
     return tail if tail in _AGY_EFFORTS else "high"
 
 
+def _agy_attachment_preamble(attached, workspace: Path) -> str:
+    """Stage this turn's attachments in the AGY workspace and return a note
+    naming them, so the agent can open them with its own file tools.
+
+    The Gemini turn inlines image and text bytes into the request; AGY instead
+    has a real working directory and file tools, so the most capable thing is
+    to drop the files beside it and point it at them. AGY reads images natively
+    (view_file) and opens anything else by running commands. Files land in an
+    attachments/ subfolder so they do not collide with whatever the agent
+    writes, and are named by their unique stored name (the .name guards against
+    a stored name that somehow holds a path separator)."""
+    if not attached:
+        return ""
+    dest = workspace / "attachments"
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+    except Exception as exc:
+        logger.warning("Could not create AGY attachments dir (%s)", exc)
+        return ""
+    lines: list[str] = []
+    for row in attached:
+        safe = Path(row["stored_name"]).name
+        src = _uploads_dir(row["user_id"], row["chat_id"]) / safe
+        if not src.is_file():
+            continue
+        try:
+            shutil.copyfile(src, dest / safe)
+        except Exception as exc:
+            logger.warning("Could not stage AGY attachment %s (%s)", safe, exc)
+            continue
+        name = row["original_name"]
+        mime = row["mime_type"]
+        kind = _attachment_kind(name, mime)
+        size = int(row["size_bytes"])
+        size_txt = (f"{size / 1024 / 1024:.1f} MB" if size >= 1024 * 1024
+                    else f"{max(1, size // 1024)} KB")
+        lines.append(f'- attachments/{safe} - "{name}" ({kind}, {mime}, {size_txt})')
+    if not lines:
+        return ""
+    body = "\n".join(lines)
+    return ("The user attached these file(s) to this message; copies are in your "
+            "working directory. Open them with your file tools before you answer "
+            "- you can view images directly, and run commands to open anything "
+            f"else:\n{body}\n\n")
+
+
 def _agy_tool_status(name: str, info: dict) -> str:
     """A short human label for a tool step, mirroring the Gemini turn's."""
     params = (info or {}).get("parameters") or {}
@@ -18340,9 +18386,11 @@ def _generate_turn_agy(r: redis.Redis, args: dict):
     conversation_id = conv_row["agy_conversation_id"] if conv_row else None
 
     workspace = _agy_workspace(user_id, chat_id)
-    # The identity preamble goes only to AGY; the stored/echoed user message
-    # (above) stays the user's own words.
-    cmd = [binary, f"--print={AGY_IDENTITY}{message}", "--output-format", "stream-json",
+    # The identity preamble and the attachment note go only to AGY; the
+    # stored/echoed user message (above) stays the user's own words. Copies of
+    # this turn's attachments are staged in the workspace so AGY can read them.
+    attach_note = _agy_attachment_preamble(attached, workspace)
+    cmd = [binary, f"--print={AGY_IDENTITY}{attach_note}{message}", "--output-format", "stream-json",
            "--model", model, "--effort", _agy_effort_for(model),
            "--mode", _agy_mode_for(args.get("mode", "develop")),
            "--print-timeout", f"{AGY_TURN_TIMEOUT_S}s"]
