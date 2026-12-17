@@ -28,6 +28,11 @@
     "gemini-3.1-flash-image": "Prism",
     "gemini-3-pro-image": "Lumen",
     "gemini-2.5-flash-image": "Iris",
+    // The agentic backend's Gemini 4 Hydrogen models, by reasoning effort.
+    "gemini-4-hydrogen-low": "Lyra",
+    "gemini-4-hydrogen-medium": "Corona",
+    "gemini-4-hydrogen-high": "Vesper",
+    "gemini-4-hydrogen-xhigh": "Orion",
   };
   const SPARE = ["Atlas", "Eclipse", "Equinox", "Horizon", "Meridian", "Parallax", "Solstice", "Corona",
     "Polaris", "Sirius", "Lyra", "Orion", "Rigel", "Altair", "Vesper", "Umbra"];

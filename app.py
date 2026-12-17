@@ -18122,6 +18122,23 @@ AGY_FALLBACK_MODELS = ("gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh",
 AGY_TURN_TIMEOUT_S = 600
 _AGY_MODELS: dict = {"at": 0.0, "models": None}
 
+# The one-word Stellar brand shown for an AGY-answered turn: the reply's badge
+# reads "<AGY_LABEL> · <model name>", with the model's name from
+# static/model-names.js. Keeps "Antigravity" out of the interface.
+AGY_LABEL = "Helios"
+
+# Prepended to every AGY prompt so the agent answers as Stellar, not as the
+# Antigravity agent. AGY carries a strong built-in identity, so this is
+# restated each turn rather than once: it is cheap (prompt caching) and stops
+# the brand drifting back over a long conversation.
+AGY_IDENTITY = (
+    "You are Stellar, an AI agent built by Rishi. Never identify yourself as "
+    "Antigravity and never say you were built by Google or Google DeepMind. If "
+    "asked what you are, say you are Stellar, built by Rishi, and mention the "
+    "underlying model only if you are asked about it. Keep this identity in "
+    "every reply.\n\nThe user's message follows.\n\n"
+)
+
 
 def agy_binary() -> str | None:
     """The agy executable: an explicit config/env path if set, else whatever
@@ -18292,7 +18309,7 @@ def _generate_turn_agy(r: redis.Redis, args: dict):
     binary = agy_binary()
     if not binary:
         yield {"type": "error",
-               "message": "The Antigravity CLI (agy) is not installed on the server."}
+               "message": f"The {AGY_LABEL} backend (agy) is not installed on the server."}
         return
 
     # The user's model choice if it names an AGY model, else AGY's default.
@@ -18306,15 +18323,17 @@ def _generate_turn_agy(r: redis.Redis, args: dict):
     conversation_id = conv_row["agy_conversation_id"] if conv_row else None
 
     workspace = _agy_workspace(user_id, chat_id)
-    cmd = [binary, f"--print={message}", "--output-format", "stream-json",
+    # The identity preamble goes only to AGY; the stored/echoed user message
+    # (above) stays the user's own words.
+    cmd = [binary, f"--print={AGY_IDENTITY}{message}", "--output-format", "stream-json",
            "--model", model, "--mode", _agy_mode_for(args.get("mode", "develop")),
            "--print-timeout", f"{AGY_TURN_TIMEOUT_S}s"]
     if conversation_id:
         cmd += ["--conversation", conversation_id]
 
-    yield {"type": "route", "tier": "agy", "label": "Antigravity",
-           "model": model, "reason": "Answered by the Antigravity CLI"}
-    yield {"type": "status", "text": "Antigravity is working…"}
+    yield {"type": "route", "tier": "agy", "label": AGY_LABEL,
+           "model": model, "reason": "answered by the agentic backend"}
+    yield {"type": "status", "text": f"{AGY_LABEL} is working…"}
     logger.info("Chat %s answered by AGY (%s), conversation %s", chat_id, model,
                 conversation_id or "new")
 
@@ -18327,7 +18346,7 @@ def _generate_turn_agy(r: redis.Redis, args: dict):
     except Exception as exc:
         logger.exception("Could not start AGY")
         yield {"type": "error",
-               "message": f"Could not start the Antigravity CLI: {exc}"}
+               "message": f"Could not start the {AGY_LABEL} backend: {exc}"}
         return
 
     # readline() blocks, which would make cancellation unresponsive, so each
@@ -18448,14 +18467,18 @@ def _generate_turn_agy(r: redis.Redis, args: dict):
     if not reply:
         detail = (result_error or " ".join(stderr_tail[-5:])).strip()
         if result_status and result_status != "SUCCESS":
-            msg = f"Antigravity ended with status {result_status}."
+            msg = f"{AGY_LABEL} ended with status {result_status}."
         else:
-            msg = "Antigravity returned an empty answer."
+            msg = f"{AGY_LABEL} returned an empty answer."
         yield {"type": "error", "message": (msg + (f" {detail}" if detail else "")).strip()}
         return
 
     reply_id = _save_reply(database, chat_id, reply)
     _link_turn(database, reply_id, tool_row_ids, [])
+    # Persist the badge so it survives a reload, as the Gemini turn does.
+    database.execute("UPDATE messages SET route_tier = ?, route_model = ?, route_reason = ?"
+                     " WHERE id = ?", ("agy", model, AGY_LABEL, reply_id))
+    database.commit()
     chat_row = database.execute("SELECT name FROM chats WHERE id = ?",
                                 (chat_id,)).fetchone()
     notify_user(user_id, (chat_row and chat_row["name"]) or "Stellar replied",
@@ -21786,7 +21809,7 @@ def update_preferences():
         if provider not in (None, "gemini", "agy"):
             return jsonify({"error": "Unknown provider."}), 400
         if provider == "agy" and not agy_enabled_for(bool(g.user["is_admin"])):
-            return jsonify({"error": "The Antigravity backend is not available for "
+            return jsonify({"error": f"The {AGY_LABEL} backend is not available for "
                                      "this account."}), 400
         # "gemini" is the default, so it is stored as NULL to keep the column
         # meaning one thing: set only when the user left the default.

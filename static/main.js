@@ -758,7 +758,7 @@ function addReplyActions(bubble) {
   wrap.appendChild(bar);
 }
 
-const ROUTE_LABELS = { swift: "Swift", core: "Core", obsidian: "Obsidian", lunarity: "Lunarity", manual: "Manual", backup: "Backup" };
+const ROUTE_LABELS = { swift: "Swift", core: "Core", obsidian: "Obsidian", lunarity: "Lunarity", manual: "Manual", backup: "Backup", agy: "Helios" };
 
 /* Puts a turn's routing on a reply's row, for addReplyActions to show. */
 function stampRoute(wrap, route) {
@@ -3441,7 +3441,7 @@ function fillModelOptions(me) {
       ...models.map((m) => option(named(m), m, m === me.preferred_model, m)),
     );
     if (!models.includes(me.preferred_model) && def) settingsEl.model.value = def;
-    help.textContent = "Antigravity's own models; reasoning effort is part of the model name.";
+    help.textContent = "Helios models; reasoning effort is part of the model.";
   } else {
     settingsEl.model.replaceChildren(
       option(`Auto (${named(me.default_model)})`, "", false, me.default_model),
