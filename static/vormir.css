@@ -597,3 +597,4 @@ html.vx .preview-eyebrow, html.vx .preview-status { color: var(--vx-faint); }
 html.vx .msg .local-file { color: var(--vx-green); font-weight: 600; cursor: default; }
 /* The desktop app runs Helios on this PC; the server-runner notice means nothing there */
 html.vx-desktop #runtime-notice { display: none !important; }
+html.vx .vx-run-steps .vx-file { color: var(--vx-green); }
