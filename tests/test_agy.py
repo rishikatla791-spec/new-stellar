@@ -218,6 +218,23 @@ class AgyProvider(unittest.TestCase):
             lines, models=("gemini-4-hydrogen-high", "gemini-4-hydrogen-low"))
         i = captured["cmd"].index("--model")
         self.assertEqual(captured["cmd"][i + 1], "gemini-4-hydrogen-low")
+        # Effort is a separate flag, taken from the model id's suffix.
+        j = captured["cmd"].index("--effort")
+        self.assertEqual(captured["cmd"][j + 1], "low")
+
+    def test_effort_flag_defaults_to_high_for_the_default_model(self):
+        cid = "conv-eff"
+        lines = [init(cid), delta(cid, 1, "ok", done=True), result(cid, response="ok")]
+        _, captured = self.run_turn(lines)
+        j = captured["cmd"].index("--effort")
+        self.assertEqual(captured["cmd"][j + 1], "high")
+
+    def test_agy_effort_for_parses_suffix(self):
+        self.assertEqual(A._agy_effort_for("gemini-4-hydrogen-xhigh"), "xhigh")
+        self.assertEqual(A._agy_effort_for("gemini-4-hydrogen-medium"), "medium")
+        # An unknown or suffix-less name falls back to high, never empty.
+        self.assertEqual(A._agy_effort_for("some-other-model"), "high")
+        self.assertEqual(A._agy_effort_for(""), "high")
 
 
 class AgyGating(unittest.TestCase):

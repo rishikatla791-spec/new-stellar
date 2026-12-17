@@ -18113,10 +18113,13 @@ def _build_capacity(build, keys, models, cancelled):
 # ---------------------------------------------------------------------------
 
 AGY_DEFAULT_MODEL = "gemini-4-hydrogen-high"
-# Reasoning effort is baked into the model name, so these names ARE the
-# choices a user picks. Used only when `agy models` cannot be read.
+# Reasoning effort is the trailing word of the model name, and it is also a
+# choice a user picks. Used only when `agy models` cannot be read.
 AGY_FALLBACK_MODELS = ("gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh",
                        "gemini-4-hydrogen-medium", "gemini-4-hydrogen-low")
+# Valid --effort values for the agy CLI (agy --help). The model-name suffix is
+# one of these; see _agy_effort_for.
+_AGY_EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
 # The longest an AGY turn may run before Stellar stops waiting for it. Passed
 # to AGY as --print-timeout and enforced again on Stellar's side as a backstop.
 AGY_TURN_TIMEOUT_S = 600
@@ -18208,6 +18211,20 @@ def _agy_mode_for(turn_mode: str | None) -> str:
     point of Plan); Chat and Develop use auto so the agent answers or works
     directly instead of turning every message into a plan-and-approve cycle."""
     return "plan" if turn_mode == "plan" else "auto"
+
+
+def _agy_effort_for(model: str) -> str:
+    """The reasoning effort for an AGY model id, as the --effort flag wants it.
+
+    Newer agy makes effort a separate flag (--effort), no longer just a suffix
+    baked into the model name, so Stellar passes it explicitly every turn. That
+    also overrides a stale effort saved inside a resumed conversation: a chat
+    first answered by an older agy pinned the effort to the model name, and
+    without an explicit flag the new CLI re-reads it as empty and rejects the
+    model ("invalid model selection ... --effort \"\""). The effort is the
+    model id's trailing word; default to high if it is not a known effort."""
+    tail = (model or "").rsplit("-", 1)[-1].lower()
+    return tail if tail in _AGY_EFFORTS else "high"
 
 
 def _agy_tool_status(name: str, info: dict) -> str:
@@ -18326,7 +18343,8 @@ def _generate_turn_agy(r: redis.Redis, args: dict):
     # The identity preamble goes only to AGY; the stored/echoed user message
     # (above) stays the user's own words.
     cmd = [binary, f"--print={AGY_IDENTITY}{message}", "--output-format", "stream-json",
-           "--model", model, "--mode", _agy_mode_for(args.get("mode", "develop")),
+           "--model", model, "--effort", _agy_effort_for(model),
+           "--mode", _agy_mode_for(args.get("mode", "develop")),
            "--print-timeout", f"{AGY_TURN_TIMEOUT_S}s"]
     if conversation_id:
         cmd += ["--conversation", conversation_id]
