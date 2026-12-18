@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'">
+<title>Allow this step?</title>
+<link rel="stylesheet" href="approval.css">
+</head>
+<body>
+  <!-- Asks the user before a step Helios wants to take on this PC (desk-overlay.js).
+       Vormir's windows are view only to Helios, so it can't answer this itself. -->
+  <section class="card" role="alertdialog" aria-labelledby="ask" aria-describedby="why">
+    <header>
+      <span class="shield" aria-hidden="true">
+        <svg viewBox="0 0 20 20" width="18" height="18"><path d="M10 2.2 3.6 4.6v4.6c0 4 2.7 7.1 6.4 8.6 3.7-1.5 6.4-4.6 6.4-8.6V4.6z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M7.2 10.1 9.2 12l3.7-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </span>
+      <div>
+        <p class="eyebrow">Helios wants to</p>
+        <h1 id="ask">…</h1>
+      </div>
+    </header>
+    <p id="why" class="why"></p>
+    <div class="timer" aria-hidden="true"><span id="bar"></span></div>
+    <footer>
+      <button id="stop" class="link" type="button">Stop Helios</button>
+      <span class="grow"></span>
+      <button id="deny" class="ghost" type="button">Deny</button>
+      <button id="allow" class="primary" type="button">Allow</button>
+    </footer>
+  </section>
+  <script src="approval.js"></script>
+</body>
+</html>

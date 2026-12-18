@@ -339,6 +339,88 @@
     </form>
     <div class="vx-br-view" id="vx-br-view"><p class="vx-br-empty">Pages Helios opens show here.</p></div>
   </aside>
+  {# Desktops: Helios using this PC, with the user watching and in charge (static/vormir-desktops.js).
+     Shown only in the desktop app. #}
+  <aside id="vx-desk" class="vx-desk" aria-label="Desktops" hidden>
+    <header class="vx-dk-head">
+      <span class="vx-dk-orb" aria-hidden="true"><span></span></span>
+      <div class="vx-dk-titles">
+        <h2>Desktops</h2>
+        <p id="vx-dk-status" aria-live="polite">Off</p>
+      </div>
+      <button type="button" id="vx-dk-switch" class="vx-switch" role="switch" aria-checked="false" title="Let Helios use this PC">
+        <span class="sr-only">Let Helios use this PC</span><i aria-hidden="true"></i>
+      </button>
+      <button type="button" class="vx-cbtn" id="vx-dk-close" aria-label="Close Desktops">
+        <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+
+    <div class="vx-dk-stage" id="vx-dk-stage">
+      <video id="vx-dk-video" class="vx-dk-video" muted playsinline aria-label="Live view of this PC's screen"></video>
+      <div class="vx-dk-marks" id="vx-dk-marks" aria-hidden="true"></div>
+      <div class="vx-dk-caption" id="vx-dk-caption" aria-hidden="true"></div>
+      <div class="vx-dk-intro" id="vx-dk-intro">
+        <div class="vx-dk-art" aria-hidden="true">
+          <span class="vx-dk-screen"><i></i><i></i><i></i></span>
+          <span class="vx-dk-cursor"></span>
+        </div>
+        <h3>Let Helios use this PC</h3>
+        <p>It reads your apps the way a screen reader does, clicks and types for you, and shows every move on screen. You stay in charge.</p>
+        <ul class="vx-dk-promises">
+          <li><b>Stop any time.</b> The Stop button, or <kbd class="vx-dk-key">Ctrl+Alt+Esc</kbd> from anywhere.</li>
+          <li><b>Move the mouse</b> and it pauses, handing control back.</li>
+          <li><b>Asks first</b> before sending, deleting, buying or closing.</li>
+          <li><b>Your rules per app:</b> full, view only, or hidden.</li>
+        </ul>
+        <button type="button" class="vx-dk-cta" id="vx-dk-on">Switch on Desktops</button>
+      </div>
+      <div class="vx-dk-livebar">
+        <span class="vx-dk-live-dot" aria-hidden="true"></span>
+        <span id="vx-dk-live-label">Live</span>
+        <span class="vx-dk-grow"></span>
+        <div class="vx-dk-displays" id="vx-dk-displays" role="group" aria-label="Which display to watch"></div>
+      </div>
+    </div>
+
+    <div class="vx-dk-controls" id="vx-dk-controls" hidden>
+      <button type="button" class="vx-dk-stop" id="vx-dk-stop">
+        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="2" fill="currentColor"/></svg>
+        Stop Helios <kbd id="vx-dk-kbd"></kbd>
+      </button>
+      <button type="button" class="vx-dk-resume" id="vx-dk-resume" hidden>
+        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M5 3.5v9l7-4.5z" fill="currentColor"/></svg>
+        Resume
+      </button>
+    </div>
+
+    <div class="vx-dk-tabs" role="tablist" aria-label="Desktops">
+      <button type="button" role="tab" id="vx-dk-tab-activity" aria-selected="true" aria-controls="vx-dk-activity" data-tab="activity">Activity</button>
+      <button type="button" role="tab" id="vx-dk-tab-apps" aria-selected="false" aria-controls="vx-dk-apps" data-tab="apps">Apps &amp; safety</button>
+      <span class="vx-dk-tab-ink" aria-hidden="true"></span>
+    </div>
+    <section class="vx-dk-pane" id="vx-dk-activity" role="tabpanel" aria-labelledby="vx-dk-tab-activity">
+      <ol class="vx-dk-log" id="vx-dk-log"></ol>
+      <div class="vx-dk-try" id="vx-dk-try">
+        <p>Try asking Helios</p>
+        <button type="button" data-try="Open Notepad and write a short poem about the night sky.">Open Notepad and write a poem</button>
+        <button type="button" data-try="Open Calculator and work out 18% of 2,450.">Work something out in Calculator</button>
+        <button type="button" data-try="Put the window I'm using on the left half of the screen.">Tidy up my windows</button>
+        <button type="button" data-try="Open Settings and switch on dark mode.">Switch on dark mode</button>
+      </div>
+    </section>
+    <section class="vx-dk-pane" id="vx-dk-apps" role="tabpanel" aria-labelledby="vx-dk-tab-apps" hidden>
+      <div class="vx-dk-mode">
+        <span>Ask me before</span>
+        <div class="vx-seg" role="radiogroup" aria-label="Ask me before">
+          <button type="button" role="radio" data-mode="risky" aria-checked="true">Risky steps</button>
+          <button type="button" role="radio" data-mode="every" aria-checked="false">Every step</button>
+        </div>
+      </div>
+      <p class="vx-dk-note">Full: Helios can use the app. View only: it can look, not touch. Hidden: blacked out in its screenshots and never read. Vormir itself is always view only.</p>
+      <ul class="vx-dk-apps" id="vx-dk-applist"></ul>
+    </section>
+  </aside>
   <aside id="preview-pane" class="preview-pane" aria-label="Live app preview" hidden>
     <header class="preview-head">
       <div><span class="preview-eyebrow">WORKSPACE</span><h2>Live preview</h2></div>
@@ -451,6 +533,7 @@
 <script src="{{ url_for('static', filename='vormir-runs.js') }}"></script>
 <script src="{{ url_for('static', filename='vormir-desktop.js') }}"></script>
 <script src="{{ url_for('static', filename='vormir-folders.js') }}"></script>
+<script src="{{ url_for('static', filename='vormir-desktops.js') }}"></script>
 <script src="{{ url_for('static', filename='progress.js') }}"></script>
 <script src="{{ url_for('static', filename='github-settings.js') }}"></script>
 {% endblock %}

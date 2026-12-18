@@ -1,0 +1,143 @@
+/* Vormir's on-screen layer while Helios uses the PC: transparent, over everything. */
+:root {
+  --v1: #8b7cff;
+  --v2: #5f8bff;
+  --v3: #c7bfff;
+  --ink: #f4f2ff;
+  --muted: #b3acd9;
+  --glass: rgba(16, 12, 32, .84);
+  --line: rgba(170, 160, 255, .34);
+  --ease: cubic-bezier(.22, .8, .2, 1);
+  --spring: cubic-bezier(.34, 1.56, .64, 1);
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; }
+
+/* --- the screen's edge glows while Helios works ---------------------------- */
+.edge {
+  position: fixed; inset: 0; pointer-events: none; opacity: 0;
+  transition: opacity .5s var(--ease);
+  box-shadow: inset 0 0 0 2px rgba(139, 124, 255, .7), inset 0 0 36px 4px rgba(110, 96, 255, .38), inset 0 0 120px 10px rgba(95, 139, 255, .14);
+}
+.edge.on { opacity: 1; animation: breathe 2.6s ease-in-out infinite; }
+.edge.waiting { box-shadow: inset 0 0 0 2px rgba(255, 196, 92, .75), inset 0 0 40px 4px rgba(255, 170, 60, .3); }
+.edge.paused { opacity: .55; animation: none; box-shadow: inset 0 0 0 2px rgba(180, 176, 210, .5); }
+@keyframes breathe { 50% { opacity: .62; } }
+
+/* --- the ghost cursor -------------------------------------------------------- */
+.ghost { position: fixed; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity .25s var(--ease); will-change: transform; z-index: 5; }
+.ghost.on { opacity: 1; }
+.ghost-arrow { position: absolute; left: -3px; top: -2px; filter: drop-shadow(0 0 6px rgba(139, 124, 255, .95)) drop-shadow(0 2px 6px rgba(0, 0, 0, .5)); }
+.ghost-halo {
+  position: absolute; left: -26px; top: -26px; width: 52px; height: 52px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(139, 124, 255, .45), rgba(95, 139, 255, .12) 55%, transparent 70%);
+  animation: halo 1.6s ease-in-out infinite;
+}
+@keyframes halo { 50% { transform: scale(1.25); opacity: .65; } }
+.ghost-label {
+  position: absolute; left: 22px; top: 26px; white-space: nowrap; max-width: 380px; overflow: hidden; text-overflow: ellipsis;
+  padding: 6px 11px 6px 22px; border-radius: 999px; font-size: 12.5px; font-weight: 600; letter-spacing: .1px; color: var(--ink);
+  background: var(--glass); border: 1px solid var(--line); box-shadow: 0 8px 28px rgba(0, 0, 0, .45), 0 0 0 1px rgba(0, 0, 0, .2);
+  opacity: 0; transform: translateY(-4px) scale(.96); transition: opacity .2s var(--ease), transform .3s var(--spring);
+}
+.ghost-label::before { content: ""; position: absolute; left: 9px; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%; background: linear-gradient(135deg, var(--v3), var(--v1)); box-shadow: 0 0 8px var(--v1); }
+.ghost-label.on { opacity: 1; transform: none; }
+.ghost-label.flip { left: auto; right: 14px; }
+
+.fx { position: fixed; inset: 0; pointer-events: none; }
+.trail { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: radial-gradient(circle, rgba(199, 191, 255, .95), rgba(139, 124, 255, 0) 70%); animation: fade .42s linear forwards; }
+@keyframes fade { to { opacity: 0; transform: scale(.3); } }
+
+/* clicks */
+.ripple { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; border: 2px solid var(--v3); box-shadow: 0 0 14px var(--v1), inset 0 0 10px rgba(139, 124, 255, .6); animation: ripple .62s var(--ease) forwards; }
+.ripple.second { animation-delay: .09s; border-color: rgba(139, 124, 255, .8); opacity: 0; }
+.ripple.right { border-color: #8fe3ff; box-shadow: 0 0 14px #46b8ff; }
+@keyframes ripple { 0% { opacity: 1; transform: scale(.4); } 100% { opacity: 0; transform: scale(3.6); } }
+
+/* the element being targeted: four corners closing in */
+.lock { position: absolute; animation: lock .9s var(--ease) forwards; }
+.lock i { position: absolute; width: 12px; height: 12px; border: 2px solid var(--v3); filter: drop-shadow(0 0 5px var(--v1)); }
+.lock i:nth-child(1) { left: -4px; top: -4px; border-right: 0; border-bottom: 0; border-radius: 4px 0 0 0; }
+.lock i:nth-child(2) { right: -4px; top: -4px; border-left: 0; border-bottom: 0; border-radius: 0 4px 0 0; }
+.lock i:nth-child(3) { left: -4px; bottom: -4px; border-right: 0; border-top: 0; border-radius: 0 0 0 4px; }
+.lock i:nth-child(4) { right: -4px; bottom: -4px; border-left: 0; border-top: 0; border-radius: 0 0 4px 0; }
+@keyframes lock { 0% { opacity: 0; transform: scale(1.35); } 30% { opacity: 1; transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; } }
+
+/* reading a window: a sweep, then every element it found */
+.scan { position: absolute; border-radius: 10px; border: 1px solid rgba(139, 124, 255, .55); overflow: hidden; animation: scanbox 1.9s var(--ease) forwards; }
+.scan::after { content: ""; position: absolute; left: 0; right: 0; height: 90px; top: -90px; background: linear-gradient(180deg, transparent, rgba(139, 124, 255, .22) 70%, rgba(199, 191, 255, .7) 98%, transparent); animation: sweep .75s var(--ease) forwards; }
+@keyframes sweep { to { top: 100%; } }
+@keyframes scanbox { 0% { opacity: 0; } 10% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+.found { position: absolute; border-radius: 4px; border: 1px solid rgba(199, 191, 255, .75); background: rgba(139, 124, 255, .07); box-shadow: 0 0 8px rgba(139, 124, 255, .35); opacity: 0; animation: found 1.5s var(--ease) forwards; }
+@keyframes found { 0% { opacity: 0; transform: scale(.9); } 18% { opacity: 1; transform: none; } 70% { opacity: .9; } 100% { opacity: 0; } }
+
+/* a screenshot: a quick viewfinder flash */
+.flash { position: absolute; border-radius: 12px; animation: flash .6s ease-out forwards; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .85), inset 0 0 60px rgba(199, 191, 255, .5); }
+@keyframes flash { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 0; } }
+
+/* typing and keys */
+.bubble { position: absolute; max-width: 420px; padding: 8px 12px; border-radius: 12px; color: var(--ink); font-size: 13px; line-height: 1.35;
+  background: var(--glass); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); white-space: pre-wrap; word-break: break-word;
+  animation: pop .3s var(--spring) both, out .35s ease-in 1.7s forwards; }
+.bubble .caret { display: inline-block; width: 2px; height: 1em; margin-left: 2px; vertical-align: -2px; background: var(--v3); animation: blink .8s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.keys { position: absolute; display: flex; gap: 6px; animation: pop .3s var(--spring) both, out .35s ease-in 1.3s forwards; }
+.keys kbd { min-width: 34px; padding: 7px 10px; border-radius: 9px; text-align: center; font: 600 13px "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--ink);
+  background: linear-gradient(180deg, rgba(48, 40, 92, .95), rgba(22, 17, 44, .95)); border: 1px solid var(--line); box-shadow: 0 3px 0 rgba(10, 6, 26, .9), 0 8px 24px rgba(0, 0, 0, .45);
+  animation: press .32s var(--ease) both; }
+.keys kbd:nth-child(2) { animation-delay: .05s; } .keys kbd:nth-child(3) { animation-delay: .1s; } .keys kbd:nth-child(4) { animation-delay: .15s; }
+@keyframes press { 40% { transform: translateY(2px); box-shadow: 0 1px 0 rgba(10, 6, 26, .9), 0 4px 12px rgba(0, 0, 0, .4); } }
+@keyframes pop { from { opacity: 0; transform: translateY(6px) scale(.92); } }
+@keyframes out { to { opacity: 0; transform: translateY(-6px); } }
+
+/* scrolling */
+.scroll { position: absolute; width: 34px; height: 54px; margin: -27px 0 0 -17px; border-radius: 17px; border: 2px solid rgba(199, 191, 255, .8); box-shadow: 0 0 12px rgba(139, 124, 255, .6); animation: pop .25s var(--spring) both, out .3s ease-in 1s forwards; }
+.scroll::after { content: ""; position: absolute; left: 50%; width: 6px; height: 10px; margin-left: -3px; border-radius: 3px; background: var(--v3); top: 10px; animation: wheel .5s var(--ease) 2; }
+.scroll.up::after { top: auto; bottom: 10px; animation-name: wheelup; }
+@keyframes wheel { to { transform: translateY(16px); opacity: .2; } }
+@keyframes wheelup { to { transform: translateY(-16px); opacity: .2; } }
+
+/* drags */
+.drag { position: absolute; left: 0; top: 0; overflow: visible; animation: out .4s ease-in 1.2s forwards; }
+.drag line { stroke: var(--v3); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 6 7; filter: drop-shadow(0 0 5px var(--v1)); animation: dash .6s linear infinite; }
+@keyframes dash { to { stroke-dashoffset: -26; } }
+
+/* a window Helios switched to, opened or arranged */
+.win { position: absolute; border-radius: 10px; box-shadow: 0 0 0 2px rgba(139, 124, 255, .85), 0 0 40px rgba(110, 96, 255, .45); animation: scanbox 1.4s var(--ease) forwards; }
+.win b { position: absolute; left: 10px; top: -30px; padding: 4px 10px; border-radius: 8px; font-size: 12px; color: var(--ink); background: var(--glass); border: 1px solid var(--line); white-space: nowrap; }
+
+/* --- the HUD: what Helios is doing, and Stop ----------------------------------- */
+.hud {
+  position: fixed; left: 50%; top: 14px; z-index: 10; display: flex; align-items: center; gap: 12px; max-width: 640px;
+  padding: 8px 8px 8px 12px; border-radius: 16px; color: var(--ink);
+  background: linear-gradient(180deg, rgba(26, 20, 52, .9), rgba(12, 9, 26, .9)); border: 1px solid var(--line);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .5), 0 0 0 1px rgba(0, 0, 0, .3), 0 0 30px rgba(110, 96, 255, .18);
+  backdrop-filter: blur(18px);
+  opacity: 0; transform: translate(-50%, -14px) scale(.96); pointer-events: none;
+  transition: opacity .35s var(--ease), transform .45s var(--spring), top .45s var(--spring);
+}
+.hud.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.hud.bottom { top: calc(100% - 86px); }
+.orb { position: relative; width: 26px; height: 26px; flex: none; border-radius: 50%; background: conic-gradient(from 0deg, var(--v1), var(--v2), #c7bfff, var(--v1)); animation: spin 2.4s linear infinite; box-shadow: 0 0 16px rgba(139, 124, 255, .8); }
+.orb span { position: absolute; inset: 4px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #2a2158, #0d0a1c 70%); }
+.hud.paused .orb { animation: none; filter: grayscale(.8); box-shadow: none; }
+.hud.waiting .orb { background: conic-gradient(from 0deg, #ffb35c, #ffd78a, #ff9f43, #ffb35c); box-shadow: 0 0 16px rgba(255, 179, 92, .8); }
+@keyframes spin { to { transform: rotate(360deg); } }
+.hud-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.hud-text b { font-size: 13px; font-weight: 650; }
+.hud-text span { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 380px; transition: color .2s; }
+.hud-btn {
+  flex: none; height: 30px; padding: 0 14px; border: 0; border-radius: 10px; cursor: pointer; font-family: inherit; font-size: 12.5px; font-weight: 650; color: #fff;
+  background: linear-gradient(180deg, #ff5d73, #e23a55); box-shadow: 0 4px 14px rgba(226, 58, 85, .45), inset 0 1px 0 rgba(255, 255, 255, .25);
+  transition: transform .2s var(--spring), filter .2s;
+}
+.hud-btn:hover { filter: brightness(1.1); transform: translateY(-1px); }
+.hud-btn:active { transform: scale(.94); }
+.hud.paused .hud-btn { background: linear-gradient(180deg, var(--v1), #6a59f0); box-shadow: 0 4px 14px rgba(110, 96, 255, .45), inset 0 1px 0 rgba(255, 255, 255, .25); }
+.hud-kbd { flex: none; padding: 3px 7px; border-radius: 7px; font-family: inherit; font-size: 11px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); background: rgba(255, 255, 255, .04); }
+.hud-kbd:empty { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

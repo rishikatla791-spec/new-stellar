@@ -5,7 +5,8 @@
    bridge there once (with the user's OK, from the app). AGY starts it with each
    session; it forwards every request to the running app's connector server
    (desktop/connectors.js), found through ~/.vormir/connector.json, which the app
-   writes on launch and removes on quit. With the app closed it answers with no
+   writes on launch and removes on quit (or, for the app that started this turn,
+   through VORMIR_MCP_URL in the environment). With the app closed it answers with no
    tools, so AGY sessions outside Vormir never wait on a server that isn't there.
 
    Run by Electron as Node: ELECTRON_RUN_AS_NODE=1 electron mcp-bridge.js */
@@ -20,10 +21,16 @@ const readline = require("node:readline");
 const CONNECTION = path.join(os.homedir(), ".vormir", "connector.json");
 const TIMEOUT_MS = 120000;
 
+const VALID_URL = /^http:\/\/127\.0\.0\.1:\d+\/mcp$/;
+
+// The app that started this Helios turn passes its own server down (VORMIR_MCP_URL and
+// VORMIR_MCP_TOKEN, through app.py and AGY); otherwise the running app's file says where it is.
 function connection() {
+  const url = process.env.VORMIR_MCP_URL || "", token = process.env.VORMIR_MCP_TOKEN || "";
+  if (VALID_URL.test(url) && /^[0-9a-f]{32,128}$/.test(token)) return { url, token };
   try {
     const c = JSON.parse(fs.readFileSync(CONNECTION, "utf8"));
-    return c && typeof c.url === "string" && /^http:\/\/127\.0\.0\.1:\d+\/mcp$/.test(c.url) && typeof c.token === "string" ? c : null;
+    return c && typeof c.url === "string" && VALID_URL.test(c.url) && typeof c.token === "string" ? c : null;
   } catch (e) {
     return null;
   }

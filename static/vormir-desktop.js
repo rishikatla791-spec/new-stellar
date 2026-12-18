@@ -5,7 +5,7 @@
    - The title bar is the window's: it drags it, and draws minimise, maximise and close.
    - "Up to date" says whether this checkout has its branch's latest code (a click checks again).
    - Connectors: Browser opens a real browser beside the chat, the one Helios browses
-     with; Desktops lets Helios see and use this computer, off until switched on.
+     with; Desktops (its own panel, vormir-desktops.js) lets Helios use this computer.
    - The microphone under the bar starts Windows' voice typing in the message box. */
 (function () {
   "use strict";
@@ -70,15 +70,8 @@
   /* --- connectors -------------------------------------------------------- */
   const connectors = $("#vx-connectors");
   if (connectors) connectors.hidden = false;
-  const deskBtn = $('.vx-conn[data-conn="desktop"]');
   const browserBtn = $('.vx-conn[data-conn="browser"]');
 
-  function showDesktop(on) {
-    if (!deskBtn) return;
-    deskBtn.setAttribute("aria-pressed", String(on));
-    deskBtn.title = on ? "Desktops is on: Helios can see and use this computer. Click to switch it off."
-      : "Desktops is off. Click to let Helios see and use this computer.";
-  }
   function ask(title, body, yes) {
     const dlg = $("#confirm-dialog");
     if (!dlg || typeof dlg.showModal !== "function") return Promise.resolve(false);
@@ -96,9 +89,10 @@
     });
   }
   // Asked every time it is switched on: it hands Helios this computer's mouse and keyboard.
-  const confirmDesktop = () => ask("Let Helios use this computer?",
-    "While Desktops is on, Helios can take screenshots of your screen and click and type on it when you ask it to. "
-    + "Switch it off at any time from the title bar; it stops at once.", "Switch on");
+  const confirmDesktop = (shortcut) => ask("Let Helios use this PC?",
+    "While Desktops is on, Helios can read your apps, take screenshots, and click and type when you ask it to. "
+    + "You see every step on screen. It asks before anything risky, pauses if you move the mouse, and stops at once with Stop or "
+    + (shortcut || "Ctrl+Alt+Esc") + ".", "Switch on");
 
   // Once: Helios (agy) finds the connectors through a "vormir" server in its own MCP settings.
   let bridgeReady = false;
@@ -119,22 +113,8 @@
     }
     return bridgeReady;
   }
-  if (deskBtn) {
-    deskBtn.addEventListener("click", async () => {
-      const on = deskBtn.getAttribute("aria-pressed") === "true";
-      if (!on && !(await ensureBridge())) return;
-      if (!on && !(await confirmDesktop())) return;
-      const state = await desk.connectors.setDesktop(!on);
-      showDesktop(!!state.desktop);
-    });
-    desk.connectors.state().then((s) => showDesktop(!!s.desktop)).catch(() => {});
-    let acting = 0;
-    desk.connectors.onDesktopActivity(() => {
-      deskBtn.classList.add("is-acting");
-      clearTimeout(acting);
-      acting = setTimeout(() => deskBtn.classList.remove("is-acting"), 1500);
-    });
-  }
+  // For the Desktops panel (vormir-desktops.js).
+  window.vxDesk = { ask, ensureBridge, confirmDesktop };
 
   /* --- the Browser panel ------------------------------------------------- */
   const panel = $("#vx-browser");
@@ -169,6 +149,7 @@
     app.classList.toggle("vx-browser-open", next);
     if (browserBtn) browserBtn.setAttribute("aria-pressed", String(next));
     if (next) {
+      document.dispatchEvent(new CustomEvent("vx:panel", { detail: "browser" }));
       // The grid's column change animates; place the view once it has settled, and on each frame meanwhile.
       const t0 = performance.now();
       const follow = () => { place(); if (performance.now() - t0 < 420) requestAnimationFrame(follow); };
@@ -260,6 +241,7 @@
     });
     desk.browser.onState(showBrowser);
     desk.browser.onOpenRequest(() => setOpen(true));
+    document.addEventListener("vx:panel", (e) => { if (e.detail !== "browser") setOpen(false); });
     new ResizeObserver(place).observe(view);
     addEventListener("resize", place);
     // Dialogs opening and closing (settings, confirmations) hide and bring back the view.

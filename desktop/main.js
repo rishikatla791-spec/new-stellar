@@ -3,7 +3,8 @@
    On launch it starts Vormir's server (desktop/serve.py) on a free local port,
    shows a frameless window whose title bar the page draws (the window controls
    included), and signs the window in with a token made for this launch only.
-   The connectors (desktop/connectors.js) live here, as an MCP server Helios uses.
+   The connectors (desktop/connectors.js) live here, as an MCP server Helios uses;
+   Desktops (desk-connector.js) has a panic shortcut that switches it off from anywhere.
 
    Run it with:  npm start   (in this folder), or the Vormir shortcut.
 
@@ -12,10 +13,12 @@
    server, a change to this shell relaunches the app. VORMIR_LIVE=0 turns it off.
    Environment (optional):
      VORMIR_DATA_DIR  where Vormir keeps its data (default: the app's userData folder)
-     VORMIR_PYTHON    the Python to run the server with (default: ../.venv) */
+     VORMIR_PYTHON    the Python to run the server with (default: ../.venv)
+     VORMIR_CONNECTOR_FILE  where to say where the connectors are (default: ~/.vormir/connector.json)
+     VORMIR_HUD_CAPTURE=1   let screen recordings show Desktops' on-screen effects (for demos) */
 "use strict";
 
-const { app, BrowserWindow, ipcMain, shell, Menu, dialog } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, Menu, dialog, globalShortcut, desktopCapturer, session, screen } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const net = require("node:net");
@@ -28,7 +31,7 @@ const ROOT = path.resolve(__dirname, "..");
 const PYTHON = process.env.VORMIR_PYTHON || path.join(ROOT, ".venv", "Scripts", "python.exe");
 const AGY = process.env.AGY_BIN || path.join(process.env.LOCALAPPDATA || "", "agy", "bin", "agy.exe");
 const BRIDGE = path.join(__dirname, "mcp-bridge.js");
-const CONNECTION_FILE = path.join(require("node:os").homedir(), ".vormir", "connector.json");
+const CONNECTION_FILE = process.env.VORMIR_CONNECTOR_FILE || path.join(require("node:os").homedir(), ".vormir", "connector.json");
 const SERVER_START_TIMEOUT_MS = 90000;
 const UPDATE_CHECK_TIMEOUT_MS = 20000;
 
@@ -134,12 +137,28 @@ async function registerBridge() {
   return bridgeState();
 }
 
-/* Where the bridge finds this launch's connector server. Removed on quit. */
+/* Where the bridge finds this launch's connector server. Removed on quit.
+   A copy run with its own data folder (testing) leaves the shared file alone,
+   unless VORMIR_SHARE_CONNECTOR=1; Helios still finds it through VORMIR_MCP_URL,
+   which the server passes on to AGY and AGY to the bridge. */
+const SHARE_CONNECTION = !process.env.VORMIR_DATA_DIR || !!process.env.VORMIR_CONNECTOR_FILE || process.env.VORMIR_SHARE_CONNECTOR === "1";
 function writeConnection(mcp) {
+  if (!SHARE_CONNECTION) return;
   fs.mkdirSync(path.dirname(CONNECTION_FILE), { recursive: true });
   fs.writeFileSync(CONNECTION_FILE, JSON.stringify({ url: mcp.url, token: mcp.token, pid: process.pid }), { mode: 0o600 });
 }
+// If another copy (one that crashed, or was killed) left the file pointing at itself, point it back here.
+function healConnection(mcp) {
+  if (!SHARE_CONNECTION) return;
+  let pid = 0;
+  try { pid = Number(JSON.parse(fs.readFileSync(CONNECTION_FILE, "utf8")).pid) || 0; } catch (e) { pid = 0; }
+  if (pid === process.pid) return;
+  let alive = false;
+  if (pid) { try { process.kill(pid, 0); alive = true; } catch (e) { alive = false; } }
+  if (!alive) writeConnection(mcp);
+}
 function removeConnection() {
+  if (!SHARE_CONNECTION) return;
   try {
     const c = JSON.parse(fs.readFileSync(CONNECTION_FILE, "utf8"));
     if (c.pid === process.pid) fs.rmSync(CONNECTION_FILE, { force: true });
@@ -171,6 +190,65 @@ async function pickFolder() {
   return { folder, folders: writeFolders([folder, ...readFolders().filter((f) => f !== folder)]) };
 }
 
+/* Desktops on or off. While it is on, a global shortcut stops it from anywhere. */
+const STOP_KEYS = [["Control+Alt+Escape", "Ctrl+Alt+Esc"], ["Control+Alt+Pause", "Ctrl+Alt+Pause"], ["Control+Shift+F12", "Ctrl+Shift+F12"]];
+let stopKey = null;
+function syncStopKey() {
+  const on = connectors.desktop.enabled;
+  if (on && !stopKey) {
+    for (const [accel, label] of STOP_KEYS) {
+      let ok = false;
+      try { ok = globalShortcut.register(accel, () => stopDesktop(`you pressed ${label}`)); } catch (e) { ok = false; }
+      if (ok) { stopKey = accel; connectors.desktop.shortcut = label; break; }
+    }
+    if (!stopKey) connectors.desktop.note("No stop shortcut was free (another app holds them): use the Stop button in Vormir or on the screen.");
+  } else if (!on && stopKey) {
+    globalShortcut.unregister(stopKey);
+    stopKey = null;
+    connectors.desktop.shortcut = "";
+  }
+  connectors.desktop.emitState();
+}
+function setDesktop(on) {
+  const state = connectors.desktop.setEnabled(on === true);
+  syncStopKey();
+  return state;
+}
+function stopDesktop(why) {
+  connectors.desktop.stop(why);
+  syncStopKey();
+  if (win && !win.isDestroyed()) send("connector:desktop-stopped", { why });
+}
+
+/* The Desktops panel's live view: the page asks for the screen with getDisplayMedia,
+   and gets the display it chose; nothing but Vormir's own page may ask. */
+let watchDisplay = null;
+function originOf(request) {
+  const from = request.securityOrigin || (request.frame && request.frame.url) || "";
+  try { return new URL(from).origin; } catch (e) { return ""; }
+}
+function allowScreenView() {
+  session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+    // Only Vormir's own page (its main frame), and only while Desktops is on.
+    const main = win && !win.isDestroyed() ? win.webContents.mainFrame : null;
+    const isMain = !!(main && request.frame && request.frame.processId === main.processId && request.frame.routingId === main.routingId);
+    if (!origin || !isMain || originOf(request) !== origin || !connectors || !connectors.desktop.enabled) { callback({}); return; }
+    desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 0, height: 0 } }).then((sources) => {
+      const wanted = String(watchDisplay == null ? screen.getPrimaryDisplay().id : watchDisplay);
+      const source = sources.find((s) => s.display_id === wanted) || sources[0];
+      callback(source ? { video: source } : {});
+    }, () => callback({}));
+  });
+}
+function displays() {
+  const primary = screen.getPrimaryDisplay().id;
+  return screen.getAllDisplays().map((d, i) => {
+    const phys = screen.dipToScreenRect(null, d.bounds);
+    return { id: d.id, index: i, primary: d.id === primary, label: d.label || `Display ${i + 1}`,
+      bounds: [phys.x, phys.y, phys.width, phys.height] };
+  });
+}
+
 function fromApp(event) {
   const url = event.senderFrame && event.senderFrame.url;
   return !!(win && event.sender === win.webContents && url && origin && url.startsWith(origin + "/"));
@@ -199,7 +277,16 @@ function wireIpc() {
   on("browser:new-tab", (url) => { connectors.browser.newTab(typeof url === "string" && url ? url : undefined); return connectors.browser.state(); });
   on("browser:switch-tab", (idx) => { if (Number.isInteger(idx)) connectors.browser.switchTab(idx); return connectors.browser.state(); });
   on("browser:close-tab", (idx) => { if (Number.isInteger(idx)) connectors.browser.closeTab(idx); return connectors.browser.state(); });
-  on("desktop:set", (onOff) => { connectors.desktop.enabled = onOff === true; return connectors.enabled(); });
+  on("desktop:set", (onOff) => { setDesktop(onOff === true); return connectors.enabled(); });
+  on("desktop:state", () => connectors.desktop.snapshot());
+  on("desktop:stop", () => { stopDesktop("you pressed Stop in Vormir"); return connectors.desktop.snapshot(); });
+  on("desktop:resume", () => connectors.desktop.resume());
+  on("desktop:apps", () => connectors.desktop.apps());
+  on("desktop:set-level", (appName, level) => connectors.desktop.setLevel(String(appName || ""), String(level || "")));
+  on("desktop:set-mode", (mode) => connectors.desktop.setMode(String(mode || "")));
+  on("desktop:log", () => connectors.desktop.recentLog());
+  on("desktop:displays", () => displays());
+  on("desktop:watch", (id) => { watchDisplay = Number.isFinite(Number(id)) ? Number(id) : null; return true; });
   on("connectors:state", () => connectors.enabled());
   on("folders:list", () => readFolders());
   on("folders:pick", () => pickFolder());
@@ -207,11 +294,9 @@ function wireIpc() {
   on("folders:reveal", (folder) => (readFolders().includes(folder) ? shell.openPath(folder) : ""));
   on("connectors:bridge", () => bridgeState());
   on("connectors:register", () => registerBridge());
-  // Windows' own voice typing (Win+H) writes into the focused message box.
-  on("dictate", () => connectors.desktop.enabled
-    ? connectors.desktop.key("win+h")
-    : new Promise((resolve, reject) => execFile(PYTHON, ["-I", path.join(__dirname, "desk.py"), "key", "win+h"],
-      { timeout: 10000, windowsHide: true }, (err) => (err ? reject(err) : resolve(true)))));
+  // Windows' own voice typing (Win+H) writes into the focused message box. The user's
+  // own click, so it goes straight to the helper, not through Helios's rules.
+  on("dictate", () => connectors.helper.call("key", { keys: "win+h" }).then(() => true));
 }
 
 function createWindow() {
@@ -238,7 +323,11 @@ function createWindow() {
     e.preventDefault();
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
   });
-  win.on("closed", () => { win = null; });
+  win.on("closed", () => {
+    win = null;
+    // No window, no Stop button: Desktops goes off with it (and the app can then quit).
+    if (connectors && connectors.desktop.enabled) stopDesktop("Vormir's window was closed");
+  });
   win.loadFile(path.join(__dirname, "splash.html"));
 }
 
@@ -282,7 +371,7 @@ async function restartServer() {
 /* Follow the code while it changes. Each kind of file needs a different
    amount of restarting; a burst of saves is handled once. */
 const LIVE_DEBOUNCE_MS = 400;
-const LIVE_EXT = /\.(js|mjs|css|html|py|json|png|svg|webp|jpg|woff2?)$/i;
+const LIVE_EXT = /\.(js|mjs|css|html|py|json|png|svg|webp|jpg|woff2?|cs|ps1)$/i;
 function watchSource() {
   const pending = { page: false, server: false, shell: false };
   let timer = null;
@@ -306,7 +395,7 @@ function watchSource() {
   };
   watch(path.join(ROOT, "static"), () => "page");
   watch(path.join(ROOT, "templates"), () => "page");       // serve.py turns template caching off
-  watch(__dirname, (f) => (/^(main|preload|connectors)\.js$/.test(f) ? "shell"
+  watch(__dirname, (f) => (/^(main|preload|connectors|hud-preload|desk-[a-z]+)\.js$|^desk-native\.cs$|^desk-helper\.ps1$|^(overlay|approval)\.(html|css|js)$/.test(f) ? "shell"
     : f === "serve.py" ? "server" : null));
   fs.watch(ROOT, (event, file) => { if (file === "app.py") mark("server"); });
 }
@@ -315,12 +404,14 @@ async function start() {
   const dataDir = process.env.VORMIR_DATA_DIR || path.join(app.getPath("userData"), "data");
   fs.mkdirSync(dataDir, { recursive: true });
 
-  connectors = createConnectors({ getWindow: () => win, python: PYTHON, deskScript: path.join(__dirname, "desk.py"), send });
+  connectors = createConnectors({ getWindow: () => win, send, dataDir: () => dataDir, onStop: (why) => stopDesktop(why) });
   wireIpc();
+  allowScreenView();
   createWindow();
 
   const mcp = await connectors.startServer();
   writeConnection(mcp);
+  setInterval(() => healConnection(mcp), 30000).unref();
   const port = await stablePort(dataDir);
   const token = crypto.randomBytes(24).toString("hex");
   origin = `http://127.0.0.1:${port}`;
@@ -342,5 +433,11 @@ async function start() {
 
 app.setAppUserModelId("space.vormir.desktop");
 app.whenReady().then(start);
-app.on("before-quit", () => { app.isQuitting = true; stopServer(); removeConnection(); });
+app.on("before-quit", () => {
+  app.isQuitting = true;
+  stopServer();
+  removeConnection();
+  if (connectors) { connectors.helper.kill(); connectors.hud.hideOverlays(); }
+});
+app.on("will-quit", () => globalShortcut.unregisterAll());
 app.on("window-all-closed", () => app.quit());
