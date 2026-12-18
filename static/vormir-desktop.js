@@ -134,7 +134,8 @@
     frame = requestAnimationFrame(() => {
       const r = view.getBoundingClientRect();
       // A dialog or menu over the panel would sit under the native view: hide the view while one is open.
-      const covered = !!document.querySelector("dialog[open]");
+      const scPanel = document.getElementById("vx-sc-panel");
+      const covered = !!document.querySelector("dialog[open]") || !!(scPanel && !scPanel.hidden);
       if (covered || r.width < 40 || r.height < 40) { desk.browser.hide(); return; }
       desk.browser.show({ x: r.left, y: r.top, width: r.width, height: r.height });
       if (resizeHandle) { const pr = panel.getBoundingClientRect(); resizeHandle.style.left = (pr.left - 3) + "px"; resizeHandle.style.top = pr.top + "px"; resizeHandle.style.height = pr.height + "px"; }
@@ -242,13 +243,16 @@
     });
     desk.browser.onState(showBrowser);
     desk.browser.onOpenRequest(() => setOpen(true));
-    // The Connectors panel opens sign-in pages (Spotify, Google, WhatsApp Web) here, in a new tab.
+    // The Connectors panel opens WhatsApp Web here, in a new tab (sign-ins go to the user's own browser).
     window.vxDesk.openInBrowser = (target) => { setOpen(true); return desk.browser.newTab(String(target)); };
     document.addEventListener("vx:panel", (e) => { if (e.detail !== "browser") setOpen(false); });
     new ResizeObserver(place).observe(view);
     addEventListener("resize", place);
     // Dialogs opening and closing (settings, confirmations) hide and bring back the view.
     new MutationObserver(place).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["open"] });
+    // The Connectors panel drops over the browser: hide the native view while it is open.
+    const scPanel = document.getElementById("vx-sc-panel");
+    if (scPanel) new MutationObserver(place).observe(scPanel, { attributes: true, attributeFilter: ["hidden"] });
   }
 
   /* --- dictation --------------------------------------------------------- */

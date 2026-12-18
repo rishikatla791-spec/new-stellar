@@ -5,8 +5,9 @@
 
    Connecting:
      - Google, Spotify: OAuth with PKCE. The first time, the panel asks for the user's own app (Client ID; Google also
-       a client secret) and shows the redirect address to register. The sign-in opens in the Browser pane (desktop
-       app) or a new tab (website); the panel watches until it is connected.
+       a client secret). The sign-in opens in the user's own browser, never the Browser pane: Google refuses sign-ins
+       in embedded browsers ("This browser or app may not be secure"), and RFC 8252 says native apps should use the
+       system browser. It comes back to this server's 127.0.0.1 address; the panel watches until it is connected.
      - Notion, Vercel: a token pasted once, checked with the service before it is kept.
      - GitHub: the existing GitHub App sign-in.
      - WhatsApp: WhatsApp Desktop when installed; otherwise WhatsApp Web's QR code opens in the Browser pane.
@@ -48,9 +49,12 @@
     return n;
   }
 
-  function openPage(url, sameWindow) {
+  // Sign-ins and help pages: the user's own browser (the desktop app hands window.open to it; the website opens a tab).
+  // inPane: the Browser pane, where Helios can work in the page too (WhatsApp Web).
+  function openPage(url, { sameWindow = false, inPane = false } = {}) {
+    setOpen(false);
     if (sameWindow) { location.href = url; return; }
-    if (window.vxDesk && typeof window.vxDesk.openInBrowser === "function") {
+    if (inPane && window.vxDesk && typeof window.vxDesk.openInBrowser === "function") {
       window.vxDesk.openInBrowser(url).catch(() => window.open(url, "_blank", "noopener"));
       return;
     }
@@ -78,11 +82,9 @@
     img.alt = "";
     img.width = 17; img.height = 17;
     logo.appendChild(img);
-    const text = el("div", "vx-sc-text");
-    text.appendChild(el("span", "vx-sc-name", r.name));
-    text.appendChild(el("span", "vx-sc-detail", r.detail || r.unlocks));
-    text.title = r.unlocks;
-    main.append(logo, text);
+    const name = el("span", "vx-sc-name", r.name);
+    name.title = r.detail ? `${r.unlocks}\n${r.detail}` : r.unlocks;
+    main.append(logo, name);
 
     if (r.available && r.connected) {
       main.appendChild(el("span", "vx-sc-state", "Connected"));
@@ -92,8 +94,10 @@
         off.addEventListener("click", () => disconnect(r, off));
         main.appendChild(off);
       }
-    } else if (r.available) {
-      const go = el("button", "vx-sc-act", r.id === "docker" ? "Check" : "Connect");
+    } else if (!r.available) {
+      main.appendChild(el("span", "vx-sc-na", "Desktop app"));
+    } else {
+      const go = el("button", "vx-sc-act", "Connect");
       go.type = "button";
       go.addEventListener("click", () => connect(r, go));
       main.appendChild(go);
@@ -129,11 +133,12 @@
     };
     let submit;
     if (r.auth === "oauth") {
-      box.appendChild(help(r.id === "spotify"
-        ? "Create a free app in the Spotify dashboard, add this Redirect URI, then paste its Client ID."
-        : "Create a free OAuth client (Web application) in Google Cloud, add this redirect URI, then paste its ID and secret.",
-        r.id === "spotify" ? "Open the Spotify dashboard" : "Open Google Cloud credentials"));
-      box.appendChild(el("code", null, r.redirect_uri || ""));
+      if (r.id === "spotify") {
+        box.appendChild(help("Create a free app, add this Redirect URI, paste its Client ID.", "Spotify dashboard"));
+        box.appendChild(el("code", null, r.redirect_uri || ""));
+      } else {
+        box.appendChild(help("Create a free OAuth client of type Desktop app, paste its ID and secret.", "Google Cloud"));
+      }
       box.appendChild(input("client_id", "Client ID"));
       if (r.id === "google") box.appendChild(input("client_secret", "Client secret", true));
       submit = async () => {
@@ -143,8 +148,7 @@
         await connect(r);
       };
     } else {
-      box.appendChild(help(`Paste your ${r.token_hint}. Vormir checks it with ${r.name}, then keeps it encrypted here.`,
-        r.id === "notion" ? "Open Notion integrations" : "Open Vercel tokens"));
+      box.appendChild(help(`Paste your ${r.token_hint}.`, "Get one"));
       box.appendChild(input("token", r.token_hint, true));
       submit = async () => {
         const res = await api(`/api/connectors/${r.id}/token`, { token: fields[0].value.trim() });
@@ -185,8 +189,8 @@
         return;
       }
       if (res.open) {
-        openPage(res.open, res.same_window);
-        if (r.auth === "oauth") watch(r.id);
+        openPage(res.open, { sameWindow: !!res.same_window, inPane: r.id === "whatsapp" });
+        if (r.auth === "oauth") { watch(r.id); toast(`Sign in to ${r.name} in your browser. Vormir connects when you're done.`); }
         if (r.id === "whatsapp") toast("Scan the QR code with WhatsApp on your phone to link it.");
         return;
       }
