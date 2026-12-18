@@ -51,7 +51,7 @@
 
   /* --- AGY (AntiGravity CLI) model family helpers ---------------------- */
   const AGY_EFFORTS = ["low", "medium", "high", "xhigh"];
-  const EFFORT_LABELS = { low: "Low", medium: "Medium", high: "High", xhigh: "xHigh" };
+  const EFFORT_LABELS = { low: "Low", medium: "Medium", high: "High", xhigh: "Ultra" };
 
   /* "gemini-4-hydrogen-high" → "gemini-4-hydrogen"; "gemini-helium" stays. */
   function agyFamily(id) {
