@@ -21,7 +21,7 @@ const { WebContentsView } = require("electron");
 const MAX_BODY = 1024 * 1024;
 const PAGE_TEXT_LIMIT = 15000;
 const SHOT_WIDTH = 1280;
-const SEARCH = "https://duckduckgo.com/?q=";
+const SEARCH = "https://www.google.com/search?q=";
 
 /* ------------------------------------------------------------------ Browser */
 
@@ -58,38 +58,102 @@ function normaliseUrl(input) {
   return SEARCH + encodeURIComponent(raw);
 }
 
+const CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
 class BrowserConnector {
   constructor({ getWindow, onState, onOpenRequest }) {
     this.getWindow = getWindow;
     this.onState = onState;
     this.onOpenRequest = onOpenRequest;
-    this.view = null;
+    this.tabs = [];
+    this.activeIdx = -1;
     this.attached = false;
+    this.bounds = null;
   }
 
-  ensureView() {
-    if (this.view && !this.view.webContents.isDestroyed()) return this.view;
+  _makeView() {
     const view = new WebContentsView({
       webPreferences: { partition: "persist:vormir-browser", sandbox: true, contextIsolation: true, nodeIntegration: false },
     });
     view.setBackgroundColor("#0b0b10");
     const wc = view.webContents;
-    // A page's new windows open here, in the same panel.
+    wc.setUserAgent(CHROME_UA);
     wc.setWindowOpenHandler(({ url }) => { this.navigate(url).catch(() => {}); return { action: "deny" }; });
     wc.on("will-navigate", (e, url) => { if (!/^https?:/i.test(url)) e.preventDefault(); });
     for (const ev of ["did-navigate", "did-navigate-in-page", "page-title-updated", "did-start-loading", "did-stop-loading"]) {
       wc.on(ev, () => this.emit());
     }
-    this.view = view;
     return view;
   }
 
+  _activeView() {
+    if (this.activeIdx >= 0 && this.activeIdx < this.tabs.length) {
+      const v = this.tabs[this.activeIdx];
+      if (!v.webContents.isDestroyed()) return v;
+    }
+    return null;
+  }
+
+  ensureView() {
+    const v = this._activeView();
+    if (v) return v;
+    return this.newTab();
+  }
+
+  newTab(url) {
+    const view = this._makeView();
+    this.tabs.push(view);
+    this.switchTab(this.tabs.length - 1);
+    if (url) view.webContents.loadURL(normaliseUrl(url));
+    return view;
+  }
+
+  switchTab(idx) {
+    if (idx < 0 || idx >= this.tabs.length) return;
+    const win = this.getWindow();
+    if (win && this.attached && this.activeIdx >= 0 && this.activeIdx < this.tabs.length) {
+      try { win.contentView.removeChildView(this.tabs[this.activeIdx]); } catch (_) {}
+    }
+    this.activeIdx = idx;
+    if (win && this.attached) {
+      win.contentView.addChildView(this.tabs[idx]);
+      if (this.bounds) {
+        this.tabs[idx].setBounds({ x: Math.round(this.bounds.x), y: Math.round(this.bounds.y),
+          width: Math.max(0, Math.round(this.bounds.width)), height: Math.max(0, Math.round(this.bounds.height)) });
+      }
+    }
+    this.emit();
+  }
+
+  closeTab(idx) {
+    if (idx < 0 || idx >= this.tabs.length) return;
+    const win = this.getWindow();
+    const view = this.tabs[idx];
+    if (win && this.attached && idx === this.activeIdx) {
+      try { win.contentView.removeChildView(view); } catch (_) {}
+    }
+    if (!view.webContents.isDestroyed()) view.webContents.close();
+    this.tabs.splice(idx, 1);
+    if (this.tabs.length === 0) { this.activeIdx = -1; }
+    else if (idx <= this.activeIdx) { this.activeIdx = Math.max(0, this.activeIdx - 1); this.switchTab(this.activeIdx); return; }
+    this.emit();
+  }
+
+  tabsState() {
+    return this.tabs.map((v, i) => {
+      const wc = v.webContents.isDestroyed() ? null : v.webContents;
+      const raw = wc ? wc.getURL() : "";
+      return { idx: i, id: wc ? wc.id : -i - 1, active: i === this.activeIdx, title: wc ? (wc.getTitle() || "New tab") : "New tab", url: raw === "about:blank" ? "" : raw };
+    });
+  }
+
   state() {
-    const wc = this.view && !this.view.webContents.isDestroyed() ? this.view.webContents : null;
-    if (!wc) return { url: "", title: "", loading: false, canBack: false, canForward: false };
+    const v = this._activeView();
+    const wc = v ? v.webContents : null;
+    if (!wc) return { url: "", title: "", loading: false, canBack: false, canForward: false, tabs: this.tabsState() };
     const nav = wc.navigationHistory;
     return { url: wc.getURL() === "about:blank" ? "" : wc.getURL(), title: wc.getTitle(), loading: wc.isLoading(),
-      canBack: nav.canGoBack(), canForward: nav.canGoForward() };
+      canBack: nav.canGoBack(), canForward: nav.canGoForward(), tabs: this.tabsState() };
   }
 
   emit() { this.onState(this.state()); }
@@ -97,6 +161,7 @@ class BrowserConnector {
   show(bounds) {
     const win = this.getWindow();
     if (!win) return;
+    this.bounds = bounds;
     const view = this.ensureView();
     if (!this.attached) { win.contentView.addChildView(view); this.attached = true; }
     view.setBounds({ x: Math.round(bounds.x), y: Math.round(bounds.y),
@@ -106,7 +171,8 @@ class BrowserConnector {
 
   hide() {
     const win = this.getWindow();
-    if (win && this.view && this.attached) win.contentView.removeChildView(this.view);
+    const v = this._activeView();
+    if (win && v && this.attached) try { win.contentView.removeChildView(v); } catch (_) {}
     this.attached = false;
   }
 
@@ -117,7 +183,6 @@ class BrowserConnector {
     try {
       await wc.loadURL(url);
     } catch (err) {
-      // An aborted load (a redirect, the user clicking away) is not a failure to report.
       if (!/ERR_ABORTED/.test(String(err && err.message))) throw err;
     }
     return this.state();
@@ -147,7 +212,7 @@ class BrowserConnector {
       if (!el) return false; el.scrollIntoView({ block: "center" }); el.focus();
       if ("value" in el) { el.select && el.select(); } return true; })()`);
     if (!ok) throw new Error(`No element ${id} on the page. Read the page again for fresh ids.`);
-    const wc = this.view.webContents;
+    const wc = this.ensureView().webContents;
     await wc.insertText(String(text));
     if (submit) {
       wc.sendInputEvent({ type: "keyDown", keyCode: "Enter" });

@@ -3238,6 +3238,9 @@ _ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
         # Antigravity provider answers in it. Follow-ups pass it to
         # `agy --conversation <id>` so AGY keeps its own context.
         ("agy_conversation_id", "TEXT"),
+        # The desktop app only: a folder on the user's own PC that Helios works
+        # in for this chat (desktop_folder() checks it). NULL everywhere else.
+        ("folder", "TEXT"),
     ],
     "messages": [
         ("hidden", "INTEGER NOT NULL DEFAULT 0"),
@@ -18205,11 +18208,43 @@ def agy_models() -> list[str]:
     return models
 
 
-def _agy_workspace(user_id, chat_id) -> Path:
+def desktop_folder(raw) -> str | None:
+    """A folder on this PC for a chat to work in, or None.
+
+    Only the desktop app (desktop/serve.py sets VORMIR_DESKTOP=1), where the
+    server and its one user are the same person on their own computer. On a
+    shared server a path from the page would hand that page the server's disk,
+    so there it is never accepted. The folder must exist, be absolute, and lie
+    outside Vormir's own tree, where Helios must never run.
+    """
+    if os.environ.get("VORMIR_DESKTOP") != "1" or not isinstance(raw, str):
+        return None
+    raw = raw.strip()
+    if not raw or len(raw) > 1024 or "\x00" in raw:
+        return None
+    path = Path(raw)
+    if not path.is_absolute():
+        return None
+    try:
+        path = path.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    root = PROJECT_ROOT.resolve()
+    if not path.is_dir() or path == root or root in path.parents or path in root.parents:
+        return None
+    if path.parent == path:          # a whole drive
+        return None
+    return str(path)
+
+
+def _agy_workspace(user_id, chat_id, folder: str | None = None) -> Path:
     """An isolated working directory for one chat's AGY turns. AGY auto-runs
     tools headless, so it must never be launched in the Stellar tree: its file
     operations and relative commands land here instead. One directory per chat
     so a chat's own turns share scratch files while chats stay apart."""
+    chosen = desktop_folder(folder) if folder else None
+    if chosen:
+        return Path(chosen)
     root = Path(_setting("AGY_WORKSPACES_DIR", "STELLAR_AGY_WORKSPACES_DIR",
                          PROJECT_ROOT / "agy_workspaces"))
     d = root / f"u{int(user_id)}_c{int(chat_id)}"
@@ -18433,14 +18468,16 @@ def _generate_turn_agy(r: redis.Redis, args: dict):
     model = preferred if preferred in agy_models() else AGY_DEFAULT_MODEL
 
     conv_row = database.execute(
-        "SELECT agy_conversation_id FROM chats WHERE id = ?", (chat_id,)).fetchone()
+        "SELECT agy_conversation_id, folder FROM chats WHERE id = ?", (chat_id,)).fetchone()
     conversation_id = conv_row["agy_conversation_id"] if conv_row else None
 
-    workspace = _agy_workspace(user_id, chat_id)
+    # In the desktop app a chat can work in a folder of the user's own; else its own folder.
+    workspace = _agy_workspace(user_id, chat_id, conv_row["folder"] if conv_row else None)
     # The identity preamble and the attachment note go only to AGY; the
     # stored/echoed user message (above) stays the user's own words. Copies of
-    # this turn's attachments are staged in the workspace so AGY can read them.
-    attach_note = _agy_attachment_preamble(attached, workspace)
+    # this turn's attachments are staged in the chat's own folder (never in the
+    # user's project folder) so AGY can read them.
+    attach_note = _agy_attachment_preamble(attached, _agy_workspace(user_id, chat_id))
     connector_note = AGY_CONNECTOR_NOTE if os.environ.get("VORMIR_MCP_URL", "").strip() else ""
     cmd = [binary, f"--print={AGY_IDENTITY}{connector_note}{attach_note}{message}",
            "--output-format", "stream-json",
@@ -19696,7 +19733,7 @@ def _touch_chat(
 @require_approval
 def list_chats():
     rows = get_db().execute(
-        "SELECT id, name, created_at, updated_at, mode FROM chats"
+        "SELECT id, name, created_at, updated_at, mode, folder FROM chats"
         " WHERE user_id = ? AND is_temp = 0"
         " ORDER BY updated_at DESC",
         (g.user["id"],),
@@ -19729,13 +19766,19 @@ def active_query(chat_id: int):
 @chat_bp.post("/chats")
 @require_approval
 def create_chat():
+    body = request.get_json(silent=True) or {}
+    folder = None
+    if body.get("folder") is not None:
+        folder = desktop_folder(body.get("folder"))
+        if folder is None:
+            return jsonify({"error": "That folder can't be used. Pick a folder on this PC, outside Vormir's own."}), 400
     database = get_db()
     cur = database.execute(
-        "INSERT INTO chats (user_id, name) VALUES (?, NULL)", (g.user["id"],)
+        "INSERT INTO chats (user_id, name, folder) VALUES (?, NULL, ?)", (g.user["id"], folder)
     )
     database.commit()
     _bump_sync(g.user["id"])
-    return jsonify({"id": cur.lastrowid, "name": None}), 201
+    return jsonify({"id": cur.lastrowid, "name": None, "folder": folder}), 201
 
 
 @chat_bp.delete("/chats/<int:chat_id>")

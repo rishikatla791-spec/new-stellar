@@ -929,16 +929,24 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && titleMarker) { titleMarker = false; updateTitle(); }
 });
 
+/* In the desktop app a chat can belong to a folder on the user's PC; the
+ * sidebar's Folders section (vormir-folders.js) lists those, Recents the rest. */
 function renderChatList() {
   el.chatList.replaceChildren();
-  if (!state.chats.length) {
+  const loose = window.vormirDesktop ? state.chats.filter((c) => !c.folder) : state.chats;
+  if (!loose.length) {
     const p = document.createElement("p");
     p.className = "chat-list-empty";
     p.textContent = "No chats yet.";
     el.chatList.appendChild(p);
-    return;
   }
-  for (const chat of state.chats) {
+  for (const chat of loose) el.chatList.appendChild(chatItem(chat));
+  document.dispatchEvent(new CustomEvent("stellar:chats", { detail: { chats: state.chats, current: state.chatId } }));
+}
+
+/* One chat's row in the sidebar: open it, or rename or delete it. */
+function chatItem(chat) {
+  {
     const li = document.createElement("li");
     li.className = "chat-item" + (chat.id === state.chatId ? " active" : "");
     li.dataset.id = chat.id;
@@ -980,7 +988,7 @@ function renderChatList() {
     );
     more.addEventListener("click", (e) => { e.stopPropagation(); showMenu(menu, more); });
     li.append(more, menu);
-    el.chatList.appendChild(li);
+    return li;
   }
 }
 
@@ -1007,6 +1015,7 @@ async function selectChat(chatId) {
   if (state.turn && state.turn.chatId !== chatId) detachTurn();
 
   state.chatId = chatId;
+  document.dispatchEvent(new CustomEvent("stellar:chat", { detail: { id: chatId } }));
   const priorBuildStatus = document.getElementById("build-run-status");
   if (priorBuildStatus) priorBuildStatus.hidden = true;
   try { localStorage.setItem("stellar:lastChat", chatId); } catch (e) { /* private mode */ }
@@ -1075,13 +1084,17 @@ async function openFirstChat() {
    chat being left, while the screen already showed the new one. */
 let creating = null;
 
-function newChat() {
+function newChat(opts) {
   if (creating) return creating;
+  // A folder only from the desktop app's Folders section (an event when it is a click).
+  const folder = opts && typeof opts.folder === "string" ? opts.folder : null;
   el.newChat.disabled = el.topNew.disabled = true;
   creating = (async () => {
     try {
-      const chat = await api("/api/chats", { method: "POST" });
-      state.chats.unshift({ id: chat.id, name: null, generating: false, mode: "develop" });
+      const chat = await api("/api/chats", folder
+        ? { method: "POST", body: JSON.stringify({ folder }) }
+        : { method: "POST" });
+      state.chats.unshift({ id: chat.id, name: null, generating: false, mode: "develop", folder: chat.folder || null });
       await selectChat(chat.id);
     } catch (err) {
       toast("Couldn't start a new chat. " + err.message, { action: { label: "Retry", fn: newChat } });
@@ -2209,7 +2222,6 @@ const COMMANDS = [
   { name: "test", group: "Work", args: "[what]", desc: "Verify what was just built, with a pass/fail report", run: (r) => runWork("test", "/test " + (r || "what was just built")) },
   { name: "deploy", group: "Projects", args: "[what]", desc: "Deploy the current project and check it is live", run: (r) => runWork("deploy", "/deploy " + (r || "the current project")) },
   { name: "angel", group: "Security", args: "<url|repo>", desc: "Run Project ANGEL containerized security & secret audit", run: (r) => runWork("angel", "/angel " + (r || "")) },
-  { name: "projects", group: "Projects", desc: "Your deployed projects", run: () => { const l = document.querySelector('[data-panel="deploy"]'); if (l) l.click(); } },
   { name: "restore", group: "Projects", desc: "Roll a project back to a checkpoint", run: openRestore },
 ];
 
@@ -2383,8 +2395,16 @@ el.input.addEventListener("keydown", (e) => {
 
 el.input.addEventListener("input", autosize);
 el.stop.addEventListener("click", stopGeneration);
-el.newChat.addEventListener("click", newChat);
-el.topNew.addEventListener("click", newChat);
+el.newChat.addEventListener("click", () => newChat());
+/* For the Vormir shell (vormir-folders.js, vormir.js): the chats, and opening or making one. */
+window.vormirChats = {
+  all: () => state.chats,
+  current: () => state.chatId,
+  item: chatItem,
+  select: selectChat,
+  create: newChat,
+};
+el.topNew.addEventListener("click", () => newChat());
 
 /* ------------------------------------------------------------------ */
 /* widgets                                                             */

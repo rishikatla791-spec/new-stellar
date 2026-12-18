@@ -141,6 +141,9 @@
   const view = $("#vx-br-view");
   const url = $("#vx-br-url");
   const form = $("#vx-br-form");
+  const tabsList = $("#vx-br-tabs-list");
+  const tabAdd = $("#vx-br-tab-add");
+  const resizeHandle = $("#vx-br-resize");
   let open = false;
   let frame = 0;
 
@@ -154,12 +157,15 @@
       const covered = !!document.querySelector("dialog[open]");
       if (covered || r.width < 40 || r.height < 40) { desk.browser.hide(); return; }
       desk.browser.show({ x: r.left, y: r.top, width: r.width, height: r.height });
+      if (resizeHandle) { const pr = panel.getBoundingClientRect(); resizeHandle.style.left = (pr.left - 3) + "px"; resizeHandle.style.top = pr.top + "px"; resizeHandle.style.height = pr.height + "px"; }
     });
   }
   function setOpen(next) {
     if (!panel || open === next) return;
     open = next;
     panel.hidden = !next;
+    if (resizeHandle) resizeHandle.hidden = !next;
+    if (window.vxAnimateLayout) window.vxAnimateLayout();
     app.classList.toggle("vx-browser-open", next);
     if (browserBtn) browserBtn.setAttribute("aria-pressed", String(next));
     if (next) {
@@ -172,6 +178,32 @@
       desk.browser.hide();
     }
   }
+  // Tabs seen before, so only a tab that has just opened plays its opening motion.
+  let seenTabs = new Set();
+  function renderTabs(tabs) {
+    if (!tabsList) return;
+    tabsList.innerHTML = "";
+    if (!tabs || tabs.length === 0) { seenTabs = new Set(); return; }
+    const now = new Set();
+    for (const t of tabs) {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.className = "vx-br-tab" + (t.active ? " is-active" : "") + (seenTabs.size && !seenTabs.has(t.id) ? " is-new" : "");
+      now.add(t.id);
+      el.title = t.url || t.title;
+      el.innerHTML = '<span class="vx-br-tab-title"></span>'
+        + '<span class="vx-br-tab-close" aria-label="Close tab"><svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>';
+      el.querySelector(".vx-br-tab-title").textContent = t.title;
+      el.addEventListener("click", (e) => {
+        if (e.target.closest(".vx-br-tab-close")) { desk.browser.closeTab(t.idx); return; }
+        desk.browser.switchTab(t.idx);
+      });
+      tabsList.appendChild(el);
+    }
+    seenTabs = now;
+    const active = tabsList.querySelector(".is-active");
+    if (active) active.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
   function showBrowser(s) {
     if (!s || !panel) return;
     if (document.activeElement !== url) url.value = s.url || "";
@@ -180,6 +212,36 @@
     $('[data-br="forward"]', panel).disabled = !s.canForward;
     const empty = $(".vx-br-empty", panel);
     if (empty) empty.hidden = !!s.url;
+    renderTabs(s.tabs);
+  }
+  if (tabAdd) tabAdd.addEventListener("click", () => desk.browser.newTab());
+  // Resize handle: drag to change browser panel width.
+  if (resizeHandle) {
+    let dragging = false;
+    resizeHandle.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      dragging = true;
+      resizeHandle.classList.add("is-dragging");
+      document.body.style.cursor = "col-resize";
+      document.body.style.userSelect = "none";
+      const onMove = (ev) => {
+        if (!dragging) return;
+        const appRect = app.getBoundingClientRect();
+        const w = Math.max(280, appRect.right - ev.clientX);
+        app.style.setProperty("--vx-br-w", w + "px");
+        place();
+      };
+      const onUp = () => {
+        dragging = false;
+        resizeHandle.classList.remove("is-dragging");
+        document.body.style.cursor = "";
+        document.body.style.userSelect = "";
+        document.removeEventListener("mousemove", onMove);
+        document.removeEventListener("mouseup", onUp);
+      };
+      document.addEventListener("mousemove", onMove);
+      document.addEventListener("mouseup", onUp);
+    });
   }
   if (panel && view && browserBtn) {
     browserBtn.addEventListener("click", () => { setOpen(!open); if (open) ensureBridge(); });

@@ -74,10 +74,10 @@ html.vx .app {
   grid-template-columns: var(--vx-side-w) minmax(0, 1fr);
   grid-template-rows: var(--vx-bar-h) minmax(0, 1fr);
   grid-template-areas: "bar bar" "side main";
-  transition: grid-template-columns .36s var(--vx-ease);
 }
+html.vx .app.vx-anim { transition: grid-template-columns .36s var(--vx-ease); }
 html.vx .app.is-collapsed { --vx-side-w: 0px; }
-html.vx .app.vx-browser-open { grid-template-columns: var(--vx-side-w) minmax(380px, 1fr) var(--vx-br-w); grid-template-areas: "bar bar bar" "side main browser"; }
+html.vx .app.vx-browser-open { grid-template-columns: var(--vx-side-w) minmax(340px, 1fr) minmax(320px, var(--vx-br-w, clamp(420px, 42vw, 820px))); grid-template-areas: "bar bar bar" "side main browser"; }
 html.vx .app.preview-open { grid-template-columns: var(--vx-side-w) minmax(340px, 1fr) minmax(380px, 1fr); grid-template-areas: "bar bar bar" "side main preview"; }
 html.vx .app::before, html.vx .brand-corner { display: none !important; }
 html.vx .topbar { display: none; }
@@ -172,9 +172,9 @@ html.vx .sidebar {
   grid-area: side; position: relative; z-index: 3; display: flex; flex-direction: column; gap: 2px; min-height: 0; min-width: 0;
   margin: 0; padding: 8px 8px 10px; border: 0; border-right: 1px solid var(--vx-line); border-radius: 0; overflow: hidden;
   background: rgb(6 5 9 / .86); box-shadow: none; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
-  transition: opacity .25s var(--vx-ease), visibility .36s;
+  transition: opacity .25s var(--vx-ease), visibility .36s, translate .36s var(--vx-ease);
 }
-html.vx .app.is-collapsed .sidebar { opacity: 0; visibility: hidden; padding-inline: 0; border-right-width: 0; }
+html.vx .app.is-collapsed .sidebar { opacity: 0; visibility: hidden; translate: -14px 0; padding-inline: 0; border-right-width: 0; }
 html.vx .sidebar > * { min-width: 243px; }
 
 html.vx .vx-new {
@@ -497,10 +497,31 @@ html.vx .model-option .model-pearl { width: 6px; height: 6px; flex: none; border
 html.vx .model-option[aria-selected="true"] .model-pearl { background: var(--vx-ember); }
 
 /* ------------------------------------------------------------------ 6. the Browser connector's panel */
+html.vx .vx-br-resize {
+  display: none; position: absolute; top: 0; bottom: 0; width: 5px; cursor: col-resize;
+  background: transparent; z-index: 20;
+}
+html.vx .app.vx-browser-open .vx-br-resize { display: block; }
+html.vx .vx-br-resize:hover, html.vx .vx-br-resize.is-dragging { background: rgb(142 146 245 / .4); }
 html.vx .vx-browser {
   grid-area: browser; display: flex; flex-direction: column; min-width: 0; min-height: 0;
   background: #07070B; border-left: 1px solid var(--vx-line);
 }
+html.vx .vx-br-tabs { display: flex; align-items: center; height: 32px; padding: 4px 6px 0; gap: 2px; border-bottom: 1px solid var(--vx-line); }
+/* Like Chrome: tabs share the strip and shrink as more open; the + follows the last tab */
+html.vx .vx-br-tabs-list { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
+html.vx .vx-br-tabs-list::-webkit-scrollbar { display: none; }
+html.vx .vx-br-tab { display: flex; align-items: center; gap: 4px; height: 26px; padding: 0 6px 0 10px; border-radius: 8px 8px 0 0; background: transparent; border: none; color: var(--vx-faint); font: 400 11px/26px var(--vx-font); cursor: pointer; flex: 0 1 180px; min-width: 72px; white-space: nowrap; overflow: hidden; }
+html.vx .vx-br-tab.is-new { animation: vx-tab-in .26s var(--vx-ease) both; transform-origin: left bottom; }
+@keyframes vx-tab-in { from { opacity: 0; transform: translateY(6px) scaleX(.6); } to { opacity: 1; transform: none; } }
+html.vx .vx-br-tab:hover { background: rgb(255 255 255 / .06); color: var(--vx-fg); }
+html.vx .vx-br-tab.is-active { background: rgb(255 255 255 / .1); color: var(--vx-fg); }
+html.vx .vx-br-tab-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+html.vx .vx-br-tab-close { display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 3px; border: none; background: transparent; color: inherit; cursor: pointer; padding: 0; opacity: 0; flex-shrink: 0; }
+html.vx .vx-br-tab:hover .vx-br-tab-close, html.vx .vx-br-tab.is-active .vx-br-tab-close { opacity: .6; }
+html.vx .vx-br-tab-close:hover { opacity: 1 !important; background: rgb(255 255 255 / .12); }
+html.vx .vx-br-tab-add { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin-left: 2px; border-radius: 50%; border: none; background: transparent; color: var(--vx-faint); cursor: pointer; flex: none; }
+html.vx .vx-br-tab-add:hover { background: rgb(255 255 255 / .09); color: var(--vx-fg); }
 html.vx .vx-br-bar { display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 6px; border-bottom: 1px solid var(--vx-line); }
 html.vx .vx-br-url {
   flex: 1; min-width: 0; height: 24px; margin: 0 4px; padding: 0 10px; border: 0; border-radius: 6px; outline: none;
@@ -598,3 +619,105 @@ html.vx .msg .local-file { color: var(--vx-green); font-weight: 600; cursor: def
 /* The desktop app runs Helios on this PC; the server-runner notice means nothing there */
 html.vx-desktop #runtime-notice { display: none !important; }
 html.vx .vx-run-steps .vx-file { color: var(--vx-green); }
+
+/* ------------------------------------------------------------------ 10. folders in the sidebar (vormir-folders.js) */
+html.vx .vx-open-folder { margin-top: -4px; color: var(--vx-stone); }
+html.vx .vx-open-folder:hover { color: #fff; }
+html.vx .vx-open-folder .vx-new-dot { background: none; color: var(--vx-faint); }
+html.vx .vx-new { position: relative; }
+html.vx .vx-new .vx-new-dot { background: none; }
+html.vx .vx-kbd {
+  margin-left: auto; padding: 2px 5px; border-radius: 4px; background: rgb(255 255 255 / .06); color: var(--vx-faint);
+  font: 500 10px/1 var(--vx-font); opacity: 0; transition: opacity .18s;
+}
+html.vx .vx-new:hover .vx-kbd { opacity: 1; }
+html.vx .vx-folders { margin-bottom: 4px; }
+html.vx .vx-folders.is-empty .vx-folders-list::after {
+  content: "Open a folder on this PC and chat inside it."; display: block; padding: 2px 8px 6px; color: var(--vx-faint); font-size: 11.5px; line-height: 1.4;
+}
+html.vx .vx-folders-head { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 4px; }
+html.vx .vx-folders-head .rail-label { margin: 0; }
+html.vx .vx-mini {
+  display: grid; place-items: center; width: 22px; height: 22px; flex: none; border: 0; border-radius: 6px;
+  background: none; color: var(--vx-faint); cursor: pointer; font: 600 12px/1 var(--vx-font);
+}
+html.vx .vx-mini:hover { background: rgb(255 255 255 / .09); color: #fff; }
+html.vx .vx-folder-row { position: relative; display: flex; align-items: center; gap: 1px; border-radius: 7px; }
+html.vx .vx-folder-row:hover { background: rgb(255 255 255 / .05); }
+html.vx .vx-folder-row .vx-mini { opacity: 0; }
+html.vx .vx-folder-row:hover .vx-mini, html.vx .vx-folder-row:focus-within .vx-mini { opacity: 1; }
+html.vx .vx-folder-open {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 4px;
+  border: 0; background: none; color: var(--vx-stone); cursor: pointer; font: 500 12.5px/1 var(--vx-font); text-align: left;
+}
+html.vx .vx-folder-row:hover .vx-folder-open, html.vx .vx-folder.is-open .vx-folder-open { color: #fff; }
+html.vx .vx-folder-chev { display: grid; place-items: center; width: 14px; color: var(--vx-faint); transition: rotate .26s var(--vx-ease); }
+html.vx .vx-folder.is-open .vx-folder-chev { rotate: 90deg; }
+html.vx .vx-folder-ico { display: grid; place-items: center; color: #9EA6FF; }
+html.vx .vx-folder-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.vx .vx-folder-count { margin-left: auto; padding-right: 2px; color: var(--vx-faint); font-size: 11px; }
+html.vx .vx-folder-row:hover .vx-folder-count { display: none; }
+html.vx .vx-folder-body { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .3s var(--vx-ease), opacity .22s; }
+html.vx .vx-folder.is-open .vx-folder-body { grid-template-rows: 1fr; opacity: 1; }
+html.vx .vx-folder-body > .chat-list { min-height: 0; overflow: hidden; margin-left: 14px !important; padding-left: 6px !important; border-left: 1px solid var(--vx-line); }
+html.vx .vx-folder-empty { padding: 6px 8px; color: var(--vx-faint); font-size: 11.5px; }
+html.vx .vx-crumb-folder { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--vx-stone); font: 600 12px/1 var(--vx-font); }
+html.vx .vx-crumb-folder[hidden] { display: none !important; }
+html.vx .vx-crumb-folder #vx-crumb-folder-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.vx .vx-crumb-folder svg { color: #9EA6FF; }
+html.vx .vx-nav { width: 24px; padding: 0; }
+html.vx .vx-nav:disabled { opacity: .35; cursor: default; background: none; }
+
+/* ------------------------------------------------------------------ 11. resizing: follow the window at once, then settle */
+html.vx-resizing *, html.vx-resizing *::before, html.vx-resizing *::after { transition: none !important; animation-play-state: paused !important; }
+html.vx .app .vx-messages, html.vx #messages { min-width: 0; }
+/* Under 1100px the sidebar floats over the chat instead of taking a column; a click outside closes it */
+@media (max-width: 1099px) and (min-width: 768px) {
+  html.vx .app, html.vx .app.is-collapsed { --vx-side-w: 0px; }
+  html.vx .sidebar {
+    position: absolute; top: 0; bottom: 0; left: 0; width: 264px; z-index: 45;   /* within the grid's side area, under the bar */
+    border-right: 1px solid var(--vx-line-2); box-shadow: 24px 0 60px -20px rgb(0 0 0 / .8); background: rgb(8 7 12 / .96);
+  }
+  html.vx .app.is-collapsed .sidebar { translate: -100% 0; opacity: 0; }
+  html.vx .side-panel { left: 270px; }
+  html.vx .vx-minimap { display: none; }
+}
+/* Under 900px with the browser open, the chat bar's tray tightens */
+@media (max-width: 899px) and (min-width: 768px) {
+  html.vx .vx-conn-label, html.vx #vx-status-text { display: none; }
+  html.vx .vx-crumb-folder #vx-crumb-folder-name { max-width: 90px; }
+}
+
+/* ------------------------------------------------------------------ 12. motion: every control answers the hand */
+:root { --vx-spring: cubic-bezier(.34, 1.56, .64, 1); }
+html.vx :is(button, .vx-home, a.menu-item, .vx-br-tab) {
+  transition: background-color .18s var(--vx-ease), color .18s var(--vx-ease), border-color .18s var(--vx-ease),
+              box-shadow .22s var(--vx-ease), opacity .2s var(--vx-ease), scale .32s var(--vx-spring) !important;
+}
+html.vx :is(button, .vx-home):active:not(:disabled) { scale: .9; transition-duration: .08s !important; }
+html.vx :is(.side-link, .chat-open, .vx-new, .menu-item, .vx-folder-open, .model-option, .vx-br-tab, .user-btn, .vx-run button, .vx-mode-option):active:not(:disabled) { scale: .975; }
+html.vx button svg, html.vx .vx-home img { transition: scale .32s var(--vx-spring), rotate .32s var(--vx-ease), translate .32s var(--vx-ease); }
+html.vx :is(.vx-tb, .vx-cbtn, .vx-mini, .vx-ibtn):hover:not(:disabled) svg { scale: 1.1; }
+html.vx #vx-back:hover:not(:disabled) svg { translate: -1.5px 0; }
+html.vx #vx-forward:hover:not(:disabled) svg { translate: 1.5px 0; }
+html.vx #vx-status:hover svg { rotate: 180deg; }
+html.vx .vx-home:hover img { scale: 1.12; rotate: -6deg; }
+html.vx .vx-conn[aria-pressed="true"] svg { scale: 1.06; }
+html.vx .vx-new:hover .vx-new-dot svg { rotate: -8deg; scale: 1.08; }
+html.vx #send:not(:disabled):hover { scale: 1.07; box-shadow: 0 0 0 4px rgb(142 146 245 / .16), 0 6px 18px -6px rgb(142 146 245 / .7); }
+html.vx .chat-item, html.vx .side-link { transition: background-color .18s var(--vx-ease), translate .24s var(--vx-ease); }
+html.vx .sidebar .chat-item:hover, html.vx .side-link:hover { translate: 2px 0; }
+html.vx .menu:not([hidden]), html.vx .chat-menu:not([hidden]) { animation: vx-pop .18s var(--vx-ease) both; }
+html.vx dialog[open] { animation: vx-dialog .26s var(--vx-ease) both; }
+html.vx dialog[open]::backdrop { animation: vx-fade .22s ease both; }
+html.vx #messages > .msg, html.vx #messages > .vx-run { animation: vx-rise .36s var(--vx-ease) both; }
+html.vx .app.vx-browser-open .vx-browser { animation: vx-slide-in .34s var(--vx-ease) both; }
+@keyframes vx-pop { from { opacity: 0; scale: .96; translate: 0 4px; } to { opacity: 1; scale: 1; translate: 0 0; } }
+@keyframes vx-dialog { from { opacity: 0; scale: .95; translate: 0 8px; } to { opacity: 1; scale: 1; translate: 0 0; } }
+@keyframes vx-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes vx-rise { from { opacity: 0; translate: 0 8px; } to { opacity: 1; translate: 0 0; } }
+@keyframes vx-slide-in { from { opacity: 0; translate: 24px 0; } to { opacity: 1; translate: 0 0; } }
+@media (prefers-reduced-motion: reduce) {
+  html.vx *, html.vx *::before, html.vx *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  html.vx :is(button, .vx-home):active:not(:disabled) { scale: 1; }
+}

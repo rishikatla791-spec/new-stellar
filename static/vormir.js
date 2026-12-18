@@ -3,8 +3,7 @@
 
    - The sidebar is hidden, as in the reference; the title bar's first button (or
      Ctrl+\) shows it, and the choice is remembered.
-   - The workspace button in the title bar opens Projects (the projects rail and
-     panel) and goes back to the chat.
+   - One workspace: chats, in folders (static/vormir-folders.js) and Recents.
    - The title bar's crumb follows main.js's #top-title (the open chat's name).
    - The button under the bar on the right is the chat's mode: Plan, Develop or Chat.
    - An empty chat is only the bar; when the first message goes, the bar glides
@@ -24,17 +23,48 @@
   const messages = $("#messages");
   if (!app || !composer || !messages) return;
 
+  /* --- layout motion ----------------------------------------------------------
+     The grid animates only while the sidebar or a panel opens or closes. While
+     the window is resized it follows at once: an animated grid trailed behind
+     the edge being dragged, and the browser panel's native view trailed it. */
+  const LAYOUT_MS = 420;
+  let animTimer = 0;
+  window.vxAnimateLayout = () => {
+    if (reduced()) return;
+    app.classList.add("vx-anim");
+    clearTimeout(animTimer);
+    animTimer = setTimeout(() => app.classList.remove("vx-anim"), LAYOUT_MS);
+  };
+  let resizeTimer = 0;
+  addEventListener("resize", () => {
+    document.documentElement.classList.add("vx-resizing");
+    app.classList.remove("vx-anim");
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => document.documentElement.classList.remove("vx-resizing"), 160);
+  });
+
   /* --- the sidebar -------------------------------------------------------- */
   const toggle = $("#vx-side-toggle");
-  function setSide(open, { remember = true } = {}) {
+  const floating = window.matchMedia("(max-width: 1099px) and (min-width: 768px)");
+  function setSide(open, { remember = true, animate = true } = {}) {
+    if (animate && open !== sideOpen()) window.vxAnimateLayout();
     app.classList.toggle("is-collapsed", !open);
     if (toggle) {
       toggle.setAttribute("aria-expanded", String(open));
       toggle.setAttribute("aria-label", open ? "Hide the sidebar" : "Show the sidebar");
     }
-    if (remember) store.set("vx-side", open ? "open" : "closed");
+    // A floating sidebar (narrow window) is not remembered as open.
+    if (remember && !floating.matches) store.set("vx-side", open ? "open" : "closed");
   }
-  const sideOpen = () => !app.classList.contains("is-collapsed");
+  function sideOpen() { return !app.classList.contains("is-collapsed"); }
+  // A floating sidebar closes on a click outside it, or once a chat is opened from it.
+  document.addEventListener("pointerdown", (e) => {
+    if (!floating.matches || !sideOpen()) return;
+    if (e.target.closest("#sidebar, #vx-side-toggle, .menu, dialog")) return;
+    setSide(false, { remember: false });
+  });
+  document.addEventListener("stellar:chat", () => { if (floating.matches && sideOpen()) setSide(false, { remember: false }); });
+  floating.addEventListener("change", () => { if (floating.matches && sideOpen()) setSide(false, { remember: false }); });
   if (toggle) toggle.addEventListener("click", () => setSide(!sideOpen()));
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key === "\\") {
@@ -43,27 +73,9 @@
     }
   });
 
-  /* --- the workspace: chat, or projects ----------------------------------- */
-  const workspace = $("#vx-workspace");
-  function closeOpenPanel() {
-    const open = $(".side-link[data-panel][aria-expanded='true']");
-    if (open) open.click();              // look.js closes a panel on a second click
-  }
-  function setWorkspace(mode, { remember = true } = {}) {
-    app.dataset.mode = mode;
-    if (workspace) workspace.setAttribute("aria-pressed", String(mode === "projects"));
-    closeOpenPanel();
-    if (remember) store.set("stellar-mode", mode);
-    if (mode === "projects") {
-      if (!sideOpen()) setSide(true, { remember: false });
-      const projects = $("#nav-deploy");
-      if (projects && projects.getAttribute("aria-expanded") !== "true") projects.click();
-    }
-  }
-  if (workspace) workspace.addEventListener("click", (e) => {
-    e.stopPropagation();                  // look.js closes panels on outside clicks
-    setWorkspace(app.dataset.mode === "projects" ? "chat" : "projects");
-  });
+  /* --- one workspace: chats (the projects workspace was removed 2026-12-18) -- */
+  app.dataset.mode = "chat";
+  if (store.get("stellar-mode") === "projects") store.set("stellar-mode", "chat");
 
   /* --- the crumb ---------------------------------------------------------- */
   const crumb = $("#desk-title");
@@ -156,8 +168,45 @@
   new MutationObserver(() => { glide(); syncTitle(); }).observe(messages, { childList: true });
   addEventListener("resize", () => { if ($("#empty-state")) homeRect = composer.getBoundingClientRect(); });
 
+  /* --- back and forward through the chats you opened ------------------------- */
+  const backBtn = $("#vx-back");
+  const fwdBtn = $("#vx-forward");
+  const trail = { list: [], at: -1, moving: false };
+  const MAX_TRAIL = 100;
+  function syncNav() {
+    if (backBtn) backBtn.disabled = trail.at <= 0;
+    if (fwdBtn) fwdBtn.disabled = trail.at >= trail.list.length - 1;
+  }
+  document.addEventListener("stellar:chat", (e) => {
+    const id = e.detail && e.detail.id;
+    if (id == null || trail.moving || trail.list[trail.at] === id) return;
+    trail.list = trail.list.slice(0, trail.at + 1).concat(id).slice(-MAX_TRAIL);
+    trail.at = trail.list.length - 1;
+    syncNav();
+  });
+  function go(step) {
+    const chats = window.vormirChats;
+    if (!chats) return;
+    let at = trail.at + step;
+    // Skip chats deleted since.
+    while (at >= 0 && at < trail.list.length && !chats.all().some((c) => c.id === trail.list[at])) at += step;
+    if (at < 0 || at >= trail.list.length) return;
+    trail.at = at;
+    trail.moving = true;
+    Promise.resolve(chats.select(trail.list[at])).finally(() => { trail.moving = false; syncNav(); });
+  }
+  if (backBtn) backBtn.addEventListener("click", () => go(-1));
+  if (fwdBtn) fwdBtn.addEventListener("click", () => go(1));
+  document.addEventListener("keydown", (e) => {
+    if (e.altKey && !e.ctrlKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); go(e.key === "ArrowLeft" ? -1 : 1); }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "n") {
+      e.preventDefault();
+      const n = $("#new-chat");
+      if (n) n.click();
+    }
+  });
+
   /* --- start -------------------------------------------------------------- */
-  setSide(store.get("vx-side") === "open", { remember: false });
-  setWorkspace(store.get("stellar-mode") === "projects" ? "projects" : "chat", { remember: false });
+  setSide(store.get("vx-side") === "open" && !floating.matches, { remember: false, animate: false });
   syncTitle();
 })();

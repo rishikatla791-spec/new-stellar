@@ -21,6 +21,12 @@ contextBridge.exposeInMainWorld("vormirDesktop", {
   },
   update: { check: () => ipcRenderer.invoke("update:check") },
   dictate: () => ipcRenderer.invoke("dictate"),
+  folders: {
+    list: () => ipcRenderer.invoke("folders:list"),
+    pick: () => ipcRenderer.invoke("folders:pick"),
+    remove: (folder) => ipcRenderer.invoke("folders:remove", String(folder)),
+    reveal: (folder) => ipcRenderer.invoke("folders:reveal", String(folder)),
+  },
   connectors: {
     state: () => ipcRenderer.invoke("connectors:state"),
     setDesktop: (on) => ipcRenderer.invoke("desktop:set", on === true),
@@ -34,6 +40,9 @@ contextBridge.exposeInMainWorld("vormirDesktop", {
     navigate: (url) => ipcRenderer.invoke("browser:navigate", String(url)),
     history: (step) => ipcRenderer.invoke("browser:history", step),
     state: () => ipcRenderer.invoke("browser:state"),
+    newTab: (url) => ipcRenderer.invoke("browser:new-tab", url),
+    switchTab: (idx) => ipcRenderer.invoke("browser:switch-tab", idx),
+    closeTab: (idx) => ipcRenderer.invoke("browser:close-tab", idx),
     onState: listen("connector:browser-state"),
     onOpenRequest: listen("connector:open-browser"),
   },

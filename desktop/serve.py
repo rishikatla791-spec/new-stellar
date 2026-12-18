@@ -28,6 +28,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.chdir(ROOT)
+# This server and its one user are the same person on their own PC: chats may
+# work in folders of theirs (app.desktop_folder). Never set on a shared server.
+os.environ["VORMIR_DESKTOP"] = "1"
 
 import fakeredis  # noqa: E402
 import redis  # noqa: E402

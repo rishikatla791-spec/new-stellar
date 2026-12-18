@@ -15,7 +15,7 @@
      VORMIR_PYTHON    the Python to run the server with (default: ../.venv) */
 "use strict";
 
-const { app, BrowserWindow, ipcMain, shell, Menu } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, Menu, dialog } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const net = require("node:net");
@@ -39,6 +39,9 @@ let connectors = null;
 let launch = null;       // { dataDir, port, token, mcp } of the running server
 let restarting = false;
 
+// A copy run with its own data folder (VORMIR_DATA_DIR, as in testing) has its own
+// Electron profile too, so it can run beside the everyday app instead of handing over to it.
+if (process.env.VORMIR_DATA_DIR) app.setPath("userData", path.join(path.resolve(process.env.VORMIR_DATA_DIR), "electron"));
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.setAppUserModelId("space.vormir.desktop");
@@ -143,6 +146,31 @@ function removeConnection() {
   } catch (e) { /* already gone */ }
 }
 
+/* The folders in the sidebar: folders on this PC that chats work in. The list is
+   the user's, kept beside the data; the server checks each folder again. */
+const MAX_FOLDERS = 50;
+function foldersFile() { return path.join(launch ? launch.dataDir : app.getPath("userData"), "folders.json"); }
+function readFolders() {
+  try {
+    const list = JSON.parse(fs.readFileSync(foldersFile(), "utf8"));
+    return Array.isArray(list) ? list.filter((f) => typeof f === "string" && path.isAbsolute(f)).slice(0, MAX_FOLDERS) : [];
+  } catch (e) { return []; }
+}
+function writeFolders(list) {
+  const clean = [...new Set(list.filter((f) => typeof f === "string" && path.isAbsolute(f)))].slice(0, MAX_FOLDERS);
+  fs.writeFileSync(foldersFile(), JSON.stringify(clean, null, 1));
+  return clean;
+}
+async function pickFolder() {
+  const res = await dialog.showOpenDialog(win, { title: "Open a folder in Vormir", properties: ["openDirectory", "createDirectory"] });
+  if (res.canceled || !res.filePaths.length) return null;
+  const folder = path.resolve(res.filePaths[0]);
+  if (folder === ROOT || folder.startsWith(ROOT + path.sep) || ROOT.startsWith(folder + path.sep) || path.parse(folder).root === folder) {
+    throw new Error("Pick a folder outside Vormir's own folder, and not a whole drive.");
+  }
+  return { folder, folders: writeFolders([folder, ...readFolders().filter((f) => f !== folder)]) };
+}
+
 function fromApp(event) {
   const url = event.senderFrame && event.senderFrame.url;
   return !!(win && event.sender === win.webContents && url && origin && url.startsWith(origin + "/"));
@@ -167,8 +195,16 @@ function wireIpc() {
   on("browser:navigate", (url) => connectors.browser.navigate(url).then(() => true, (e) => { throw new Error(e.message); }));
   on("browser:history", (step) => (["back", "forward", "reload"].includes(step) ? connectors.browser.history(step) : null));
   on("browser:state", () => connectors.browser.state());
+  // Each answers with the browser's state: a view itself cannot cross to the page.
+  on("browser:new-tab", (url) => { connectors.browser.newTab(typeof url === "string" && url ? url : undefined); return connectors.browser.state(); });
+  on("browser:switch-tab", (idx) => { if (Number.isInteger(idx)) connectors.browser.switchTab(idx); return connectors.browser.state(); });
+  on("browser:close-tab", (idx) => { if (Number.isInteger(idx)) connectors.browser.closeTab(idx); return connectors.browser.state(); });
   on("desktop:set", (onOff) => { connectors.desktop.enabled = onOff === true; return connectors.enabled(); });
   on("connectors:state", () => connectors.enabled());
+  on("folders:list", () => readFolders());
+  on("folders:pick", () => pickFolder());
+  on("folders:remove", (folder) => writeFolders(readFolders().filter((f) => f !== folder)));
+  on("folders:reveal", (folder) => (readFolders().includes(folder) ? shell.openPath(folder) : ""));
   on("connectors:bridge", () => bridgeState());
   on("connectors:register", () => registerBridge());
   // Windows' own voice typing (Win+H) writes into the focused message box.

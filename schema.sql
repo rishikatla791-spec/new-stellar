@@ -92,6 +92,7 @@ CREATE TABLE IF NOT EXISTS chats (
     -- The AGY conversation this chat continues, set the first time the
     -- Antigravity provider answers in it; passed to `agy --conversation`.
     agy_conversation_id TEXT,
+    folder TEXT,
 
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
