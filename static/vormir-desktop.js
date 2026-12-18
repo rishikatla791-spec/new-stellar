@@ -172,7 +172,8 @@
       el.className = "vx-br-tab" + (t.active ? " is-active" : "") + (seenTabs.size && !seenTabs.has(t.id) ? " is-new" : "");
       now.add(t.id);
       el.title = t.url || t.title;
-      el.innerHTML = '<span class="vx-br-tab-title"></span>'
+      el.innerHTML = '<img class="vx-br-tab-ico" src="/static/connectors/chrome.svg" alt="" width="12" height="12">'
+        + '<span class="vx-br-tab-title"></span>'
         + '<span class="vx-br-tab-close" aria-label="Close tab"><svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>';
       el.querySelector(".vx-br-tab-title").textContent = t.title;
       el.addEventListener("click", (e) => {
@@ -241,6 +242,8 @@
     });
     desk.browser.onState(showBrowser);
     desk.browser.onOpenRequest(() => setOpen(true));
+    // The Connectors panel opens sign-in pages (Spotify, Google, WhatsApp Web) here, in a new tab.
+    window.vxDesk.openInBrowser = (target) => { setOpen(true); return desk.browser.newTab(String(target)); };
     document.addEventListener("vx:panel", (e) => { if (e.detail !== "browser") setOpen(false); });
     new ResizeObserver(place).observe(view);
     addEventListener("resize", place);

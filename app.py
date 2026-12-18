@@ -23308,6 +23308,176 @@ def github_disconnect():
     return jsonify({"connected": False})
 
 
+# --- service connectors (2026-12-19) --------------------------------------
+# The plug button in the title bar: GitHub, Google, Vercel, Docker, WhatsApp, Spotify, Notion, npm, System.
+# A connected service is the fastest tier of desktop automation: Helios calls its API instead of clicking
+# through the app. Logic and storage: service_connectors.py; tokens stay encrypted in this server's data folder.
+import service_connectors as SC  # noqa: E402
+
+_SC_STATES = SC.PendingStates()
+_SC_PROBE = SC.LocalProbe()
+
+
+def _sc_store() -> SC.Store:
+    return SC.Store(Path(current_app.config["DATABASE"]).with_name("connectors"), _fernet())
+
+
+def _sc_desktop() -> bool:
+    return os.environ.get("VORMIR_DESKTOP") == "1"
+
+
+def _sc_service(service: str) -> SC.Connector:
+    c = SC.BY_ID.get(service)
+    if c is None:
+        abort(404)
+    return c
+
+
+def _sc_redirect(service: str) -> str:
+    base = request.host_url.rstrip("/")
+    # Spotify accepts plain-http redirects only to a loopback IP, never to "localhost".
+    base = re.sub(r"^http://localhost(?=[:/]|$)", "http://127.0.0.1", base)
+    return f"{base}/api/connectors/{service}/callback"
+
+
+def _sc_github() -> dict:
+    cfg = _github_cfg()
+    row = GH.load_account(get_db(), g.user["id"]) if cfg.configured else None
+    return {"configured": cfg.configured, "connected": bool(row and not row["needs_reconnect"]),
+            "needs_reconnect": bool(row and row["needs_reconnect"]), "login": row["login"] if row else None}
+
+
+@chat_bp.get("/connectors")
+@require_approval
+def connectors_list():
+    if request.args.get("fresh") == "1":
+        _SC_PROBE.forget()
+    rows = SC.status(_sc_store(), _SC_PROBE, g.user["id"], desktop=_sc_desktop(), github=_sc_github())
+    for row in rows:
+        if row["auth"] == "oauth":
+            row["redirect_uri"] = _sc_redirect(row["id"])
+    return jsonify({"connectors": rows, "desktop": _sc_desktop()})
+
+
+@chat_bp.post("/connectors/<service>/app")
+@require_approval
+def connectors_save_app(service: str):
+    """The user's own OAuth app (Spotify Client ID; Google client ID and secret), kept encrypted beside the tokens."""
+    c = _sc_service(service)
+    if c.auth != "oauth":
+        return jsonify({"error": f"{c.name} doesn't use an OAuth app."}), 400
+    data = request.get_json(silent=True) or {}
+    try:
+        cfg = {"client_id": SC.clean_secret(data.get("client_id"), SC.MAX_CLIENT_LEN)}
+        if SC.OAUTH[service].needs_secret:
+            cfg["client_secret"] = SC.clean_secret(data.get("client_secret"), SC.MAX_CLIENT_LEN)
+    except SC.ConnectorError as exc:
+        return jsonify({"error": str(exc)}), 400
+    _sc_store().save(g.user["id"], f"{service}.app", cfg)
+    logger.info("User %s saved their %s OAuth app", g.user["id"], c.name)
+    return jsonify({"saved": True})
+
+
+@chat_bp.post("/connectors/<service>/connect")
+@require_approval
+def connectors_connect(service: str):
+    """Start connecting: an address to open (OAuth, GitHub, WhatsApp Web), or what the panel must ask for first."""
+    c = _sc_service(service)
+    user_id = g.user["id"]
+    if rate_limited(f"sc-connect:{user_id}", 30, 3600):
+        return jsonify({"error": "Too many tries. Wait a few minutes."}), 429
+    if service == "github":
+        if not _github_cfg().configured:
+            return jsonify({"error": "GitHub connects once the GitHub App's keys are added to keys.env."}), 409
+        return jsonify({"open": url_for("admin.github_connect"), "same_window": True})
+    if c.auth == "oauth":
+        app_cfg = _sc_store().load(user_id, f"{service}.app")
+        if not app_cfg:
+            return jsonify({"needs": "app", "redirect_uri": _sc_redirect(service), "help_url": c.help_url})
+        verifier, challenge = SC.pkce_pair()
+        redirect_uri = _sc_redirect(service)
+        state = _SC_STATES.add(user_id=user_id, service=service, verifier=verifier, redirect=redirect_uri)
+        return jsonify({"open": SC.authorize_url(service, app_cfg["client_id"], redirect_uri, state, challenge)})
+    if c.auth == "token":
+        return jsonify({"needs": "token", "help_url": c.help_url, "token_hint": c.token_hint})
+    if service == "whatsapp":
+        return jsonify({"open": "https://web.whatsapp.com/"})
+    if service == "docker":
+        _SC_PROBE.forget()
+        return jsonify({"state": _SC_PROBE.docker()})
+    return jsonify({"connected": True})
+
+
+@chat_bp.post("/connectors/<service>/token")
+@require_approval
+def connectors_token(service: str):
+    """A pasted token (Notion, Vercel): checked with the service, then stored encrypted."""
+    c = _sc_service(service)
+    if c.auth != "token":
+        return jsonify({"error": f"{c.name} doesn't take a pasted token."}), 400
+    if rate_limited(f"sc-token:{g.user['id']}", 20, 3600):
+        return jsonify({"error": "Too many tries. Wait a few minutes."}), 429
+    data = request.get_json(silent=True) or {}
+    try:
+        token = SC.clean_secret(data.get("token"), SC.MAX_TOKEN_LEN)
+        account = SC.check_token(service, token)
+    except SC.ConnectorError as exc:
+        return jsonify({"error": str(exc)}), 400
+    _sc_store().save(g.user["id"], service, {"access": token, "account": account, "at": int(time.time())})
+    logger.info("User %s connected %s", g.user["id"], c.name)
+    return jsonify({"connected": True, "detail": account})
+
+
+@chat_bp.post("/connectors/<service>/disconnect")
+@require_approval
+def connectors_disconnect(service: str):
+    c = _sc_service(service)
+    if service == "github":
+        return github_disconnect()
+    removed = _sc_store().delete(g.user["id"], service)
+    if removed:
+        logger.info("User %s disconnected %s", g.user["id"], c.name)
+    return jsonify({"connected": False})
+
+
+@chat_bp.get("/connectors/<service>/callback")
+def connectors_callback(service: str):
+    """Where Google or Spotify sends the browser back. It opens in the browser pane, which has no Vormir sign-in,
+    so the single-use state (made by connectors_connect for one user, 15 minutes old at most) says whose it is."""
+    c = _sc_service(service)
+    if service not in SC.OAUTH:
+        abort(404)
+    pending = _SC_STATES.take(request.args.get("state") or "")
+
+    def page(title: str, text: str, ok: bool, status: int = 200):
+        color = "#2fd07a" if ok else "#ff8a7a"
+        body = (f"<!doctype html><meta charset=utf-8><title>{_gh_html.escape(title)}</title>"
+                "<body style=\"margin:0;display:grid;place-items:center;height:100vh;background:#07060b;"
+                "color:#e6e6eb;font:15px/1.5 system-ui,sans-serif\"><div style=\"text-align:center;max-width:420px\">"
+                f"<div style=\"font-size:34px;color:{color}\">{'&#10003;' if ok else '!'}</div>"
+                f"<h1 style=\"font-size:18px;margin:8px 0\">{_gh_html.escape(title)}</h1>"
+                f"<p style=\"color:#a9a9b8\">{_gh_html.escape(text)}</p></div></body>")
+        return body, status, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"}
+
+    if not pending or pending.get("service") != service:
+        return page("This sign-in link has expired", "Start again from the plug icon in Vormir.", False, 400)
+    if request.args.get("error"):
+        return page(f"{c.name} wasn't connected", "You declined, or the sign-in was cancelled.", False)
+    code = request.args.get("code") or ""
+    store = SC.Store(Path(current_app.config["DATABASE"]).with_name("connectors"), _fernet())
+    app_cfg = store.load(pending["user_id"], f"{service}.app")
+    if not code or not app_cfg:
+        return page(f"{c.name} wasn't connected", "The sign-in came back without a code. Try again.", False, 400)
+    try:
+        tokens = SC.exchange_code(service, code, pending["verifier"], pending["redirect"], app_cfg)
+    except SC.ConnectorError as exc:
+        logger.warning("Connecting %s failed for user %s: %s", c.name, pending["user_id"], exc)
+        return page(f"{c.name} wasn't connected", str(exc), False, 502)
+    store.save(pending["user_id"], service, {**tokens, "account": f"{c.name} account", "at": int(time.time())})
+    logger.info("User %s connected %s", pending["user_id"], c.name)
+    return page(f"{c.name} is connected", "You can close this tab. Helios can use it from your next message.", True)
+
+
 LOADED_COMMIT = _loaded_commit()
 
 
