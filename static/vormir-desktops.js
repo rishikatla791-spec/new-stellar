@@ -58,7 +58,8 @@
     const helpers = window.vxDesk;
     if (helpers) {
       if (!(await helpers.ensureBridge())) return;
-      if (!(await helpers.confirmDesktop(state.shortcut))) return;
+      // In "Never ask" the user chose not to be asked: no confirmation either.
+      if (state.mode !== "never" && !(await helpers.confirmDesktop(state.shortcut))) return;
     }
     try { render(await desk.desktop.set(true)); } catch (err) { toast(err.message, "error"); }
   }
@@ -76,7 +77,7 @@
     if (s.paused) return `Paused \u00b7 ${s.paused}`;
     if (s.waiting) return `Waiting for your OK \u00b7 ${s.waiting}`;
     if (s.acting) return s.acting;
-    return s.mode === "every" ? "On \u00b7 asks before every step" : "On \u00b7 ready when you ask";
+    return s.mode === "every" ? "On \u00b7 asks before every step" : s.mode === "never" ? "On \u00b7 works without asking" : "On \u00b7 ready when you ask";
   }
 
   function render(s) {

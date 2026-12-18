@@ -19,8 +19,14 @@ const path = require("node:path");
 const policy = require("./desk-policy");
 
 const IDLE_AFTER_MS = 3500;
-const GLIDE_MS = 260;
-const FOCUS_SETTLE_MS = 150;       // after bringing a window forward, before checking what is under a point
+const GLIDE_MS = 110;                // how long the pointer glides to a click: quick, but still visible
+const FOCUS_SETTLE_MS = 60;
+const OPEN_WAIT_MS = 8000;           // how long an opening app may take to show its window
+const OPEN_POLL_MS = 120;
+const MAX_BATCH = 30;
+const OPEN_READ_MS = 4000;           // how long to wait for an opened app's content
+const OPEN_MIN_PARTS = 5;
+const MAX_WAIT_MS = 5000;       // after bringing a window forward, before checking what is under a point
 const LOG_KEEP = 200;
 const LOG_FILE_MAX = 1024 * 1024;
 const MAX_TYPE = 5000;
@@ -28,6 +34,7 @@ const STEP_TIMEOUT_MS = 25000;
 
 const clip = (s, n) => { const t = String(s == null ? "" : s).replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n) + "\u2026" : t; };
 const center = (b) => [Math.round(b[0] + b[2] / 2), Math.round(b[1] + b[3] / 2)];
+const short = (r) => clip(typeof r === "string" ? r : JSON.stringify(r), 120);
 
 class DesktopConnector {
   constructor({ helper, hud, dataDir, selfPids, send }) {
@@ -107,7 +114,10 @@ class DesktopConnector {
       // Answer the switch at once; the helper and the on-screen layers start right after.
       setImmediate(() => {
         if (!this.enabled) return;
-        this.helper.start().catch((err) => this._record({ kind: "session", text: "Desktops couldn't start its helper", status: "failed", detail: String(err && err.message || err) }));
+        this.helper.start()
+          // Warm the list of Start apps now, so the first "open WhatsApp" doesn't wait for it.
+          .then(() => this.helper.call("start_apps").catch(() => {}))
+          .catch((err) => this._record({ kind: "session", text: "Desktops couldn't start its helper", status: "failed", detail: String(err && err.message || err) }));
         this.hud.showOverlays();
         this.hud.state(this.snapshot());
       });
@@ -235,7 +245,9 @@ class DesktopConnector {
       }
       const desc = { kind: spec.kind, label: t.label, appName: t.win && t.win.appName, ...spec.details };
       const text = policy.describe(desc);
-      const reason = spec.input || spec.ask ? (spec.ask || policy.approvalReason(this.rules, desc)) : null;
+      // "Never ask" is the user's own choice: then nothing asks, not even the clipboard.
+      const reason = this.rules.mode === "never" ? null
+        : spec.input || spec.ask ? (spec.ask || policy.approvalReason(this.rules, desc)) : null;
       if (reason) {
         this.waiting = text;
         this.emitState();
@@ -384,7 +396,7 @@ class DesktopConnector {
       perform: async () => {
         this.dragging = true;
         try {
-          const r = await this._h("drag", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, glide: 420 });
+          const r = await this._h("drag", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, glide: 240 });
           this.lastPointer = { ...b, t: Date.now() };
           return r;
         } finally { this.dragging = false; }
@@ -464,20 +476,88 @@ class DesktopConnector {
     });
   }
 
+  /** Open an app, wait just until its window is in front, and read that window. */
   async openApp({ name = "" } = {}) {
     const app = clip(name, 80);
-    if (!app) throw new Error("Give the app's name, like Notepad or Excel.");
-    return this.step({
+    if (!app) throw new Error("Give the app's name, like Notepad, Excel or WhatsApp.");
+    const opened = await this.step({
       kind: "launch", input: true, details: {},
       target: async () => ({ label: app }),
       perform: async () => {
+        const before = await this._foreground().catch(() => null);
         const r = await this._h("launch", { name: app });
-        await new Promise((res) => setTimeout(res, 900));
-        const fg = await this._foreground().catch(() => null);
+        const want = String(r.opened || app).toLowerCase().replace(/[^a-z0-9]/g, "");
+        const matches = (w) => w && w.handle && [w.title, w.appName, w.app]
+          .some((s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "").includes(want.slice(0, 12)));
+        let fg = null;
+        for (const until = Date.now() + OPEN_WAIT_MS; Date.now() < until;) {
+          await new Promise((res) => setTimeout(res, OPEN_POLL_MS));
+          fg = await this._foreground().catch(() => null);
+          if (matches(fg) || (fg && fg.handle && fg.title && (!before || String(fg.handle) !== String(before.handle)))) break;
+        }
         if (fg && fg.bounds) this.hud.effect({ type: "window", rect: fg.bounds, label: `Opened ${r.opened}` });
-        return { ...r, foreground: fg && { handle: fg.handle, app: fg.appName, title: fg.title } };
+        return { ...r, window: fg && fg.handle ? { handle: fg.handle, app: fg.appName, title: fg.title } : null };
       },
     });
+    // Its parts come back with it, so Helios can act at once without another round trip.
+    // A Store app shows its frame before its content (and before it's listed), so try
+    // again briefly until the parts are there.
+    if (opened.window) {
+      const until = Date.now() + OPEN_READ_MS;
+      for (;;) {
+        try {
+          opened.read = await this.read({ window_handle: String(opened.window.handle) });
+          opened.readError = null;
+          if (opened.read.elements.length >= OPEN_MIN_PARTS) break;
+        } catch (err) { opened.readError = err.message; }
+        if (Date.now() > until || !this.enabled || this.paused) break;
+        await new Promise((res) => setTimeout(res, OPEN_POLL_MS * 2));
+      }
+    }
+    return opened;
+  }
+
+  /**
+   * Several steps in one call (Helios thinks once, not before every click). Runs them
+   * in order, each with the same rules as on its own; stops at the first that fails.
+   * Then reads the window in front, so Helios sees the result.
+   */
+  async run({ steps = [], read_after: readAfter = true } = {}) {
+    if (!Array.isArray(steps) || !steps.length) throw new Error("Give steps: a list like [{\"do\": \"open_app\", \"name\": \"Notepad\"}, {\"do\": \"type\", \"text\": \"hi\"}].");
+    if (steps.length > MAX_BATCH) throw new Error(`At most ${MAX_BATCH} steps at a time.`);
+    const done = [];
+    let failed = null;
+    for (const [i, raw] of steps.entries()) {
+      const s = raw && typeof raw === "object" ? raw : {};
+      try {
+        const r = await this._one(s);
+        done.push(`${i + 1}. ${s.do}: ${short(r)}`);
+      } catch (err) {
+        failed = `Step ${i + 1} (${s.do || "?"}) failed: ${err.message}`;
+        break;
+      }
+    }
+    const out = { done, failed, read: null };
+    if (readAfter && this.enabled && !this.paused) {
+      try { out.read = await this.read({}); } catch (err) { out.readError = err.message; }
+    }
+    return out;
+  }
+
+  _one(s) {
+    switch (s.do) {
+      case "act": return this.act(s);
+      case "click": return this.click(s);
+      case "drag": return this.drag(s);
+      case "scroll": return this.scroll(s);
+      case "type": return this.type(s);
+      case "key": return this.key(s);
+      case "window": return this.window(s);
+      case "open_app": return this.openApp(s).then((r) => ({ opened: r.opened, window: r.window && r.window.title }));
+      case "read": return this.read(s).then((r) => `${r.elements.length} parts`);
+      case "wait": return new Promise((res) => setTimeout(() => res("waited"), Math.max(0, Math.min(Number(s.ms) || 500, MAX_WAIT_MS))));
+      default: throw new Error("do is one of act, click, drag, scroll, type, key, window, open_app, read, wait.");
+    }
   }
 
   async clipboard({ action = "read", text = "" } = {}) {

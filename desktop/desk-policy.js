@@ -9,12 +9,13 @@
    requests or type into its own chat.
 
    Approvals: in "risky" mode (the default) Helios asks before actions that may
-   send, delete, buy or close; in "every" mode it asks before each action.
+   send, delete, buy or close; in "every" mode it asks before each action; in
+   "never" mode it never asks (the app rules, Stop and the mouse pause still hold).
    Pure functions only: easy to test, nothing here touches the screen. */
 "use strict";
 
 const LEVELS = Object.freeze(["full", "view", "hidden"]);
-const MODES = Object.freeze(["risky", "every"]);
+const MODES = Object.freeze(["risky", "every", "never"]);
 const MAX_APPS = 300;
 const APP_RE = /^[\w .()+&-]{1,80}\.exe$/i;
 
@@ -53,7 +54,7 @@ function withAppLevel(rules, app, level) {
 
 /** New rules with the approval mode changed. */
 function withMode(rules, mode) {
-  if (!MODES.includes(mode)) throw new Error("The approval mode is risky or every.");
+  if (!MODES.includes(mode)) throw new Error("The approval mode is risky, every or never.");
   return cleanRules({ mode, apps: rules.apps });
 }
 
@@ -91,7 +92,7 @@ function normaliseKeys(keys) {
 
 /** Why this step needs the user's OK, or null when it doesn't. */
 function approvalReason(rules, step) {
-  if (!step || step.kind === "read") return null;
+  if (!step || step.kind === "read" || rules.mode === "never") return null;
   if (rules.mode === "every") return "You asked to approve every step.";
   const label = String(step.label || "").trim();
   const pointing = step.kind === "click" || step.kind === "drag" || (step.kind === "act" && step.action !== "focus" && step.action !== "scroll_into_view" && step.action !== "set_value");

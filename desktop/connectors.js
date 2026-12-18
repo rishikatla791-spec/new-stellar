@@ -283,8 +283,10 @@ const TOOLS = [
     inputSchema: obj({}) },
   { name: "desktop_window", connector: "desktop", description: "Bring a window to the front (focus), minimize, maximize, restore, close, or move it (x, y, width, height in screen pixels).",
     inputSchema: obj({ window_handle: { type: "string" }, action: { type: "string", enum: ["focus", "minimize", "maximize", "restore", "close", "move"] }, x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" } }, ["window_handle", "action"]) },
-  { name: "desktop_open_app", connector: "desktop", description: "Open an app by its name in the Start menu, like Notepad, Excel, Calculator or Visual Studio Code; or a Settings page by its ms-settings: address.",
+  { name: "desktop_open_app", connector: "desktop", description: "Open any app in the Start menu by its name, Store apps included (WhatsApp, Notepad, Excel, Spotify, Visual Studio Code), or a Settings page by its ms-settings: address. Waits only until its window is in front, and returns that window's parts with ids for desktop_act, so you don't need desktop_read after it. Much faster than pressing Win and searching.",
     inputSchema: obj({ name: { type: "string" } }, ["name"]) },
+  { name: "desktop_run", connector: "desktop", description: "Do several desktop steps in one call, in order, then read the window in front. Use it whenever you know the next steps: it is far faster than one call per step. Each step is an object with \"do\" and that action's fields: open_app {name}; act {element_id, action, text}; click {x, y, button, clicks}; type {text}; key {keys, repeat}; scroll {direction, amount, x, y}; drag {from_x, from_y, to_x, to_y}; window {window_handle, action}; read {window_handle, find}; wait {ms}. Ids for act come from the last read (including one earlier in the same run). Stops at the first step that fails and says which.",
+    inputSchema: obj({ steps: { type: "array", items: { type: "object" }, description: "e.g. [{\"do\":\"open_app\",\"name\":\"Notepad\"},{\"do\":\"type\",\"text\":\"Hello\"},{\"do\":\"key\",\"keys\":\"ctrl+s\"}]" }, read_after: { type: "boolean", description: "Read the window in front at the end; default true" } }, ["steps"]) },
   { name: "desktop_clipboard", connector: "desktop", description: "Read the clipboard's text (the user is asked first), or write text to it.",
     inputSchema: obj({ action: { type: "string", enum: ["read", "write"] }, text: { type: "string" } }, ["action"]) },
 ];
@@ -360,7 +362,20 @@ function createConnectors({ getWindow, send, dataDir, onStop }) {
       case "desktop_key": return text(await desktop.key(args));
       case "desktop_windows": return text(windowsText(await desktop.windows()));
       case "desktop_window": return text(await desktop.window(args));
-      case "desktop_open_app": return text(await desktop.openApp(args));
+      case "desktop_open_app": {
+        const r = await desktop.openApp(args);
+        const head = `Opened ${r.opened}${r.window ? ` \u2014 "${r.window.title}" (window ${r.window.handle}) is in front.` : ", but its window hasn't come to the front yet. Call desktop_windows."}`;
+        return text(r.read ? `${head}\n${readText(r.read)}` : r.readError ? `${head}\nCouldn't read it: ${r.readError}` : head);
+      }
+      case "desktop_run": {
+        const r = await desktop.run(args);
+        const lines = [...r.done];
+        if (r.failed) lines.push(r.failed);
+        else lines.push(`All ${r.done.length} steps done.`);
+        if (r.read) lines.push("", "Now in front:", readText(r.read));
+        else if (r.readError) lines.push(`Couldn't read the window in front: ${r.readError}`);
+        return text(lines.join("\n"));
+      }
       case "desktop_clipboard": return text(await desktop.clipboard(args));
       default: throw new Error(`Unknown tool ${name}.`);
     }

@@ -27,7 +27,8 @@ test("changing a level or the mode returns new rules and keeps the old ones", ()
   assert.equal(p.withMode(b, "every").mode, "every");
   assert.throws(() => p.withAppLevel(a, "C:\\x\\a.exe", "full"));
   assert.throws(() => p.withAppLevel(a, "a.exe", "root"));
-  assert.throws(() => p.withMode(a, "never"));
+  assert.throws(() => p.withMode(a, "sometimes"));
+  assert.equal(p.withMode(a, "never").mode, "never");
 });
 
 test("Vormir's own windows are never usable, whatever the rules say", () => {
@@ -129,4 +130,14 @@ test("a second copy of Vormir counts as Vormir", () => {
   const self = new Set([42, "electron.exe"]);
   assert.equal(p.levelFor(r, { app: "Electron.exe", pid: 7 }, self), "self");
   assert.equal(p.levelFor(r, { app: "code.exe", pid: 8 }, self), "full");
+});
+
+test("'never' mode asks for nothing, but view-only and hidden apps still hold", () => {
+  const r = p.cleanRules({ mode: "never", apps: { "notepad.exe": "view" } });
+  assert.equal(r.mode, "never");
+  for (const step of [{ kind: "launch", label: "cmd" }, { kind: "key", keys: "enter" }, { kind: "click", label: "Send" }, { kind: "type", text: "a\nb" }]) {
+    assert.equal(p.approvalReason(r, step), null);
+  }
+  assert.equal(p.levelFor(r, { app: "notepad.exe", pid: 5 }, new Set()), "view");
+  assert.equal(p.levelFor(r, { app: "keepass.exe", pid: 6 }, new Set()), "hidden");
 });

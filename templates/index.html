@@ -370,7 +370,7 @@
         <ul class="vx-dk-promises">
           <li><b>Stop any time.</b> The Stop button, or <kbd class="vx-dk-key">Ctrl+Alt+Esc</kbd> from anywhere.</li>
           <li><b>Move the mouse</b> and it pauses, handing control back.</li>
-          <li><b>Asks first</b> before sending, deleting, buying or closing.</li>
+          <li><b>Asks first</b> before sending, deleting, buying or closing, or never, if you'd rather it just works.</li>
           <li><b>Your rules per app:</b> full, view only, or hidden.</li>
         </ul>
         <button type="button" class="vx-dk-cta" id="vx-dk-on">Switch on Desktops</button>
@@ -415,9 +415,10 @@
         <div class="vx-seg" role="radiogroup" aria-label="Ask me before">
           <button type="button" role="radio" data-mode="risky" aria-checked="true">Risky steps</button>
           <button type="button" role="radio" data-mode="every" aria-checked="false">Every step</button>
+          <button type="button" role="radio" data-mode="never" aria-checked="false">Never</button>
         </div>
       </div>
-      <p class="vx-dk-note">Full: Helios can use the app. View only: it can look, not touch. Hidden: blacked out in its screenshots and never read. Vormir itself is always view only.</p>
+      <p class="vx-dk-note">Never: Helios works without stopping to ask. Your app rules, Stop, Ctrl+Alt+Esc and the mouse pause still hold.<br>Full: Helios can use the app. View only: it can look, not touch. Hidden: blacked out in its screenshots and never read. Vormir itself is always view only.</p>
       <ul class="vx-dk-apps" id="vx-dk-applist"></ul>
     </section>
   </aside>

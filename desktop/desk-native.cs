@@ -135,6 +135,7 @@ public static class VxDesk
             case "screenshot": return Screenshot(a);
             case "click": return Click(Int(a, "x"), Int(a, "y"), Str(a, "button", "left"), Int(a, "count", 1), Int(a, "glide", 0));
             case "move": Glide(Int(a, "x"), Int(a, "y"), Int(a, "glide", 0)); return new D { { "moved", true } };
+            case "start_apps": return StartApps().Select(x => x[0]).OrderBy(x => x).ToList();
             case "release": Send(Mouse(0x4), Mouse(0x10), Mouse(0x40)); return new D { { "released", true } };
             case "drag": return Drag(Int(a, "x1"), Int(a, "y1"), Int(a, "x2"), Int(a, "y2"), Int(a, "glide", 350));
             case "scroll": return Scroll(a);
@@ -366,7 +367,7 @@ public static class VxDesk
 
     static object Drag(int x1, int y1, int x2, int y2, int glide)
     {
-        Glide(x1, y1, 200);
+        Glide(x1, y1, 90);
         Send(Mouse(0x2)); Thread.Sleep(80);
         try { Glide(x2, y2, Math.Max(150, glide)); Thread.Sleep(80); }
         finally { Send(Mouse(0x4)); }
@@ -650,6 +651,54 @@ public static class VxDesk
     }
 
     /* Open an app by the name the user knows it by: a Start menu shortcut, or a program on PATH. */
+    static int Score(string n, string want)
+    {
+        if (n.Contains("uninstall")) return 0;
+        return n == want ? 100 : n.StartsWith(want) ? 80 - Math.Min(n.Length - want.Length, 40) : n.Contains(want) ? 40 - Math.Min(n.Length - want.Length, 30) : 0;
+    }
+
+    // The apps in Start as (name, AppUserModelID), read from shell:AppsFolder; kept for a minute.
+    static List<string[]> startApps;
+    static DateTime startAppsAt = DateTime.MinValue;
+    static List<string[]> StartApps()
+    {
+        if (startApps != null && DateTime.UtcNow - startAppsAt < TimeSpan.FromMinutes(1)) return startApps;
+        try
+        {
+            startApps = OnSta(() =>
+            {
+                var list = new List<string[]>();
+                var type = Type.GetTypeFromProgID("Shell.Application");
+                if (type == null) return list;
+                object shell = Activator.CreateInstance(type);
+                try
+                {
+                    object folder = Invoke(shell, "NameSpace", "shell:AppsFolder");
+                    if (folder == null) return list;
+                    object items = Invoke(folder, "Items");
+                    int count = (int)items.GetType().InvokeMember("Count", System.Reflection.BindingFlags.GetProperty, null, items, null);
+                    for (int i = 0; i < count && i < 2000; i++)
+                    {
+                        object item = Invoke(items, "Item", i);
+                        if (item == null) continue;
+                        string n = Convert.ToString(item.GetType().InvokeMember("Name", System.Reflection.BindingFlags.GetProperty, null, item, null));
+                        string id = Convert.ToString(item.GetType().InvokeMember("Path", System.Reflection.BindingFlags.GetProperty, null, item, null));
+                        if (n.Length > 0 && id.Length > 0 && id.IndexOfAny(new[] { '"', '\n', '\r' }) < 0) list.Add(new[] { n, id });
+                    }
+                }
+                finally { Marshal.FinalReleaseComObject(shell); }
+                return list;
+            });
+            startAppsAt = DateTime.UtcNow;
+        }
+        catch (Exception) { startApps = startApps ?? new List<string[]>(); }
+        return startApps;
+    }
+    static object Invoke(object target, string method, params object[] args)
+    {
+        return target.GetType().InvokeMember(method, System.Reflection.BindingFlags.InvokeMethod, null, target, args.Length == 0 ? null : args);
+    }
+
     static object Launch(string name)
     {
         name = name.Trim();
@@ -661,10 +710,22 @@ public static class VxDesk
         }
         if (name.IndexOfAny(new[] { '\\', '/', ':', '"', '<', '>', '|', '*', '?' }) >= 0)
             throw new ArgumentException("Give an app's name, not a path or a command.");
+        string want = name.ToLowerInvariant(), best = null; int bestScore = 0;
+        // Every app in Start, Store apps (like WhatsApp) included, through Windows' Apps folder.
+        string appId = null, appName = null; int appScore = 0;
+        foreach (var app in StartApps())
+        {
+            int score = Score(app[0].ToLowerInvariant(), want);
+            if (score > appScore) { appScore = score; appId = app[1]; appName = app[0]; }
+        }
+        if (appId != null && appScore >= 40)
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", "shell:AppsFolder\\" + appId) { UseShellExecute = false });
+            return new D { { "opened", appName } };
+        }
         var roots = new[] {
             Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu),
             Environment.GetFolderPath(Environment.SpecialFolder.StartMenu) };
-        string want = name.ToLowerInvariant(), best = null; int bestScore = 0;
         foreach (var root in roots)
         {
             if (!Directory.Exists(root)) continue;
@@ -674,7 +735,7 @@ public static class VxDesk
             {
                 string n = Path.GetFileNameWithoutExtension(f).ToLowerInvariant();
                 if (n.Contains("uninstall")) continue;
-                int score = n == want ? 100 : n.StartsWith(want) ? 80 - Math.Min(n.Length - want.Length, 40) : n.Contains(want) ? 40 - Math.Min(n.Length, 30) : 0;
+                int score = Score(n, want);
                 if (score > bestScore) { bestScore = score; best = f; }
             }
         }
@@ -825,7 +886,7 @@ public static class VxDesk
         var b = RectOf(el);
         int x = b[0] + b[2] / 2, y = b[1] + b[3] / 2;
         RequireOnTop(x, y);
-        Click(x, y, button, count, 160);
+        Click(x, y, button, count, 70);
         return new D { { "via", "mouse" }, { "bounds", b } };
     }
 
