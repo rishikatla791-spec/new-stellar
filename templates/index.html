@@ -281,28 +281,39 @@
               </svg>
             </button>
             <div id="model-menu" class="model-menu" role="dialog" aria-label="Choose the model" hidden>
-              <label class="model-search">
-                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
-                  <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/>
-                  <path d="M20 20l-3.5-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-                </svg>
-                <span class="sr-only">Search models</span>
-                <input id="model-search" type="text" placeholder="Search models" autocomplete="off" spellcheck="false">
-              </label>
-              <button type="button" id="model-auto" class="model-auto" role="switch" aria-checked="true">
-                <span>Auto</span><span class="model-auto-note" id="model-auto-note"></span>
-                <span class="switch" aria-hidden="true"></span>
+              <div class="model-menu-header">Model</div>
+              <button type="button" id="model-auto" class="model-auto-item" aria-selected="true">
+                <span class="model-auto-name">Auto</span>
               </button>
               <ul id="model-list" class="model-list" role="listbox" aria-label="Models"></ul>
-              <div id="model-effort-row" class="model-effort-row" hidden>
-                <span class="model-effort-label">Effort</span>
-                <div class="model-effort-btns" id="model-effort-btns" role="radiogroup" aria-label="Reasoning effort">
-                  <button type="button" role="radio" data-effort="low" aria-checked="false">Low</button>
-                  <button type="button" role="radio" data-effort="medium" aria-checked="false">Medium</button>
-                  <button type="button" role="radio" data-effort="high" aria-checked="true">High</button>
-                  <button type="button" role="radio" data-effort="xhigh" aria-checked="false">xHigh</button>
-                </div>
-              </div>
+              <button type="button" id="model-effort-trigger" class="model-effort-trigger" hidden>
+                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                  <path d="M8 1l2 5h5l-4 3.5 1.5 5L8 11.5 3.5 14.5 5 9.5 1 6h5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+                </svg>
+                <span>Reasoning effort</span>
+                <span class="model-effort-val" id="model-effort-val">High</span>
+                <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true">
+                  <path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+            </div>
+            <div id="model-effort-sub" class="model-effort-sub" hidden>
+              <div class="model-effort-sub-header">Reasoning effort</div>
+              <div class="model-effort-sub-hint">Choose how long Helios thinks.</div>
+              <button type="button" class="model-effort-opt" data-effort="low">
+                <span class="meo-name">Low</span>
+              </button>
+              <button type="button" class="model-effort-opt" data-effort="medium">
+                <span class="meo-name">Medium</span>
+                <span class="meo-desc">Balanced</span>
+              </button>
+              <button type="button" class="model-effort-opt" data-effort="high" aria-checked="true">
+                <span class="meo-name">High</span>
+                <span class="meo-desc">For complex, multi-step tasks.</span>
+              </button>
+              <button type="button" class="model-effort-opt" data-effort="xhigh">
+                <span class="meo-name">xHigh</span>
+              </button>
             </div>
           </div>
           {# Plan, Develop or Chat for this chat (main.js's modes, vormir.js). #}

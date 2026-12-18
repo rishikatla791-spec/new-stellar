@@ -64,12 +64,11 @@
   const pillName = document.getElementById("model-pill-name");
   const pillEffort = document.getElementById("model-pill-effort");
   const menu = document.getElementById("model-menu");
-  const search = document.getElementById("model-search");
   const autoBtn = document.getElementById("model-auto");
-  const autoNote = document.getElementById("model-auto-note");
   const list = document.getElementById("model-list");
-  const effortRow = document.getElementById("model-effort-row");
-  const effortBtns = document.getElementById("model-effort-btns");
+  const effortTrigger = document.getElementById("model-effort-trigger");
+  const effortVal = document.getElementById("model-effort-val");
+  const effortSub = document.getElementById("model-effort-sub");
 
   const agyFamily = window.stellarAgyFamily || ((id) => id);
   const agyEffort = window.stellarAgyEffort || (() => null);
@@ -83,7 +82,6 @@
   };
 
   function isAgy() { return models.provider === "agy" && models.agyAvailable; }
-
   function activeList() { return isAgy() ? (models.agyList || []) : (models.list || []); }
   function activeFallback() { return isAgy() ? models.agyDefault : models.fallback; }
 
@@ -118,7 +116,6 @@
     list.replaceChildren(el("li", "model-empty", text));
   }
 
-  /* Group AGY models by family (strip effort suffix). Returns Map<family, model[]>. */
   function groupByFamily(ids) {
     const map = new Map();
     for (const id of ids) {
@@ -129,76 +126,63 @@
     return map;
   }
 
-  function syncEffortBtns() {
-    if (!effortBtns) return;
+  function syncEffortUI() {
+    if (!effortSub) return;
     const effort = models.chosen ? (agyEffort(models.chosen) || "high") : "high";
-    for (const btn of effortBtns.querySelectorAll("[data-effort]")) {
+    if (effortVal) effortVal.textContent = agyEffortLabel(effort);
+    for (const btn of effortSub.querySelectorAll("[data-effort]")) {
       btn.setAttribute("aria-checked", String(btn.dataset.effort === effort));
     }
   }
 
+  function makeModelBtn(cosmicName, familyLabel, selected, data) {
+    const b = el("button", "model-option");
+    b.type = "button";
+    b.setAttribute("role", "option");
+    b.setAttribute("aria-selected", String(selected));
+    Object.assign(b.dataset, data);
+    if (selected) {
+      b.insertAdjacentHTML("beforeend",
+        '<svg class="model-spark" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">'
+        + '<path d="M10 2.5l1.7 6.3 6.3 1.7-6.3 1.7L10 18.5l-1.7-6.3-6.3-1.7 6.3-1.7z" fill="currentColor"/>'
+        + '<path d="M18.5 15.5l.7 2.3 2.3.7-2.3.7-.7 2.3-.7-2.3-2.3-.7 2.3-.7z" fill="currentColor"/></svg>');
+    }
+    const body = el("div", "model-option-body");
+    body.appendChild(el("span", "model-option-name", cosmicName));
+    if (familyLabel) body.appendChild(el("span", "model-option-family", familyLabel));
+    b.appendChild(body);
+    if (selected) {
+      b.insertAdjacentHTML("beforeend",
+        '<svg class="model-check" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">'
+        + '<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+    }
+    const li = el("li");
+    li.appendChild(b);
+    return li;
+  }
+
   function renderList() {
-    const q = search.value.trim().toLowerCase();
     const agy = isAgy();
-    autoBtn.setAttribute("aria-checked", String(!models.chosen));
-    autoNote.textContent = activeFallback() ? modelName(activeFallback())[0] : "";
-    autoNote.title = activeFallback() || "";
+    if (autoBtn) autoBtn.setAttribute("aria-selected", String(!models.chosen));
+    if (effortTrigger) effortTrigger.hidden = !agy;
 
     const all = activeList();
     if (!all) { list.replaceChildren(waiting("li", "model-empty")); return; }
 
-    if (effortRow) effortRow.hidden = !agy;
-
     if (agy) {
       const families = groupByFamily(all);
       const chosenFam = models.chosen ? agyFamily(models.chosen) : "";
-      const entries = [...families.entries()].filter(([fam]) =>
-        !q || fam.toLowerCase().includes(q) || agyFamilyName(fam).toLowerCase().includes(q)
-        || families.get(fam).some((m) => modelName(m).join(" ").toLowerCase().includes(q)));
-      if (!entries.length) return note("No model matches.");
-      list.replaceChildren(...entries.map(([fam, ids]) => {
-        const displayName = agyFamilyName(fam);
+      const items = [...families.entries()].map(([fam, ids]) => {
         const cosmicName = modelName(ids[0])[0];
-        const b = el("button", "model-option");
-        b.type = "button";
-        b.setAttribute("role", "option");
-        b.setAttribute("aria-selected", String(fam === chosenFam));
-        b.dataset.family = fam;
-        b.title = fam;
-        b.appendChild(el("span", "model-pearl"));
-        const label = el("span", "model-option-name", displayName);
-        if (cosmicName && cosmicName !== displayName) {
-          label.appendChild(el("span", "model-tag", " " + cosmicName));
-        }
-        b.append(label);
-        b.insertAdjacentHTML("beforeend", '<svg class="model-check" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">'
-          + '<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>');
-        const li = el("li");
-        li.appendChild(b);
-        return li;
-      }));
-      syncEffortBtns();
+        const familyLabel = agyFamilyName(fam);
+        return makeModelBtn(cosmicName, familyLabel, fam === chosenFam, { family: fam });
+      });
+      list.replaceChildren(...items);
+      syncEffortUI();
     } else {
-      const shown = all.filter((m) => !q || m.toLowerCase().includes(q)
-        || modelName(m).join(" ").toLowerCase().includes(q));
-      if (!shown.length) return note("No model matches.");
-      list.replaceChildren(...shown.map((m) => {
+      list.replaceChildren(...all.map((m) => {
         const [name, tag] = modelName(m);
-        const b = el("button", "model-option");
-        b.type = "button";
-        b.setAttribute("role", "option");
-        b.setAttribute("aria-selected", String(m === models.chosen));
-        b.dataset.model = m;
-        b.title = m;
-        b.appendChild(el("span", "model-pearl"));
-        const label = el("span", "model-option-name", name);
-        if (tag) label.appendChild(el("span", "model-tag", " " + tag));
-        b.append(label);
-        b.insertAdjacentHTML("beforeend", '<svg class="model-check" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">'
-          + '<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>');
-        const li = el("li");
-        li.appendChild(b);
-        return li;
+        return makeModelBtn(name, tag || null, m === models.chosen, { model: m });
       }));
     }
   }
@@ -253,53 +237,50 @@
     const fam = agyFamily(models.chosen);
     const ids = (models.agyList || []);
     const target = ids.find((m) => agyFamily(m) === fam && agyEffort(m) === effort);
-    if (target && target !== models.chosen) choose(target);
+    if (target && target !== models.chosen) {
+      models.chosen = target;
+      showChoice();
+      renderList();
+      request("/api/me/preferences", { method: "POST", body: JSON.stringify({ preferred_model: target }) }).catch(() => {});
+    }
+    closeEffortSub();
   }
+
+  function openEffortSub() { if (effortSub) { syncEffortUI(); effortSub.hidden = false; } }
+  function closeEffortSub() { if (effortSub) effortSub.hidden = true; }
 
   function open() {
     menu.hidden = false;
     pill.setAttribute("aria-expanded", "true");
-    search.value = "";
     renderList();
     loadModels();
-    search.focus();
   }
 
   function close() {
     if (menu.hidden) return;
     menu.hidden = true;
+    closeEffortSub();
     pill.setAttribute("aria-expanded", "false");
   }
 
   if (pill && menu) {
     pill.addEventListener("click", () => (menu.hidden ? open() : close()));
-    search.addEventListener("input", renderList);
-    search.addEventListener("keydown", (e) => {
-      const first = list.querySelector(".model-option");
-      if (e.key === "Enter") { e.preventDefault(); if (first) first.click(); }
-      if (e.key === "ArrowDown" && first) { e.preventDefault(); first.focus(); }
-    });
     list.addEventListener("click", (e) => {
       const b = e.target.closest(".model-option");
       if (!b) return;
       if (b.dataset.family) chooseFamily(b.dataset.family);
       else if (b.dataset.model) choose(b.dataset.model);
     });
-    list.addEventListener("keydown", (e) => {
-      const opts = [...list.querySelectorAll(".model-option")];
-      const i = opts.indexOf(document.activeElement);
-      if (e.key === "ArrowDown" && i < opts.length - 1) { e.preventDefault(); opts[i + 1].focus(); }
-      if (e.key === "ArrowUp") { e.preventDefault(); (i > 0 ? opts[i - 1] : search).focus(); }
-    });
-    autoBtn.addEventListener("click", () => {
+    if (autoBtn) autoBtn.addEventListener("click", () => {
       choose(models.chosen ? "" : (activeFallback() || activeList()[0] || ""));
     });
-    if (effortBtns) {
-      effortBtns.addEventListener("click", (e) => {
-        const btn = e.target.closest("[data-effort]");
-        if (btn) chooseEffort(btn.dataset.effort);
-      });
-    }
+    if (effortTrigger) effortTrigger.addEventListener("click", () => {
+      effortSub && !effortSub.hidden ? closeEffortSub() : openEffortSub();
+    });
+    if (effortSub) effortSub.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-effort]");
+      if (btn) chooseEffort(btn.dataset.effort);
+    });
     menu.addEventListener("keydown", (e) => {
       if (e.key === "Escape") { e.preventDefault(); close(); pill.focus(); }
     });
