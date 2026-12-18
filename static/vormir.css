@@ -496,6 +496,36 @@ html.vx .model-option .model-spark { color: var(--vx-ember); }
 html.vx .model-option .model-pearl { width: 6px; height: 6px; flex: none; border-radius: 50%; background: rgb(255 255 255 / .3); box-shadow: none; }
 html.vx .model-option[aria-selected="true"] .model-pearl { background: var(--vx-ember); }
 
+/* effort badge on the pill (like Claude Code's "Opus 5.5 High") */
+html.vx .model-pill-effort {
+  color: var(--vx-faint); font-size: 11px; font-weight: 400;
+}
+html.vx .model-pill-effort::before { content: "·"; margin: 0 1px; }
+
+/* effort row inside the model menu */
+html.vx .model-effort-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 8px 4px; margin-top: 2px;
+  border-top: 1px solid var(--vx-line);
+}
+html.vx .model-effort-label {
+  flex: none; color: var(--vx-faint); font: 500 11.5px/1 var(--vx-font); white-space: nowrap;
+}
+html.vx .model-effort-btns {
+  display: flex; gap: 2px; flex: 1; min-width: 0;
+}
+html.vx .model-effort-btns button {
+  flex: 1; padding: 4px 0; border: 0; border-radius: 5px;
+  background: none; color: var(--vx-faint);
+  font: 500 11px/1.1 var(--vx-font); cursor: pointer;
+  transition: color .12s, background .12s;
+}
+html.vx .model-effort-btns button:hover { color: #fff; background: rgb(255 255 255 / .07); }
+html.vx .model-effort-btns button[aria-checked="true"] {
+  color: #fff; background: rgb(255 255 255 / .12);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .15);
+}
+
 /* ------------------------------------------------------------------ 6. the Browser connector's panel */
 html.vx .vx-br-resize {
   display: none; position: absolute; top: 0; bottom: 0; width: 5px; cursor: col-resize;

@@ -49,6 +49,40 @@
     return SPARE[h % SPARE.length];
   }
 
+  /* --- AGY (AntiGravity CLI) model family helpers ---------------------- */
+  const AGY_EFFORTS = ["low", "medium", "high", "xhigh"];
+  const EFFORT_LABELS = { low: "Low", medium: "Medium", high: "High", xhigh: "xHigh" };
+
+  /* "gemini-4-hydrogen-high" → "gemini-4-hydrogen"; "gemini-helium" stays. */
+  function agyFamily(id) {
+    const s = clean(id);
+    const tail = s.split("-").pop();
+    return AGY_EFFORTS.includes(tail) ? s.slice(0, -(tail.length + 1)) : s;
+  }
+
+  /* "gemini-4-hydrogen-high" → "high"; "gemini-helium" → null. */
+  function agyEffort(id) {
+    const tail = clean(id).split("-").pop();
+    return AGY_EFFORTS.includes(tail) ? tail : null;
+  }
+
+  /* Combine family + effort: "gemini-4-hydrogen" + "xhigh" → "gemini-4-hydrogen-xhigh". */
+  function agyCompose(family, effort) { return family + "-" + effort; }
+
+  /* A display name for a family, falling back to a cleaned-up id. */
+  function agyFamilyName(family) {
+    const f = clean(family);
+    const words = f.split("-").filter(Boolean)
+      .map((w) => (/^\d/.test(w) ? w : w[0].toUpperCase() + w.slice(1)));
+    return words.join(" ") || f;
+  }
+
   window.stellarModelName = modelName;
   window.stellarModelId = clean;
+  window.stellarAgyFamily = agyFamily;
+  window.stellarAgyEffort = agyEffort;
+  window.stellarAgyCompose = agyCompose;
+  window.stellarAgyFamilyName = agyFamilyName;
+  window.stellarAgyEfforts = AGY_EFFORTS;
+  window.stellarAgyEffortLabel = (e) => EFFORT_LABELS[e] || e;
 })();

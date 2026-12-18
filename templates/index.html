@@ -275,6 +275,7 @@
                 <path d="M18.5 15.5l.7 2.3 2.3.7-2.3.7-.7 2.3-.7-2.3-2.3-.7 2.3-.7z" fill="currentColor"/>
               </svg>
               <span id="model-pill-name">Auto</span>
+              <span id="model-pill-effort" class="model-pill-effort" hidden></span>
               <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
                 <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
@@ -293,6 +294,15 @@
                 <span class="switch" aria-hidden="true"></span>
               </button>
               <ul id="model-list" class="model-list" role="listbox" aria-label="Models"></ul>
+              <div id="model-effort-row" class="model-effort-row" hidden>
+                <span class="model-effort-label">Effort</span>
+                <div class="model-effort-btns" id="model-effort-btns" role="radiogroup" aria-label="Reasoning effort">
+                  <button type="button" role="radio" data-effort="low" aria-checked="false">Low</button>
+                  <button type="button" role="radio" data-effort="medium" aria-checked="false">Medium</button>
+                  <button type="button" role="radio" data-effort="high" aria-checked="true">High</button>
+                  <button type="button" role="radio" data-effort="xhigh" aria-checked="false">xHigh</button>
+                </div>
+              </div>
             </div>
           </div>
           {# Plan, Develop or Chat for this chat (main.js's modes, vormir.js). #}

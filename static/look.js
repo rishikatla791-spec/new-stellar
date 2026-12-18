@@ -62,52 +62,145 @@
   /* --- the model menu, opened by the composer's star -------------------- */
   const pill = document.getElementById("model-pill");
   const pillName = document.getElementById("model-pill-name");
+  const pillEffort = document.getElementById("model-pill-effort");
   const menu = document.getElementById("model-menu");
   const search = document.getElementById("model-search");
   const autoBtn = document.getElementById("model-auto");
   const autoNote = document.getElementById("model-auto-note");
   const list = document.getElementById("model-list");
-  const models = { list: null, fallback: "", chosen: "" };
+  const effortRow = document.getElementById("model-effort-row");
+  const effortBtns = document.getElementById("model-effort-btns");
+
+  const agyFamily = window.stellarAgyFamily || ((id) => id);
+  const agyEffort = window.stellarAgyEffort || (() => null);
+  const agyCompose = window.stellarAgyCompose || ((f, e) => f + "-" + e);
+  const agyFamilyName = window.stellarAgyFamilyName || ((f) => f);
+  const agyEffortLabel = window.stellarAgyEffortLabel || ((e) => e);
+
+  const models = {
+    list: null, fallback: "", chosen: "",
+    provider: "gemini", agyList: null, agyDefault: "", agyAvailable: false,
+  };
+
+  function isAgy() { return models.provider === "agy" && models.agyAvailable; }
+
+  function activeList() { return isAgy() ? (models.agyList || []) : (models.list || []); }
+  function activeFallback() { return isAgy() ? models.agyDefault : models.fallback; }
 
   function showChoice() {
     if (!pill) return;
-    const name = models.chosen ? modelName(models.chosen)[0] : "Auto";
+    const chosen = models.chosen;
+    if (!chosen) {
+      pillName.textContent = "Auto";
+      if (pillEffort) pillEffort.hidden = true;
+      pill.title = "Model: Auto picks one per message";
+      pill.classList.add("is-auto");
+      return;
+    }
+    pill.classList.remove("is-auto");
+    const name = modelName(chosen)[0];
     pillName.textContent = name;
-    pill.title = models.chosen ? `Model: ${name} (${models.chosen})` : "Model: Auto picks one per message";
-    pill.classList.toggle("is-auto", !models.chosen);
+    const effort = isAgy() ? agyEffort(chosen) : null;
+    if (pillEffort) {
+      if (effort) {
+        pillEffort.textContent = agyEffortLabel(effort);
+        pillEffort.hidden = false;
+      } else {
+        pillEffort.hidden = true;
+      }
+    }
+    pill.title = effort
+      ? `Model: ${name} · ${agyEffortLabel(effort)} (${chosen})`
+      : `Model: ${name} (${chosen})`;
   }
 
   function note(text) {
     list.replaceChildren(el("li", "model-empty", text));
   }
 
+  /* Group AGY models by family (strip effort suffix). Returns Map<family, model[]>. */
+  function groupByFamily(ids) {
+    const map = new Map();
+    for (const id of ids) {
+      const fam = agyFamily(id);
+      if (!map.has(fam)) map.set(fam, []);
+      map.get(fam).push(id);
+    }
+    return map;
+  }
+
+  function syncEffortBtns() {
+    if (!effortBtns) return;
+    const effort = models.chosen ? (agyEffort(models.chosen) || "high") : "high";
+    for (const btn of effortBtns.querySelectorAll("[data-effort]")) {
+      btn.setAttribute("aria-checked", String(btn.dataset.effort === effort));
+    }
+  }
+
   function renderList() {
     const q = search.value.trim().toLowerCase();
+    const agy = isAgy();
     autoBtn.setAttribute("aria-checked", String(!models.chosen));
-    autoNote.textContent = models.fallback ? modelName(models.fallback)[0] : "";
-    if (!models.list) { list.replaceChildren(waiting("li", "model-empty")); return; }
-    autoNote.title = models.fallback || "";
-    const shown = models.list.filter((m) => !q || m.toLowerCase().includes(q)
-      || modelName(m).join(" ").toLowerCase().includes(q));
-    if (!shown.length) return note("No model matches.");
-    list.replaceChildren(...shown.map((m) => {
-      const [name, tag] = modelName(m);
-      const b = el("button", "model-option");
-      b.type = "button";
-      b.setAttribute("role", "option");
-      b.setAttribute("aria-selected", String(m === models.chosen));
-      b.dataset.model = m;
-      b.title = m;                                   // the real model, one hover away
-      b.appendChild(el("span", "model-pearl"));      // the identity's pearl (no star shapes)
-      const label = el("span", "model-option-name", name);
-      if (tag) label.appendChild(el("span", "model-tag", " " + tag));
-      b.append(label);
-      b.insertAdjacentHTML("beforeend", '<svg class="model-check" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">'
-        + '<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>');
-      const li = el("li");
-      li.appendChild(b);
-      return li;
-    }));
+    autoNote.textContent = activeFallback() ? modelName(activeFallback())[0] : "";
+    autoNote.title = activeFallback() || "";
+
+    const all = activeList();
+    if (!all) { list.replaceChildren(waiting("li", "model-empty")); return; }
+
+    if (effortRow) effortRow.hidden = !agy;
+
+    if (agy) {
+      const families = groupByFamily(all);
+      const chosenFam = models.chosen ? agyFamily(models.chosen) : "";
+      const entries = [...families.entries()].filter(([fam]) =>
+        !q || fam.toLowerCase().includes(q) || agyFamilyName(fam).toLowerCase().includes(q)
+        || families.get(fam).some((m) => modelName(m).join(" ").toLowerCase().includes(q)));
+      if (!entries.length) return note("No model matches.");
+      list.replaceChildren(...entries.map(([fam, ids]) => {
+        const displayName = agyFamilyName(fam);
+        const cosmicName = modelName(ids[0])[0];
+        const b = el("button", "model-option");
+        b.type = "button";
+        b.setAttribute("role", "option");
+        b.setAttribute("aria-selected", String(fam === chosenFam));
+        b.dataset.family = fam;
+        b.title = fam;
+        b.appendChild(el("span", "model-pearl"));
+        const label = el("span", "model-option-name", displayName);
+        if (cosmicName && cosmicName !== displayName) {
+          label.appendChild(el("span", "model-tag", " " + cosmicName));
+        }
+        b.append(label);
+        b.insertAdjacentHTML("beforeend", '<svg class="model-check" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">'
+          + '<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+        const li = el("li");
+        li.appendChild(b);
+        return li;
+      }));
+      syncEffortBtns();
+    } else {
+      const shown = all.filter((m) => !q || m.toLowerCase().includes(q)
+        || modelName(m).join(" ").toLowerCase().includes(q));
+      if (!shown.length) return note("No model matches.");
+      list.replaceChildren(...shown.map((m) => {
+        const [name, tag] = modelName(m);
+        const b = el("button", "model-option");
+        b.type = "button";
+        b.setAttribute("role", "option");
+        b.setAttribute("aria-selected", String(m === models.chosen));
+        b.dataset.model = m;
+        b.title = m;
+        b.appendChild(el("span", "model-pearl"));
+        const label = el("span", "model-option-name", name);
+        if (tag) label.appendChild(el("span", "model-tag", " " + tag));
+        b.append(label);
+        b.insertAdjacentHTML("beforeend", '<svg class="model-check" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">'
+          + '<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+        const li = el("li");
+        li.appendChild(b);
+        return li;
+      }));
+    }
   }
 
   async function loadModels() {
@@ -117,6 +210,10 @@
       models.list = me.models || [];
       models.fallback = me.default_model || "";
       models.chosen = me.preferred_model || "";
+      models.provider = me.preferred_provider || "gemini";
+      models.agyList = me.agy_models || null;
+      models.agyDefault = me.agy_default_model || "";
+      models.agyAvailable = !!me.agy_available;
     } catch (err) {
       models.list = [];
       note("Couldn't load models: " + err.message);
@@ -142,6 +239,23 @@
     }
   }
 
+  function chooseFamily(family) {
+    const effort = models.chosen ? (agyEffort(models.chosen) || "high") : "high";
+    const ids = (models.agyList || []);
+    const target = ids.find((m) => agyFamily(m) === family && agyEffort(m) === effort)
+      || ids.find((m) => agyFamily(m) === family)
+      || family;
+    choose(target);
+  }
+
+  function chooseEffort(effort) {
+    if (!models.chosen) return;
+    const fam = agyFamily(models.chosen);
+    const ids = (models.agyList || []);
+    const target = ids.find((m) => agyFamily(m) === fam && agyEffort(m) === effort);
+    if (target && target !== models.chosen) choose(target);
+  }
+
   function open() {
     menu.hidden = false;
     pill.setAttribute("aria-expanded", "true");
@@ -162,12 +276,14 @@
     search.addEventListener("input", renderList);
     search.addEventListener("keydown", (e) => {
       const first = list.querySelector(".model-option");
-      if (e.key === "Enter") { e.preventDefault(); if (first) choose(first.dataset.model); }
+      if (e.key === "Enter") { e.preventDefault(); if (first) first.click(); }
       if (e.key === "ArrowDown" && first) { e.preventDefault(); first.focus(); }
     });
     list.addEventListener("click", (e) => {
       const b = e.target.closest(".model-option");
-      if (b) choose(b.dataset.model);
+      if (!b) return;
+      if (b.dataset.family) chooseFamily(b.dataset.family);
+      else if (b.dataset.model) choose(b.dataset.model);
     });
     list.addEventListener("keydown", (e) => {
       const opts = [...list.querySelectorAll(".model-option")];
@@ -176,9 +292,14 @@
       if (e.key === "ArrowUp") { e.preventDefault(); (i > 0 ? opts[i - 1] : search).focus(); }
     });
     autoBtn.addEventListener("click", () => {
-      // On: the server's default. Off: that same model, chosen by name.
-      choose(models.chosen ? "" : (models.fallback || (models.list || [])[0] || ""));
+      choose(models.chosen ? "" : (activeFallback() || activeList()[0] || ""));
     });
+    if (effortBtns) {
+      effortBtns.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-effort]");
+        if (btn) chooseEffort(btn.dataset.effort);
+      });
+    }
     menu.addEventListener("keydown", (e) => {
       if (e.key === "Escape") { e.preventDefault(); close(); pill.focus(); }
     });
@@ -197,11 +318,15 @@
   }
   if (userName) {
     initials();
-    // Settings can rename the account; main.js rewrites this span when it does.
     new MutationObserver(initials).observe(userName, { childList: true, characterData: true, subtree: true });
   }
 
-  request("/api/me").then((me) => { models.chosen = me.preferred_model || ""; showChoice(); }).catch(() => {});
+  request("/api/me").then((me) => {
+    models.chosen = me.preferred_model || "";
+    models.provider = me.preferred_provider || "gemini";
+    models.agyAvailable = !!me.agy_available;
+    showChoice();
+  }).catch(() => {});
 
   const navSettings = document.getElementById("nav-settings");
   if (navSettings) {
