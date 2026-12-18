@@ -185,6 +185,9 @@ def build_app():
         A._start_session(user)
         return redirect("/")
 
+    # The app runs from the project folder: a changed template shows on the next page load.
+    flask_app.config["TEMPLATES_AUTO_RELOAD"] = True
+    flask_app.jinja_env.auto_reload = True
     return flask_app
 
 
