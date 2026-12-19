@@ -1,17 +1,17 @@
 [Unit]
-Description=Stellar isolated preview gateway
+Description=Vormir isolated preview gateway
 After=network.target docker.service
 Requires=docker.service
 
 [Service]
 Type=simple
-User=stellar
-Group=stellar
+User=vormir
+Group=vormir
 SupplementaryGroups=docker
-WorkingDirectory=/opt/stellar
-EnvironmentFile=/opt/stellar/keys.env
+WorkingDirectory=/opt/vormir
+EnvironmentFile=/opt/vormir/keys.env
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/opt/stellar/.venv/bin/python -m deploy.preview.gateway
+ExecStart=/opt/vormir/.venv/bin/python -m deploy.preview.gateway
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

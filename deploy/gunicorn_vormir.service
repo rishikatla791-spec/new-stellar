@@ -1,5 +1,5 @@
 [Unit]
-Description=Stellar (Gunicorn)
+Description=Vormir (Gunicorn)
 # Redis carries stream buffers, cancellation and the generation claim, and
 # Docker runs every sandbox and deployed app. Starting before either is up
 # means a crash loop on boot.
@@ -12,7 +12,7 @@ Environment=PYTHONUNBUFFERED=1
 # The domain must match nginx's server_name: CHANGE example.com. Without
 # it the app treats this as a local install and hands out
 # <name>.localhost links for deployed apps.
-Environment=STELLAR_DOMAIN=example.com
+Environment=VORMIR_DOMAIN=example.com
 
 # nginx terminates TLS, so the session cookie should never travel in the
 # clear. Off by default so local http development keeps working; on here.
@@ -25,10 +25,10 @@ Environment=TRUST_PROXY=1
 # Careful: values in keys.env (EnvironmentFile, below) OVERRIDE the lines
 # above. A line like "SESSION_COOKIE_SECURE=" left blank in keys.env would
 # switch secure cookies off. keys.env.example keeps these lines commented
-# out for that reason, and verify_env.py fails if STELLAR_DOMAIN is set
+# out for that reason, and verify_env.py fails if VORMIR_DOMAIN is set
 # without SESSION_COOKIE_SECURE=1.
 
-User=stellaradmin
+User=vormiradmin
 Group=www-data
 
 # Talking to the Docker daemon needs membership of the docker group.
@@ -38,18 +38,18 @@ Group=www-data
 # "Docker is not reachable".
 SupplementaryGroups=docker
 
-WorkingDirectory=/home/stellaradmin/my_app
+WorkingDirectory=/home/vormiradmin/my_app
 
 # The leading dash makes a missing file non-fatal. Without it systemd
 # refuses to start the unit at all and says only "failed", whereas the app
 # itself fails with a message naming exactly which setting is absent.
-EnvironmentFile=-/home/stellaradmin/my_app/keys.env
+EnvironmentFile=-/home/vormiradmin/my_app/keys.env
 
 # Apply the schema once, before any worker starts. Every worker would do it
 # anyway, one at a time under a file lock, but doing it here means an
 # upgrade that fails stops the service with the reason in the journal,
 # instead of four workers each failing in turn.
-ExecStartPre=/home/stellaradmin/my_app/.venv/bin/flask --app app:create_app init-db
+ExecStartPre=/home/vormiradmin/my_app/.venv/bin/flask --app app:create_app init-db
 
 # gthread, not the default sync worker: a turn holds its connection open
 # for minutes while tokens stream, and sync workers block on that.
@@ -57,9 +57,9 @@ ExecStartPre=/home/stellaradmin/my_app/.venv/bin/flask --app app:create_app init
 # No --preload: the app starts background threads in its factory, and fork
 # does not carry threads into the children, so preloading would leave
 # every worker without its cancellation listener and scheduler.
-ExecStart=/home/stellaradmin/my_app/.venv/bin/gunicorn \
+ExecStart=/home/vormiradmin/my_app/.venv/bin/gunicorn \
     -k gthread --workers 4 --threads 25 --timeout 3600 \
-    --bind unix:/home/stellaradmin/my_app/stellar.sock -m 007 \
+    --bind unix:/home/vormiradmin/my_app/vormir.sock -m 007 \
     --access-logfile - --error-logfile - \
     "app:create_app()"
 

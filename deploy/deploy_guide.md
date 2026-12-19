@@ -1,10 +1,10 @@
-# Deploying Stellar
+# Deploying Vormir
 
 For an Ubuntu 22.04 or 24.04 server, behind nginx, run by systemd, with a
 wildcard certificate so the agent can host apps on subdomains.
 
 Replace `example.com` with your own domain everywhere, and
-`stellaradmin` with your own user. The two must be consistent across
+`vormiradmin` with your own user. The two must be consistent across
 nginx, systemd and `keys.env`; most deployment failures are one of them
 disagreeing with the others.
 
@@ -19,19 +19,19 @@ the test suite, because the suite runs in a single interpreter.
 Gunicorn is Linux only. On Windows, use WSL:
 
 ```bash
-wsl -d Ubuntu -- bash /mnt/c/Users/<you>/Downloads/stellar/deploy/four_worker_test.sh
+wsl -d Ubuntu -- bash /mnt/c/Users/<you>/Downloads/vormir/deploy/four_worker_test.sh
 ```
 
 One-time setup inside the distro, no root needed:
 
 ```bash
-uv venv --python 3.12 ~/stellar-linux-venv
-uv pip sync -p ~/stellar-linux-venv/bin/python requirements.lock
+uv venv --python 3.12 ~/vormir-linux-venv
+uv pip sync -p ~/vormir-linux-venv/bin/python requirements.lock
 ```
 
 Redis must be reachable at `127.0.0.1:6379`, and it has a password, so
 give the script its URL with database 5:
-`STELLAR_TEST_REDIS='redis://:PASSWORD@127.0.0.1:6379/5'`. The script uses
+`VORMIR_TEST_REDIS='redis://:PASSWORD@127.0.0.1:6379/5'`. The script uses
 a throwaway database, Redis db 5 and folders of its own, so your real data
 is untouched. Stop the workers afterwards with
 `pkill -f 'gunicorn.*app:create_app'`.
@@ -77,8 +77,8 @@ echo "REDIS_URL=redis://:$REDIS_PASS@127.0.0.1:6379/0"   # goes into keys.env in
 ## 2. The application user and its Docker access
 
 ```bash
-sudo adduser --disabled-password --gecos "" stellaradmin
-sudo usermod -aG docker stellaradmin
+sudo adduser --disabled-password --gecos "" vormiradmin
+sudo usermod -aG docker vormiradmin
 ```
 
 The `docker` group is not optional. The agent's sandbox and every deployed
@@ -92,7 +92,7 @@ current Ubuntu a new home is `0750`, which nginx cannot enter, and the
 symptom is a 502 with "permission denied" in the error log:
 
 ```bash
-sudo chmod o+x /home/stellaradmin
+sudo chmod o+x /home/vormiradmin
 ```
 
 ---
@@ -100,8 +100,8 @@ sudo chmod o+x /home/stellaradmin
 ## 3. The code and its environment
 
 ```bash
-sudo -u stellaradmin -i
-git clone https://github.com/rishikatla791-spec/new-stellar.git my_app
+sudo -u vormiradmin -i
+git clone https://github.com/rishikatla791-spec/vormir.git my_app
 cd my_app
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.lock
@@ -129,14 +129,14 @@ The minimum for the app to start at all:
 | `FLASK_SECRET_KEY` | Signs session cookies. Generate with `python3 -c "import secrets; print(secrets.token_hex(32))"`. If it changes, everyone is logged out. |
 | `PRIMARY_API_KEY` | At least one Gemini key, or no turn can run. |
 | `REDIS_URL` | `redis://:<password>@127.0.0.1:6379/0`, with the password from step 1 |
-| `STELLAR_DOMAIN` | Your domain. Must match nginx's `server_name`. The systemd unit sets it; keys.env may instead. |
+| `VORMIR_DOMAIN` | Your domain. Must match nginx's `server_name`. The systemd unit sets it; keys.env may instead. |
 | `ADMIN_EMAILS` | Optional. Addresses that become administrators when they sign in with Google (see step 8). |
 
-Leaving `STELLAR_DOMAIN` unset is the quiet failure to watch for. The app
+Leaving `VORMIR_DOMAIN` unset is the quiet failure to watch for. The app
 then treats the server as a local install, so deployments still succeed
 but the links it hands out are `<name>.localhost` addresses that work on
 no one else's machine. `verify_env.py` reads only keys.env, so it calls the
-install local unless `STELLAR_DOMAIN` is set there; setting it in keys.env
+install local unless `VORMIR_DOMAIN` is set there; setting it in keys.env
 as well as the unit keeps the two from disagreeing.
 
 Then build the sandbox image:
@@ -149,7 +149,7 @@ This is a required step, not an optimisation. The first `lab_execute` with
 no image raises `ImageNotFound`, and nothing else builds it. The sandbox
 networks are created by the app on first use, with bridges named `stl-...`
 and addresses from `10.213.0.0/16`. If your server's own network uses that
-range, set `STELLAR_SANDBOX_POOL` in keys.env to an unused /16.
+range, set `VORMIR_SANDBOX_POOL` in keys.env to an unused /16.
 
 Check the whole environment before going further:
 
@@ -178,9 +178,9 @@ TXT records certbot prints, wait for them to propagate, then continue.
 
 ```bash
 sudo mkdir -p /etc/nginx/snippets
-sudo cp deploy/stellar_proxy_snippet.conf /etc/nginx/snippets/stellar_proxy.conf
-sudo cp deploy/nginx_stellar.conf /etc/nginx/sites-available/stellar
-sudo ln -sf /etc/nginx/sites-available/stellar /etc/nginx/sites-enabled/
+sudo cp deploy/vormir_proxy_snippet.conf /etc/nginx/snippets/vormir_proxy.conf
+sudo cp deploy/nginx_vormir.conf /etc/nginx/sites-available/vormir
+sudo ln -sf /etc/nginx/sites-available/vormir /etc/nginx/sites-enabled/
 sudo rm -f /etc/nginx/sites-enabled/default
 sudo nginx -t && sudo systemctl reload nginx
 ```
@@ -197,13 +197,13 @@ loaded their page and then failed to load any stylesheet or script.
 The two server blocks differ on purpose in their timeouts. The main site
 allows an hour, because a reply can stream that long; deployed apps get two
 minutes and at most 20 connections each, so one slow app cannot hold the
-workers Stellar needs. The app enforces its own limits as well.
+workers Vormir needs. The app enforces its own limits as well.
 
 Security headers: nginx adds HSTS. The app sets the rest itself on its own
-pages: a Content-Security-Policy that allows only Stellar's own files,
+pages: a Content-Security-Policy that allows only Vormir's own files,
 `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and a strict
 referrer policy. While Gunicorn is down or restarting, nginx shows
-`deploy/errors/stellar-down.html` instead of a bare 502; nginx reads it
+`deploy/errors/vormir-down.html` instead of a bare 502; nginx reads it
 from the project folder, which the `chmod o+x` in step 2 makes reachable.
 
 ---
@@ -211,11 +211,11 @@ from the project folder, which the `chmod o+x` in step 2 makes reachable.
 ## 7. systemd
 
 ```bash
-sudo cp deploy/gunicorn_stellar.service /etc/systemd/system/stellar.service
-sudo nano /etc/systemd/system/stellar.service     # user, paths, domain
+sudo cp deploy/gunicorn_vormir.service /etc/systemd/system/vormir.service
+sudo nano /etc/systemd/system/vormir.service     # user, paths, domain
 sudo systemctl daemon-reload
-sudo systemctl enable --now stellar
-sudo systemctl status stellar
+sudo systemctl enable --now vormir
+sudo systemctl status vormir
 ```
 
 The unit waits for Redis and Docker, grants the docker group, sets
@@ -224,21 +224,21 @@ missing `keys.env` so that the failure comes from the app with a message
 naming the missing setting, rather than from systemd saying only "failed".
 Before the workers start it runs `flask init-db`, so a schema upgrade
 happens once, and one that fails stops the service with the reason in
-`journalctl -u stellar` rather than in four workers' logs.
+`journalctl -u vormir` rather than in four workers' logs.
 
 Then the sandbox firewall rules. Sandboxes reach the internet by design;
 without these rules they also reach the host's own services, other
 machines on the private network and the cloud metadata service:
 
 ```bash
-sudo cp deploy/stellar-sandbox-egress.service /etc/systemd/system/
-sudo nano /etc/systemd/system/stellar-sandbox-egress.service   # paths
+sudo cp deploy/vormir-sandbox-egress.service /etc/systemd/system/
+sudo nano /etc/systemd/system/vormir-sandbox-egress.service   # paths
 sudo systemctl daemon-reload
-sudo systemctl enable --now stellar-sandbox-egress
+sudo systemctl enable --now vormir-sandbox-egress
 sudo deploy/sandbox_egress.sh --status
 ```
 
-The rules match only interfaces named `stl-*`, the bridges Stellar creates,
+The rules match only interfaces named `stl-*`, the bridges Vormir creates,
 so other containers on the machine are untouched. They were checked on
 Docker Desktop's Linux VM (kernel 6.6, iptables 1.8.9 nf_tables, Docker
 29.8): from a sandbox network the host, `host.docker.internal`, a private
@@ -255,10 +255,10 @@ rules cannot hand out instance credentials.
 signed-in user approves the code it prints. It is a separate service:
 
 ```bash
-sudo cp deploy/stellar-ssh.service /etc/systemd/system/
-sudo nano /etc/systemd/system/stellar-ssh.service     # user, paths
+sudo cp deploy/vormir-ssh.service /etc/systemd/system/
+sudo nano /etc/systemd/system/vormir-ssh.service     # user, paths
 sudo systemctl daemon-reload
-sudo systemctl enable --now stellar-ssh
+sudo systemctl enable --now vormir-ssh
 sudo ufw allow 2222/tcp
 ```
 
@@ -277,7 +277,7 @@ The gateway also caps sessions per address and new connections per minute.
 Behind Cloudflare's proxy (an orange-cloud record), SSH cannot reach the
 server: the proxy carries web traffic only. Point a "DNS only" record such
 as `ssh.example.com` at the server, or use its IP, and set
-`STELLAR_SSH_PUBLIC_HOST` to it in keys.env so Settings shows the right
+`VORMIR_SSH_PUBLIC_HOST` to it in keys.env so Settings shows the right
 command.
 
 ### Backups
@@ -287,11 +287,11 @@ online backup, which copies a consistent snapshot while the workers are
 writing (copying the file with `cp` can catch it mid-write):
 
 ```bash
-sudo cp deploy/stellar-backup.service deploy/stellar-backup.timer /etc/systemd/system/
+sudo cp deploy/vormir-backup.service deploy/vormir-backup.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now stellar-backup.timer
-sudo systemctl start stellar-backup      # one now, to see it work
-ls -l /home/stellaradmin/my_app/backups/
+sudo systemctl enable --now vormir-backup.timer
+sudo systemctl start vormir-backup      # one now, to see it work
+ls -l /home/vormiradmin/my_app/backups/
 ```
 
 Each run checks the copy opens and passes an integrity check, and keeps two
@@ -303,10 +303,10 @@ separately: it is every secret) and the `uploads/`, `outputs/` and
 Practise a restore before you need one:
 
 ```bash
-sudo systemctl stop stellar
-cp backups/stellar-YYYYMMDD-HHMMSS.db stellar_local.db
-rm -f stellar_local.db-wal stellar_local.db-shm
-sudo systemctl start stellar          # init-db brings an older copy up to date
+sudo systemctl stop vormir
+cp backups/vormir-YYYYMMDD-HHMMSS.db vormir_local.db
+rm -f vormir_local.db-wal vormir_local.db-shm
+sudo systemctl start vormir          # init-db brings an older copy up to date
 ```
 
 ---
@@ -316,7 +316,7 @@ sudo systemctl start stellar          # init-db brings an older copy up to date
 ```bash
 curl -fsS https://example.com/healthz            # {"status": "ok"}
 curl -fsS https://example.com/readyz             # Redis and the database ready
-sudo journalctl -u stellar -n 50 --no-pager
+sudo journalctl -u vormir -n 50 --no-pager
 ```
 
 Then make yourself the administrator. Signing up never grants that, not
@@ -334,9 +334,9 @@ still on somewhere.
 
 ---
 
-### If Stellar itself runs inside a container
+### If Vormir itself runs inside a container
 
-This guide runs Stellar directly on the server. If you put it inside a
+This guide runs Vormir directly on the server. If you put it inside a
 Docker container instead, it cannot create sandboxes: it reaches Docker
 through `/var/run/docker.sock`, which a container only has if it was
 created with it, so the Terminal, running code and building websites all
@@ -361,12 +361,12 @@ sudo bash deploy/docker_access.sh CONTAINER           # make the change
 4. A `before_request` hook reads that header, looks the subdomain up, and
    proxies the request on to the container.
 5. Session cookies for the main site are stripped on the way in, so a
-   deployed app never sees a visitor's Stellar session.
+   deployed app never sees a visitor's Vormir session.
 
-Several things stop a deployed app reaching into Stellar: Stellar's forms
+Several things stop a deployed app reaching into Vormir: Vormir's forms
 and API require a CSRF token, an app's `Set-Cookie` headers lose any
 `Domain` attribute, the production session cookie is `__Host-` prefixed,
-and Stellar's pages refuse to be framed. Still, apps live on a subdomain of
+and Vormir's pages refuse to be framed. Still, apps live on a subdomain of
 the authenticated site, and a separate domain for them is the complete
 fix. Do not host apps you would not run yourself. `docs/notes/07-audit.md`
 records this and the other known gaps.
@@ -374,13 +374,13 @@ records this and the other known gaps.
 ## 10. Upgrading
 
 ```bash
-sudo -u stellaradmin -i
+sudo -u vormiradmin -i
 cd my_app
 .venv/bin/python deploy/backup_db.py --check     # a backup first, always
 git pull
 .venv/bin/pip install -r requirements.lock
 exit
-sudo systemctl restart stellar stellar-ssh       # init-db applies any schema change first
+sudo systemctl restart vormir vormir-ssh       # init-db applies any schema change first
 ```
 
 ## 11. The landing pages on Vercel
@@ -412,7 +412,7 @@ or its stylesheets link to is missing, or a link into the app is left.
 Deploy each folder as its own Vercel project, either way:
 
 - From GitHub (redeploys on every push): on vercel.com, Add New, Project,
-  import `new-stellar`. Root Directory: `deploy/vercel/petrova`. Framework
+  import `vormir`. Root Directory: `deploy/vercel/petrova`. Framework
   preset: Other. Leave the build command and output directory empty.
   Deploy. Then Add New, Project again, the same repository, Root
   Directory `deploy/vercel/cosmos`.
@@ -461,14 +461,14 @@ its **front**. `deploy/relay.py` is both ends:
 
     visitor -> main Stellar's proxy -> front (relay.py front, :5000)
             -> WebSocket over HTTPS -> Cloudflare quick tunnel -> runner
-            -> Stellar on the runner (127.0.0.1:5000) -> Docker
+            -> Vormir on the runner (127.0.0.1:5000) -> Docker
 
 - The runner opens a Cloudflare quick tunnel (no account, no DNS change,
   nothing opened on its network) and tells the front where it is every 30
   seconds. Every request then travels to it as one exchange over a pooled
   WebSocket; replies stream, so chat streams and terminals stay live.
 - Everything is signed with `RELAY_SECRET`, which must be the same in both
-  keys.env files. The runner forwards only to its own Stellar.
+  keys.env files. The runner forwards only to its own Vormir.
 - Moving in: the first time the runner finds the front in relay mode, it
   downloads the front's data (database, keys.env, encryption and push keys,
   uploads, outputs, projects) through the signed `/__relay/export`, keeps
@@ -480,11 +480,11 @@ its **front**. `deploy/relay.py` is both ends:
   scheduled tasks, so nothing runs twice. `RELAY_FALLBACK=full` serves the
   whole site from the front's (older) copy instead.
 - Deployed apps: main Stellar answers every subdomain of its domain
-  itself, so an app's link is `https://new-stellar.example.com/a/<name>/`. The
+  itself, so an app's link is `https://vormir.example.com/a/<name>/`. The
   runner opens a quick tunnel for each running app and keeps its address in
   Redis; `/a/<name>/` wakes the app if it sleeps and redirects there. Apps
-  on their own address never see Stellar's cookies.
-- `https://new-stellar.example.com/__relay/status` says whether the
+  on their own address never see Vormir's cookies.
+- `https://vormir.example.com/__relay/status` says whether the
   runner is `up`, `moving in`, `down` or `waiting`.
 
 ### Set up the runner (a Windows laptop with WSL, or any Linux machine)
@@ -499,8 +499,8 @@ Docker Desktop's WSL integration for Ubuntu (Settings, Resources, WSL
 integration) so its CLI does not shadow the real one. Then, in Ubuntu:
 
 ```bash
-git clone https://github.com/rishikatla791-spec/new-stellar.git ~/new-stellar
-cd ~/new-stellar
+git clone https://github.com/rishikatla791-spec/vormir.git ~/vormir
+cd ~/vormir
 cp /mnt/c/path/to/keys.env keys.env      # any working keys.env; moving in replaces it
 echo "RELAY_SECRET=<the secret>" >> keys.env
 sed -i -E 's#^(REDIS_URL=.*127\.0\.0\.1:)6379#\16380#' keys.env   # if Docker Desktop holds 6379

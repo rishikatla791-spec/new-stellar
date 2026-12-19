@@ -13,7 +13,7 @@ Docker:
 
   visitor -> Cloudflare -> main Stellar's proxy -> front (this file, :5000)
           -> WebSocket over HTTPS -> Cloudflare quick tunnel -> runner
-          -> Stellar's own Gunicorn on the runner (127.0.0.1:5000) -> Docker
+          -> Vormir's own Gunicorn on the runner (127.0.0.1:5000) -> Docker
 
 The runner opens a Cloudflare quick tunnel (an https://*.trycloudflare.com
 address; no account, nothing opened on its network) and tells the front
@@ -29,7 +29,7 @@ over WebSockets: one request per exchange, connections reused.
 Every WebSocket opens with the header X-Relay-Auth: "<unix time>.<hmac>", an
 HMAC-SHA256 under RELAY_SECRET (in keys.env on both machines); announce and
 export calls are signed the same way. The runner forwards only to its own
-Stellar on 127.0.0.1, nothing else.
+Vormir on 127.0.0.1, nothing else.
 
 When the runner is away (laptop off), the front serves the landing pages
 from its own Gunicorn (on 127.0.0.1:5002, cookies removed, so an old
@@ -40,7 +40,7 @@ copy instead.
 Moving in: the first time the runner finds the front in relay mode, it
 downloads the front's data (database, keys.env, encryption and push keys,
 uploads, outputs, projects) through /__relay/export, installs it, restarts
-its Stellar onto it, and only then says it is ready. RELAY_IMPORT=0 skips
+its Vormir onto it, and only then says it is ready. RELAY_IMPORT=0 skips
 this (the runner keeps its own data).
 """
 
@@ -106,7 +106,8 @@ def keys_env() -> dict[str, str]:
 
 
 def setting(name: str, default: str = "") -> str:
-    return os.environ.get(name) or keys_env().get(name) or default
+    old = name.replace("VORMIR_", "STELLAR_", 1)         # the name before 2026-12-19 still counts
+    return os.environ.get(name) or keys_env().get(name) or os.environ.get(old) or keys_env().get(old) or default
 
 
 def secret() -> bytes:
@@ -232,13 +233,13 @@ RUNNER = Runner()
 
 OFFLINE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="refresh" content="30"><title>Stellar is offline</title>
+<meta http-equiv="refresh" content="30"><title>Vormir is offline</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#05060a;
 color:#e8e6f0;font:16px/1.6 system-ui,sans-serif}main{max-width:460px;padding:32px;text-align:center}
 h1{font-weight:500;font-size:26px;letter-spacing:.02em;margin:0 0 12px}p{color:#9a98a8;margin:0 0 8px}
-a{color:#b9a8ff}</style></head><body><main><h1>Stellar's workspace is offline</h1>
+a{color:#b9a8ff}</style></head><body><main><h1>Vormir's workspace is offline</h1>
 <p>It runs on its own machine, which is switched off or restarting right now.</p>
-<p>This page checks again every 30 seconds. <a href="/welcome">About Stellar</a></p>
+<p>This page checks again every 30 seconds. <a href="/welcome">About Vormir</a></p>
 </main></body></html>"""
 
 LANDING = ("/", "/welcome", "/cosmos", "/healthz", "/favicon.svg", "/favicon.ico", "/robots.txt",
@@ -247,7 +248,7 @@ LANDING = ("/", "/welcome", "/cosmos", "/healthz", "/favicon.svg", "/favicon.ico
 
 class Front(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    server_version = "StellarRelay/" + VERSION
+    server_version = "VormirRelay/" + VERSION
 
     def log_message(self, fmt, *args):      # one line per request is too much
         pass
@@ -374,7 +375,7 @@ class Front(BaseHTTPRequestHandler):
             except OSError:
                 pass
         if path.startswith("/api/") or "json" in (self.headers.get("Accept") or ""):
-            self.simple(503, json.dumps({"error": "Stellar's workspace is offline. Try again soon."}),
+            self.simple(503, json.dumps({"error": "Vormir's workspace is offline. Try again soon."}),
                         "application/json", retry=True)
         else:
             self.simple(503, OFFLINE, "text/html; charset=utf-8", retry=True)
@@ -502,24 +503,24 @@ class Front(BaseHTTPRequestHandler):
 
 
 def data_paths(root: Path) -> dict[str, Path]:
-    """Where a copy of Stellar keeps what is its own (see app.py's
+    """Where a copy of Vormir keeps what is its own (see app.py's
     _setting: keys.env or the environment can move each of these)."""
     env = {**keys_env(), **os.environ}
 
     def place(key: str, default: str) -> Path:
-        p = Path(env.get(key) or default)
+        p = Path(env.get(key) or env.get(key.replace("VORMIR_", "STELLAR_", 1)) or default)
         return p if p.is_absolute() else root / p
 
-    db = place("DATABASE_NAME", "stellar_local.db")
+    db = place("DATABASE_NAME", "stellar_local.db" if (root / "stellar_local.db").exists() else "vormir_local.db")
     return {
         "db": db,
         "keys.env": root / "keys.env",
         "encryption.key": db.with_name("encryption.key"),
         "vapid_private.pem": db.with_name("vapid_private.pem"),
-        "uploads": place("STELLAR_UPLOADS_DIR", "uploads"),
-        "outputs": place("STELLAR_OUTPUTS_DIR", "outputs"),
-        "deployments": place("STELLAR_DEPLOYMENTS_DIR", "deployments"),
-        "sandbox_runs": place("STELLAR_SANDBOX_DIR", "sandbox_runs"),
+        "uploads": place("VORMIR_UPLOADS_DIR", "uploads"),
+        "outputs": place("VORMIR_OUTPUTS_DIR", "outputs"),
+        "deployments": place("VORMIR_DEPLOYMENTS_DIR", "deployments"),
+        "sandbox_runs": place("VORMIR_SANDBOX_DIR", "sandbox_runs"),
     }
 
 
@@ -542,7 +543,7 @@ def run_front() -> None:
 # --------------------------------------------------------------- runner
 class Gateway:
     """The WebSocket end on the runner: each exchange becomes one request to
-    this machine's own Stellar."""
+    this machine's own Vormir."""
 
     def __init__(self, port: int, app_port: int):
         self.port, self.app_port = port, app_port
@@ -580,7 +581,7 @@ class Gateway:
                 conn.endheaders(body or None)
                 resp = conn.getresponse()
             except OSError as exc:
-                ws.send(json.dumps({"err": f"Stellar on the runner did not answer: {exc}"}))
+                ws.send(json.dumps({"err": f"Vormir on the runner did not answer: {exc}"}))
                 return
             ws.send(json.dumps({"s": resp.status, "r": resp.reason, "h": clean_headers(resp.getheaders())}))
             if head["m"] != "HEAD":
@@ -630,9 +631,9 @@ class Tunnel:
 
 class AppTunnels:
     """A quick tunnel for each deployed app running here, its address kept
-    in Redis (app_tunnel:<process_id>), where Stellar's /a/<name>/ link
-    finds it. An app's own address, not a subdomain of Stellar's, also
-    keeps it away from Stellar's cookies entirely."""
+    in Redis (app_tunnel:<process_id>), where Vormir's /a/<name>/ link
+    finds it. An app's own address, not a subdomain of Vormir's, also
+    keeps it away from Vormir's cookies entirely."""
 
     EVERY = 10
 
@@ -657,7 +658,7 @@ class AppTunnels:
         import redis
         client = docker.from_env(timeout=10)
         r = redis.Redis.from_url(setting("REDIS_URL"), decode_responses=True, socket_timeout=5)
-        prefix = setting("STELLAR_CONTAINER_PREFIX", "stellar") + "-repo-"
+        prefix = setting("VORMIR_CONTAINER_PREFIX", "stellar") + "-repo-"
         running = {}
         for c in client.containers.list(filters={"label": "stellar=repo", "status": "running"}):
             pid = (c.labels or {}).get("process_id")
@@ -718,7 +719,7 @@ class Mover:
         tmp = Path(tempfile.mkdtemp(prefix="relay-import-"))
         try:
             log("Moving in: downloading the front's data")
-            req = urllib.request.Request(url, headers={"User-Agent": "StellarRelay/" + VERSION})
+            req = urllib.request.Request(url, headers={"User-Agent": "VormirRelay/" + VERSION})
             with urllib.request.urlopen(req, timeout=600) as r, (tmp / "b.tgz").open("wb") as f:
                 shutil.copyfileobj(r, f, CHUNK)
             with tarfile.open(tmp / "b.tgz") as tar:
@@ -743,7 +744,7 @@ class Mover:
         keep.mkdir(parents=True, exist_ok=True)
         # Stop writers before replacing configuration or the database.
         # Redis belongs to the runner and its configuration is retained.
-        stop_local_stellar()
+        stop_local_vormir()
         previous_db = data_paths(ROOT)["db"]
         if previous_db.exists():
             with sqlite3.connect(str(previous_db), timeout=5) as previous:
@@ -781,7 +782,7 @@ class Mover:
         log(f"Previous data kept in {keep.relative_to(ROOT)}")
 
 
-def stop_local_stellar() -> None:
+def stop_local_vormir() -> None:
     """Stop only this checkout's app writers, retaining the runner's Redis."""
     stopped = []
     for pid in filter(str.isdigit, os.listdir("/proc")):
@@ -815,7 +816,7 @@ def stop_local_stellar() -> None:
         if not alive:
             return
         if time.monotonic() >= deadline:
-            raise RuntimeError("Stellar writers did not stop; data import cancelled")
+            raise RuntimeError("Vormir writers did not stop; data import cancelled")
         stopped = alive
         time.sleep(0.1)
 
@@ -868,7 +869,7 @@ def run_runner() -> None:
         try:
             req = urllib.request.Request(front + "/__relay/announce", data=body, method="POST",
                                          headers={"Content-Type": "application/json",
-                                                  "User-Agent": "StellarRelay/" + VERSION})
+                                                  "User-Agent": "VormirRelay/" + VERSION})
             with urllib.request.urlopen(req, timeout=20) as r:
                 reply = json.loads(r.read() or b"{}")
             state = "front in relay mode" + ("; serving" if ready else "; not ready yet")

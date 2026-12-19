@@ -1,4 +1,4 @@
-"""Keep the live copy of Stellar current and running, inside main Stellar.
+"""Keep the live copy of Vormir current and running, inside main Stellar.
 
     cd /app && setsid nohup python3 deploy/auto_pull.py > /dev/null 2>&1 < /dev/null &
     python3 deploy/auto_pull.py --once        # one check, printed, then exit
@@ -40,7 +40,7 @@ fronts for the runner, a machine with Docker that serves the site through
 it. Gunicorn then moves to 127.0.0.1:5002 (it serves the landing pages while
 the runner is away) and the relay takes port 5000. Remove RELAY_SECRET and
 it moves back. On the runner itself this script runs with
-STELLAR_RELAY_ROLE=runner (and STELLAR_BIND=127.0.0.1), and serves as usual.
+VORMIR_RELAY_ROLE=runner (and VORMIR_BIND=127.0.0.1), and serves as usual.
 
 Safe updates (self-healing, section 3): before pulling, it asks the running
 site for /readyz and a few pages; after the upgrade it asks again. A new
@@ -48,7 +48,7 @@ commit that does not compile, whose new Gunicorn dies while loading, or that
 turns a page that answered into one that fails is rolled back at once to the
 commit that was serving (code you already approved), and that commit is not
 tried again until main moves on. What happened is written to
-auto_pull.state.json, which Stellar's doctor reads and turns into an
+auto_pull.state.json, which Vormir's doctor reads and turns into an
 incident and an alert to the admins.
 """
 
@@ -79,8 +79,8 @@ EVERY = 30
 BRANCH = "main"
 PORT = 5000
 LOCAL_PORT = 5002           # Gunicorn's port in relay mode
-ROLE = os.environ.get("STELLAR_RELAY_ROLE", "")         # "runner" on the machine with Docker
-BIND = os.environ.get("STELLAR_BIND", "0.0.0.0")
+ROLE = os.environ.get("VORMIR_RELAY_ROLE") or os.environ.get("STELLAR_RELAY_ROLE", "")         # "runner" on the machine with Docker
+BIND = os.environ.get("VORMIR_BIND") or os.environ.get("STELLAR_BIND", "0.0.0.0")      # STELLAR_: before the rename
 RELAY = ["deploy/relay.py", "front"]
 COMPILE = ["app.py", "project_review.py", "ssh_gateway.py", "deploy/preview/gateway.py",
            "deploy/auto_pull.py", "deploy/relay.py"]
@@ -238,8 +238,8 @@ def start_redis() -> None:
 
 def start_gunicorn(bind: str) -> None:
     # In relay mode this Gunicorn is the front's: it runs no scheduled tasks
-    # (the runner does) - see app.py, STELLAR_RELAY_ROLE.
-    child_env = {**os.environ, "STELLAR_RELAY_ROLE": "front"} if relay_mode() else None
+    # (the runner does) - see app.py, VORMIR_RELAY_ROLE.
+    child_env = {**os.environ, "VORMIR_RELAY_ROLE": "front"} if relay_mode() else None
     with (ROOT / "app.log").open("a") as out:
         _children.append(subprocess.Popen(gunicorn_cmd(bind), cwd=ROOT, stdout=out,
                                           stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,

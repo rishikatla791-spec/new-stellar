@@ -1,5 +1,5 @@
 #!/bin/bash
-# Make this machine Stellar's runner: the machine with Docker that serves
+# Make this machine Vormir's runner: the machine with Docker that serves
 # new-stellar.stellarai.site through the copy inside main Stellar (see
 # deploy/relay.py, and deploy/deploy_guide.md section 12).
 #
@@ -10,9 +10,9 @@
 # keys.env in the checkout with RELAY_SECRET (the same secret as in the
 # container's keys.env). It installs two services, both restarted if they
 # ever stop and started at boot:
-#   stellar-app     Redis, Gunicorn on 127.0.0.1:5000, new commits from git
+#   vormir-app      Redis, Gunicorn on 127.0.0.1:5000, new commits from git
 #                   (deploy/auto_pull.py in the runner role)
-#   stellar-runner  the relay: a Cloudflare quick tunnel, the announcements
+#   vormir-runner   the relay: a Cloudflare quick tunnel, the announcements
 #                   to the front, one tunnel per deployed app (deploy/relay.py)
 set -euo pipefail
 
@@ -49,8 +49,8 @@ Wants=network-online.target docker.service
 User=$USER_NAME
 SupplementaryGroups=docker
 WorkingDirectory=$ROOT
-Environment=STELLAR_RELAY_ROLE=runner
-Environment=STELLAR_BIND=127.0.0.1
+Environment=VORMIR_RELAY_ROLE=runner
+Environment=VORMIR_BIND=127.0.0.1
 Environment=PATH=$ROOT/.venv/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=$ROOT/.venv/bin/python $4
 Restart=always
@@ -60,12 +60,15 @@ RestartSec=5
 WantedBy=multi-user.target
 EOF
 }
-unit stellar-app "Stellar runner: the app (Redis, Gunicorn, updates from git)" "" "deploy/auto_pull.py"
-unit stellar-runner "Stellar runner: relay to main Stellar, tunnels" "stellar-app.service" "deploy/relay.py runner"
+# The services' names before the rename: two copies of the app must not run side by side.
+systemctl disable --now stellar-app stellar-runner 2>/dev/null || true
+rm -f /etc/systemd/system/stellar-app.service /etc/systemd/system/stellar-runner.service
+unit vormir-app "Vormir runner: the app (Redis, Gunicorn, updates from git)" "" "deploy/auto_pull.py"
+unit vormir-runner "Vormir runner: relay to main Stellar, tunnels" "vormir-app.service" "deploy/relay.py runner"
 systemctl daemon-reload
-systemctl enable --now stellar-app stellar-runner
+systemctl enable --now vormir-app vormir-runner
 sleep 3
-systemctl --no-pager --lines=0 status stellar-app stellar-runner | grep -E "●|Active:"
+systemctl --no-pager --lines=0 status vormir-app vormir-runner | grep -E "●|Active:"
 echo
 echo "Done. Logs: $ROOT/auto_pull.log, app.log, relay.log"
 echo "Until the container's keys.env has the same RELAY_SECRET, relay.log says"

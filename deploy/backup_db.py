@@ -1,4 +1,4 @@
-"""Back up Stellar's database while it is running, and keep two weeks.
+"""Back up Vormir's database while it is running, and keep two weeks.
 
     .venv/bin/python deploy/backup_db.py            # one backup now
     .venv/bin/python deploy/backup_db.py --check    # and prove it opens
@@ -8,7 +8,7 @@ while four workers are writing. Copying the .db file with cp does not: in
 WAL mode the latest writes are still in the -wal file, and a copy taken
 mid-write can be torn.
 
-Run daily by deploy/stellar-backup.timer. It covers the database only;
+Run daily by deploy/vormir-backup.timer. It covers the database only;
 keys.env and the uploads, outputs and deployments folders are backed up as
 files (see the deploy guide).
 """
@@ -26,7 +26,8 @@ KEEP_DAYS = 14
 
 
 def database_path() -> Path:
-    name = os.environ.get("DATABASE_NAME", "").strip() or "stellar_local.db"
+    name = os.environ.get("DATABASE_NAME", "").strip() or (
+        "stellar_local.db" if (ROOT / "stellar_local.db").exists() else "vormir_local.db")
     return (ROOT / name).resolve()
 
 
@@ -36,7 +37,7 @@ def backup(dest_dir: Path) -> Path:
         raise SystemExit(f"No database at {src}")
     dest_dir.mkdir(parents=True, exist_ok=True)
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-    dest = dest_dir / f"stellar-{stamp}.db"
+    dest = dest_dir / f"vormir-{stamp}.db"
     live, copy = sqlite3.connect(src), sqlite3.connect(dest)
     try:
         live.backup(copy)
@@ -63,7 +64,7 @@ def check(path: Path) -> None:
 def prune(dest_dir: Path) -> int:
     cutoff = dt.datetime.now() - dt.timedelta(days=KEEP_DAYS)
     removed = 0
-    for old in dest_dir.glob("stellar-*.db"):
+    for old in [*dest_dir.glob("vormir-*.db"), *dest_dir.glob("stellar-*.db")]:     # stellar-: before the rename
         if dt.datetime.fromtimestamp(old.stat().st_mtime) < cutoff:
             old.unlink()
             removed += 1

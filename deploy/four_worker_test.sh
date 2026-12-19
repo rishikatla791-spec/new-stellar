@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
 #
-# Run Stellar the way production does - four Gunicorn workers - and check
+# Run Vormir the way production does - four Gunicorn workers - and check
 # the things that only break when there is more than one process. The
 # checks themselves are in four_worker_check.py.
 #
 # Gunicorn is Linux-only, so on Windows run this inside WSL:
 #
-#     wsl -d Ubuntu -- bash /mnt/c/path/to/stellar/deploy/four_worker_test.sh
+#     wsl -d Ubuntu -- bash /mnt/c/path/to/vormir/deploy/four_worker_test.sh
 #
-# It needs a Linux virtualenv (uv venv --python 3.12 ~/stellar-linux-venv,
-# then uv pip sync -p ~/stellar-linux-venv/bin/python requirements.lock) and
+# It needs a Linux virtualenv (uv venv --python 3.12 ~/vormir-linux-venv,
+# then uv pip sync -p ~/vormir-linux-venv/bin/python requirements.lock) and
 # a reachable Redis. Redis has a password, so pass its URL with database 5:
 #
-#     STELLAR_TEST_REDIS='redis://:PASSWORD@127.0.0.1:6379/5' bash deploy/four_worker_test.sh
+#     VORMIR_TEST_REDIS='redis://:PASSWORD@127.0.0.1:6379/5' bash deploy/four_worker_test.sh
 #
 # Optional:
-#   STELLAR_UPGRADE_DB=/path/to/old.db   also upgrade a COPY of that database
+#   VORMIR_UPGRADE_DB=/path/to/old.db   also upgrade a COPY of that database
 #                                       under four workers (the original is
 #                                       only read)
-#   STELLAR_LIVE=1                      also run one real reply (one Gemini
+#   VORMIR_LIVE=1                      also run one real reply (one Gemini
 #                                       request) with an invalid first key
 #
 # It writes to a throwaway database, Redis db 5 and folders and container
@@ -27,9 +27,9 @@
 set -u
 
 PROJ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VENV="${STELLAR_LINUX_VENV:-$HOME/stellar-linux-venv}"
-PORT="${STELLAR_TEST_PORT:-8010}"
-REDIS="${STELLAR_TEST_REDIS:-redis://127.0.0.1:6379/5}"
+VENV="${VORMIR_LINUX_VENV:-$HOME/vormir-linux-venv}"
+PORT="${VORMIR_TEST_PORT:-8010}"
+REDIS="${VORMIR_TEST_REDIS:-redis://127.0.0.1:6379/5}"
 WORK="$(mktemp -d)"
 LOG="$WORK/gunicorn.log"
 BASE="http://127.0.0.1:$PORT"
@@ -40,15 +40,15 @@ PY="$VENV/bin/python"
 cd "$PROJ" || exit 1
 
 export REDIS_URL="$REDIS"
-export STELLAR_SANDBOX_DIR="$WORK/sandbox_runs" STELLAR_DEPLOYMENTS_DIR="$WORK/deployments"
-export STELLAR_OUTPUTS_DIR="$WORK/outputs" STELLAR_UPLOADS_DIR="$WORK/uploads"
-export STELLAR_CONTAINER_PREFIX="stl4w"
+export VORMIR_SANDBOX_DIR="$WORK/sandbox_runs" VORMIR_DEPLOYMENTS_DIR="$WORK/deployments"
+export VORMIR_OUTPUTS_DIR="$WORK/outputs" VORMIR_UPLOADS_DIR="$WORK/uploads"
+export VORMIR_CONTAINER_PREFIX="stl4w"
 export PYTHONUNBUFFERED=1
 # No model key unless the live phase asks for one: nothing spends quota by
 # accident. A blank value counts as unset, and stops a numbered family.
 export PRIMARY_API_KEY= PRIMARY_API_KEY_1= BACKUP_API_KEY= BACKUP_API_KEY_1=
 
-"$PY" - "$REDIS" <<'PY' || { echo "  Redis is not reachable (set STELLAR_TEST_REDIS, see the header)"; exit 1; }
+"$PY" - "$REDIS" <<'PY' || { echo "  Redis is not reachable (set VORMIR_TEST_REDIS, see the header)"; exit 1; }
 import sys, redis
 redis.from_url(sys.argv[1], socket_connect_timeout=3).ping()
 PY
@@ -82,14 +82,14 @@ stop() {
 fails=0
 phase() { echo; echo "  -- $1"; }
 
-if [ -n "${STELLAR_UPGRADE_DB:-}" ]; then
+if [ -n "${VORMIR_UPGRADE_DB:-}" ]; then
   phase "an existing database, upgraded by four workers starting together"
   # immutable: the original is only read, and not even a lock file is made.
   "$PY" -c "import sqlite3,sys; s=sqlite3.connect('file:'+sys.argv[1]+'?immutable=1', uri=True); d=sqlite3.connect(sys.argv[2]); s.backup(d)" \
-    "$STELLAR_UPGRADE_DB" "$WORK/upgrade.db"
+    "$VORMIR_UPGRADE_DB" "$WORK/upgrade.db"
   : > "$LOG"
   if start "$WORK/upgrade.db"; then
-    "$PY" deploy/four_worker_check.py upgrade "$WORK/upgrade.db" "$STELLAR_UPGRADE_DB" || fails=$((fails + $?))
+    "$PY" deploy/four_worker_check.py upgrade "$WORK/upgrade.db" "$VORMIR_UPGRADE_DB" || fails=$((fails + $?))
   else
     fails=$((fails + 1))
   fi
@@ -106,7 +106,7 @@ else
 fi
 stop
 
-if [ "${STELLAR_LIVE:-}" = 1 ]; then
+if [ "${VORMIR_LIVE:-}" = 1 ]; then
   phase "one real reply: an invalid first key, a reconnect, a stop from elsewhere"
   export PRIMARY_API_KEY="not-a-real-key-for-the-rotation-check"
   # The first real key, in the app's own order; read here, never printed.

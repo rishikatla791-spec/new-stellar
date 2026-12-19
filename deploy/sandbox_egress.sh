@@ -5,13 +5,13 @@
 #   sudo deploy/sandbox_egress.sh --remove   take them out again
 #   sudo deploy/sandbox_egress.sh --status   show what is installed
 #
-# Code the model writes runs in Stellar's sandbox containers, and those
+# Code the model writes runs in Vormir's sandbox containers, and those
 # containers can reach the internet by design. Without these rules they can
 # also reach everything else the host can: services on the host itself
 # (Redis, SSH, the app), other machines on the private network, and the
 # cloud metadata service that hands out the server's credentials.
 #
-# Stellar names every sandbox bridge stl-<something> (stl-u<user id>, and
+# Vormir names every sandbox bridge stl-<something> (stl-u<user id>, and
 # stl-shared for the fallback network), so the rules match the interface
 # with "stl-+" and touch no other container on the machine.
 #
@@ -29,8 +29,8 @@
 #                        deployed app).
 #
 # The rules live in the kernel and vanish on reboot, which is why
-# deploy/stellar-sandbox-egress.service runs this script after Docker
-# starts. IPv6 is not covered because Stellar's networks are IPv4-only.
+# deploy/vormir-sandbox-egress.service runs this script after Docker
+# starts. IPv6 is not covered because Vormir's networks are IPv4-only.
 set -euo pipefail
 
 IPT="${IPTABLES:-iptables}"

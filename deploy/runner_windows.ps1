@@ -1,4 +1,4 @@
-# Keep a Windows laptop serving as Stellar's runner (deploy/relay.py) when
+# Keep a Windows laptop serving as Vormir's runner (deploy/relay.py) when
 # no terminal is open, and bring it back after a restart.
 #
 #   powershell -ExecutionPolicy Bypass -File deploy\runner_windows.ps1
@@ -8,7 +8,7 @@
 #    services would stop with it. instanceIdleTimeout=-1 and vmIdleTimeout=-1
 #    keep them running (Microsoft's documented settings).
 # 2. A scheduled task that starts the Ubuntu distribution when you sign in;
-#    systemd in it then starts Docker and the two Stellar services.
+#    systemd in it then starts Docker and the two Vormir services.
 # Nothing here touches the graphics drivers or Docker Desktop.
 param([string]$Distro = "Ubuntu")
 $ErrorActionPreference = "Stop"
@@ -38,7 +38,7 @@ Write-Host "Updated $cfg (backup: .wslconfig.bak-stellar if there was one)"
 $action = New-ScheduledTaskAction -Execute "wsl.exe" -Argument "-d $Distro --exec /bin/true"
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
-Register-ScheduledTask -TaskName "Stellar runner (WSL)" -Action $action -Trigger $trigger -Settings $settings `
-    -Description "Starts WSL ($Distro) at sign-in, so Docker and Stellar's runner services start (deploy/relay.py)." -Force | Out-Null
-Write-Host "Scheduled task 'Stellar runner (WSL)' starts $Distro when you sign in."
+Register-ScheduledTask -TaskName "Vormir runner (WSL)" -Action $action -Trigger $trigger -Settings $settings `
+    -Description "Starts WSL ($Distro) at sign-in, so Docker and Vormir's runner services start (deploy/relay.py)." -Force | Out-Null
+Write-Host "Scheduled task 'Vormir runner (WSL)' starts $Distro when you sign in."
 Write-Host "Apply the WSL settings now with: wsl --shutdown   (then: wsl -d $Distro --exec /bin/true)"

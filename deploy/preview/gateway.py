@@ -54,9 +54,9 @@ def target_for(config, payload, docker_client):
             "WHERE u.id=? AND r.process_id=?",
             (payload["user_id"], payload["project_id"])).fetchone()
     if not row or not row[0] or row[1] != payload["epoch"]:
-        raise web.HTTPForbidden(text="Preview access has ended. Open it again from Stellar.")
+        raise web.HTTPForbidden(text="Preview access has ended. Open it again from Vormir.")
     if row[2] != "running":
-        raise web.HTTPConflict(text="This project is stopped. Wake it from Deploy in Stellar.")
+        raise web.HTTPConflict(text="This project is stopped. Wake it from Deploy in Vormir.")
     container = docker_client.containers.get(
         f"{config.get('CONTAINER_PREFIX', 'stellar')}-repo-{payload['project_id']}")
     labels = container.labels or {}
@@ -97,7 +97,7 @@ class Gateway:
             value = await self.redis.get(self.config.key("session", token)) if TOKEN.fullmatch(token) else None
             payload = json.loads(value) if value else None
         if not payload:
-            raise web.HTTPUnauthorized(text="Preview access expired. Reload the preview in Stellar.")
+            raise web.HTTPUnauthorized(text="Preview access expired. Reload the preview in Vormir.")
         expected = urlsplit(self.config.project_origin(payload["project_id"])).netloc
         if request.host.lower() != expected:
             raise web.HTTPForbidden(text="This preview belongs to a different project.")
@@ -263,14 +263,19 @@ class Gateway:
 def main():
     root = Path(__file__).resolve().parents[2]
     load_dotenv(root / "keys.env")
+    for old in [n for n in os.environ if n.startswith("STELLAR_")]:      # settings from before the rename
+        new = "VORMIR_" + old.removeprefix("STELLAR_")
+        if not os.environ.get(new, "").strip():
+            os.environ[new] = os.environ[old]
     config = dict(os.environ)
-    config["DATABASE"] = str(root / os.getenv("DATABASE_NAME", "stellar_local.db"))
-    config["CONTAINER_PREFIX"] = os.getenv("STELLAR_CONTAINER_PREFIX", "stellar")
+    config["DATABASE"] = str(root / (os.getenv("DATABASE_NAME", "").strip() or (
+        "stellar_local.db" if (root / "stellar_local.db").exists() else "vormir_local.db")))
+    config["CONTAINER_PREFIX"] = os.getenv("VORMIR_CONTAINER_PREFIX", "stellar")
     gateway = Gateway(config,
         redis_async.Redis.from_url(os.environ["REDIS_URL"], socket_timeout=3),
         docker.from_env(timeout=5))
     web.run_app(gateway.application(), host="127.0.0.1",
-        port=int(os.getenv("STELLAR_PREVIEW_PORT", "5051")), access_log=None)
+        port=int(os.getenv("VORMIR_PREVIEW_PORT", "5051")), access_log=None)
 
 
 if __name__ == "__main__":

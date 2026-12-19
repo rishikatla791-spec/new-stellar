@@ -8,7 +8,7 @@ development-server connections. Deploy and serve a project with existing
 ## Server setup
 
 Agent browser tests can also run independently of the live preview gateway:
-build the browser image (step 5), set `STELLAR_BROWSER_CHECKS=1`, and restart
+build the browser image (step 5), set `VORMIR_BROWSER_CHECKS=1`, and restart
 the app. They connect directly to owned Docker projects over an isolated
 internal network, so they do not require preview DNS or a public preview
 origin. External fonts, images and scripts are blocked by these tests; serve
@@ -24,12 +24,12 @@ requires the origins, gateway, DNS and HTTPS setup below.
 2. Add these public settings to `keys.env` (substitute your real hostnames):
 
    ```dotenv
-   STELLAR_APP_ORIGIN=https://new-stellar.stellarai.site
-   STELLAR_PREVIEW_ORIGIN=https://preview.stellarai.site
-   STELLAR_BROWSER_CHECKS=1
+   VORMIR_APP_ORIGIN=https://new-stellar.stellarai.site
+   VORMIR_PREVIEW_ORIGIN=https://preview.stellarai.site
+   VORMIR_BROWSER_CHECKS=1
    ```
 
-   Preview and Stellar must use separate, non-overlapping hosts. Sibling
+   Preview and Vormir must use separate, non-overlapping hosts. Sibling
    hosts on the same site are recommended so browser third-party-cookie
    blocking does not interfere. The configured origins must match the
    actual HTTPS addresses. No path, userinfo, wildcard or query is allowed.
@@ -40,8 +40,8 @@ requires the origins, gateway, DNS and HTTPS setup below.
    Never route preview traffic through the Flask deployment subdomain proxy.
 
 4. Start `python -m deploy.preview.gateway` in the same repository/environment
-   as Stellar, or adapt and install `stellar-preview.service`. The gateway
-   binds only `127.0.0.1:5051` (`STELLAR_PREVIEW_PORT` overrides it). It needs
+   as Vormir, or adapt and install `vormir-preview.service`. The gateway
+   binds only `127.0.0.1:5051` (`VORMIR_PREVIEW_PORT` overrides it). It needs
    the same database path, Redis database, container prefix and Docker daemon
    as the web app. Restart the web app after changing its configuration so
    its frame policy includes the preview domain. Do not expose port 5051
@@ -53,7 +53,7 @@ requires the origins, gateway, DNS and HTTPS setup below.
    docker build -f dockerfiles/Dockerfile.browser -t stellar-browser:1.63.0 .
    ```
 
-   `STELLAR_BROWSER_IMAGE` can select a separately built compatible image.
+   `VORMIR_BROWSER_IMAGE` can select a separately built compatible image.
    The included Dockerfile pairs Playwright 1.63.0 with its matching browser
    image, as required by the [Playwright Docker guidance](https://playwright.dev/python/docs/docker).
 
@@ -79,12 +79,12 @@ and service users rather than installing it unchanged inside another app.
   stopped, replaced or revoked resources fail closed. Existing streams and
   WebSockets recheck access while active. No Docker port comes from a URL
   supplied by the user or model.
-- Framing is allowed only from the configured Stellar origin. The iframe
+- Framing is allowed only from the configured Vormir origin. The iframe
   allows scripts/forms and its own origin, but has no top-navigation or
-  popup permission. The Stellar session and gateway cookie are excluded
+  popup permission. The Vormir session and gateway cookie are excluded
   from forwarding. Credentials explicitly supplied by the preview app,
   including Authorization headers, remain scoped to that app. App cookies
-  pass only with no Domain attribute and no reserved Stellar name.
+  pass only with no Domain attribute and no reserved Vormir name.
   Cross-origin CORS permissions from the app are stripped, and service-worker
   registration is disabled. Apps requiring cross-origin authentication or
   service workers may need their public deployed URL instead.
@@ -100,7 +100,7 @@ and service users rather than installing it unchanged inside another app.
 - The browser image uses Playwright's default Chromium sandbox setting;
   Docker, network and resource isolation are the boundary here. This is
   not a hardened browser service for arbitrary public websites.
-- One browser check per account and two per Stellar instance may run at once,
+- One browser check per account and two per Vormir instance may run at once,
   with ten launches per account per hour.
   Runner wait is capped at 100 seconds. Cleanup runs on all normal exception
   paths; uniquely named resources left by a crashed worker or lost Docker

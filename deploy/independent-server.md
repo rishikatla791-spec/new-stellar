@@ -1,4 +1,4 @@
-# Independent New Stellar hosting
+# Independent Vormir hosting
 
 This deployment runs on an always-on server. It does not use a laptop,
 Cloudflare quick tunnels, or the relay. The current `/app` hosting terminal
@@ -7,25 +7,25 @@ the host-level setup or provide a server administration session.
 
 ## Server owner requirements
 
-- Provide a dedicated Linux VM for New Stellar where possible. Running
+- Provide a dedicated Linux VM for Vormir where possible. Running
   generated code requires a Docker-capable runner; access to Docker is
   powerful and must not be granted to arbitrary users of the parent site.
 - Install Docker, Redis, Python, Nginx, and the application dependencies
   using [the production guide](deploy_guide.md). Preserve the existing
   `stellarai.site` service and its Nginx server blocks.
-- Use a dedicated service user, `/srv/new-stellar` checkout, and container
-  prefix `new-stellar`. Bind Gunicorn to `127.0.0.1:5100`, a dedicated
+- Use a dedicated service user, `/srv/vormir` checkout, and container
+  prefix `vormir`. Bind Gunicorn to `127.0.0.1:5100`, a dedicated
   password-protected Redis to loopback port 6382, and the optional preview
   gateway to `127.0.0.1:5151`. Check that these ports are unused first.
 - Do not expose Docker's unauthenticated TCP API or mount its socket into
-  generated project containers. New Stellar's trusted application service
+  generated project containers. Vormir's trusted application service
   needs Docker access; generated project containers do not.
 
 ## Preserve the hosted application
 
 When no relay trial is active, the hosted database and files are authoritative.
 During the laptop trial, the latest data is on the runner at
-`/home/rishi/new-stellar`; migrate that current copy, not an older hosted backup.
+`/home/rishi/vormir`; migrate that current copy, not an older hosted backup.
 A backup was made
 inside its container at `/app/.deployment-backups/20261017-214520` before
 any runner activation. Keep that backup private: it includes credentials.
@@ -34,26 +34,26 @@ Before the final move, pause writes and take a fresh SQLite backup together
 with `keys.env`, `encryption.key`, `vapid_private.pem`, uploads, outputs,
 deployments, and sandbox files. Transfer privately to the server, keeping
 the existing Flask session secret and encryption keys. Update absolute
-`/app/...` data paths to `/srv/new-stellar/...`. Use the dedicated server
+`/app/...` data paths to `/srv/vormir/...`. Use the dedicated server
 Redis URL, not the old container's URL. Back up the destination too.
 
-For this direct deployment, remove `RELAY_SECRET`, `STELLAR_RELAY_ROLE`, and
-`STELLAR_APP_LINKS=path` from the application service's environment and
+For this direct deployment, remove `RELAY_SECRET`, `VORMIR_RELAY_ROLE`, and
+`VORMIR_APP_LINKS=path` from the application service's environment and
 configuration. No relay or laptop runner service is needed.
 If the parent hosting platform starts `python app.py`, set
-`STELLAR_MANAGED_START=1` to retain the Redis/Gunicorn supervisor after
+`VORMIR_MANAGED_START=1` to retain the Redis/Gunicorn supervisor after
 removing relay mode. This managed supervisor uses port 5000; do not enable
 it alongside the separate port-5100 systemd deployment described below.
 
 Use these public settings in the server's private `keys.env`:
 
 ```dotenv
-STELLAR_DOMAIN=new-stellar.stellarai.site
-STELLAR_APP_ORIGIN=https://new-stellar.stellarai.site
-STELLAR_CONTAINER_PREFIX=new-stellar
-STELLAR_PREVIEW_ORIGIN=https://new-stellar-preview.stellarai.site
-STELLAR_PREVIEW_PORT=5151
-STELLAR_BROWSER_CHECKS=1
+VORMIR_DOMAIN=new-stellar.stellarai.site
+VORMIR_APP_ORIGIN=https://new-stellar.stellarai.site
+VORMIR_CONTAINER_PREFIX=vormir
+VORMIR_PREVIEW_ORIGIN=https://new-stellar-preview.stellarai.site
+VORMIR_PREVIEW_PORT=5151
+VORMIR_BROWSER_CHECKS=1
 ```
 
 Set `REDIS_URL` to the dedicated password-protected Redis instance. Keep
@@ -61,7 +61,7 @@ API credentials and account configuration from the hosted app. Launch the
 application with its production environment, for example:
 
 ```sh
-/srv/new-stellar/.venv/bin/gunicorn -k gthread --workers 2 --threads 10 \
+/srv/vormir/.venv/bin/gunicorn -k gthread --workers 2 --threads 10 \
   --timeout 3600 --bind 127.0.0.1:5100 'app:create_app()'
 ```
 
@@ -89,9 +89,9 @@ restricted credentials. If Cloudflare proxies these records, its edge
 certificate must cover the nested hosts too; otherwise the owner must use
 DNS-only routing with valid origin HTTPS and suitable server protections.
 
-Adapt [the app Nginx example](nginx_stellar.conf) and its proxy snippet:
+Adapt [the app Nginx example](nginx_vormir.conf) and its proxy snippet:
 change the upstream port from 5000 to 5100 and the static directory to
-`/srv/new-stellar/static`. Add dedicated server blocks, preserving the
+`/srv/vormir/static`. Add dedicated server blocks, preserving the
 parent site's configuration. Keep the original Host header and HTTPS
 forwarding headers. Do not apply the main app's static-file rule to project
 hosts. Run `nginx -t` before reloading.

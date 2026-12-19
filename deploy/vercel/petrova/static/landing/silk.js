@@ -1,4 +1,4 @@
-/* Stellar silk: procedural ribbons of light that flow left to right.
+/* Vormir silk: procedural ribbons of light that flow left to right.
  *
  * Nothing is sampled from an image. Six silk ribbons wind around one
  * travelling path, on two depth layers:
@@ -29,7 +29,7 @@
  * domain-warped noise into smoke. A final pass turns energy into colour
  * (crimson -> hot pink -> warm white) and adds film grain.
  *
- * The page talks to it through window.stellarSilk; see the bottom.
+ * The page talks to it through window.vormirSilk; see the bottom.
  */
 (() => {
   'use strict';
@@ -50,7 +50,7 @@
     setPaused() {},
     get paused() { return true; },
   };
-  window.stellarSilk = api;
+  window.vormirSilk = api;
 
   let gl = null;
   try {
@@ -1204,7 +1204,7 @@
     resize();
   } catch (err) {
     root.classList.add('no-webgl');
-    if (window.console) console.warn('Stellar silk unavailable:', err.message);
+    if (window.console) console.warn('Vormir silk unavailable:', err.message);
     return;
   }
 

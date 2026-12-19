@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Give a containerised new-stellar access to the server's Docker.
+# Give a containerised vormir access to the server's Docker.
 #
 # Every chat's sandbox - the Terminal, running code, building websites - is
-# a container that Stellar asks Docker to create, through the file
-# /var/run/docker.sock. Stellar running inside a container cannot see that
+# a container that Vormir asks Docker to create, through the file
+# /var/run/docker.sock. Vormir running inside a container cannot see that
 # file unless the container was created with it, so it reports "Docker is
 # not running" and no sandbox is ever made. A running container cannot be
 # given the file afterwards; it has to be created again. This does that,
@@ -14,10 +14,10 @@
 #   sudo bash docker_access.sh CONTAINER           # make the change
 #
 # The new container is created with:
-#   -v /var/run/docker.sock:/var/run/docker.sock  so Stellar can reach Docker
+#   -v /var/run/docker.sock:/var/run/docker.sock  so Vormir can reach Docker
 #   the app folder at the same path inside and out, because Docker resolves
-#     the folders Stellar hands to sandboxes on the server, not inside
-#   --network host  so Stellar reaches Redis and the apps it deploys at
+#     the folders Vormir hands to sandboxes on the server, not inside
+#   --network host  so Vormir reaches Redis and the apps it deploys at
 #     127.0.0.1, and listens on the server's port directly
 # The old container is stopped, never deleted: to go back, run the two
 # commands printed at the end.
@@ -25,7 +25,7 @@ set -euo pipefail
 
 OLD="${1:-}"
 MODE="${2:-}"
-NEW="new-stellar"
+NEW="vormir"
 
 say()  { printf '%s\n' "$*"; }
 step() { printf '\n== %s\n' "$*"; }
@@ -68,8 +68,8 @@ esac
 case "$MOUNTS" in
   */var/run/docker.sock*)
     step "Docker access"
-    say "This container already has the Docker socket. Checking Stellar can use it:"
-    docker exec "$OLD" python3 -c "import docker; docker.from_env().ping(); print('Stellar can reach Docker')" \
+    say "This container already has the Docker socket. Checking Vormir can use it:"
+    docker exec "$OLD" python3 -c "import docker; docker.from_env().ping(); print('Vormir can reach Docker')" \
       || say "It cannot: see the error above, and check Docker is running on the server ('docker info')."
     exit 0 ;;
 esac
@@ -88,7 +88,7 @@ else
     stop_here "$APP already exists on the server and is not empty, so the app cannot be copied there safely. Move it aside (mv $APP $APP.old) and run this again."
   fi
 fi
-docker exec "$OLD" test -f /app/app.py || stop_here "no /app/app.py inside the container: is this new-stellar's container?"
+docker exec "$OLD" test -f /app/app.py || stop_here "no /app/app.py inside the container: is this vormir's container?"
 
 # Which port the site is reached on.
 HOST_IP=""; HOST_PORT=""
@@ -131,7 +131,7 @@ esac
 
 # Settings passed to the old container as environment variables travel too
 # (FLASK_SECRET_KEY may be one: losing it signs everybody out).
-ENV_FILE="${HOME:-/root}/new-stellar.env"
+ENV_FILE="${HOME:-/root}/vormir.env"
 docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$OLD" \
   | grep -vE '^(PATH|HOME|HOSTNAME|TERM|LANG|GPG_KEY|PYTHON_[A-Z_]*|PIP_[A-Z_]*)=' \
   | { if [ "$REDIS_PLAN" = "create" ]; then grep -v '^REDIS_URL='; else cat; fi; } \
@@ -144,7 +144,7 @@ say "3. stop the old container (not delete it), and stop it restarting at boot"
 say "4. start '$NEW': Docker socket, $APP at the same path, host network, listening on $HOST_IP:$HOST_PORT"
 say "   with $(wc -l < "$ENV_FILE.pending" | tr -d ' ') setting(s) carried over from the old container's environment"
 [ "$REDIS_PLAN" = "create" ] && say "5. create a password-protected Redis on the server (docker_setup.py --secure-redis)"
-say "6. check Stellar can reach Docker, then build the sandbox image (docker_setup.py)"
+say "6. check Vormir can reach Docker, then build the sandbox image (docker_setup.py)"
 
 if [ "$MODE" = "--check" ]; then
   rm -f "$ENV_FILE.pending"
@@ -205,17 +205,17 @@ if [ "$REDIS_PLAN" = "create" ]; then
   docker restart "$NEW" >/dev/null
 fi
 
-say "Waiting for Stellar to answer on port $HOST_PORT (the first start installs packages)..."
+say "Waiting for Vormir to answer on port $HOST_PORT (the first start installs packages)..."
 health || { docker logs --tail 40 "$NEW"; false; }
-say "Stellar is up."
+say "Vormir is up."
 
 step "6. Docker access and the sandbox image"
-docker exec "$NEW" python3 -c "import docker; docker.from_env().ping(); print('Stellar can reach Docker')"
+docker exec "$NEW" python3 -c "import docker; docker.from_env().ping(); print('Vormir can reach Docker')"
 docker exec "$NEW" python3 docker_setup.py
 
 trap - ERR
 step "Done"
-say "new-stellar now runs in the container '$NEW' with access to Docker."
+say "vormir now runs in the container '$NEW' with access to Docker."
 say "Open the site and press Terminal: it should give you a shell in the chat's sandbox."
 say "The old container '$OLD' is stopped and kept, with its image saved as new-stellar-backup."
 rollback
