@@ -9,12 +9,11 @@
    rules and the log cover it. A reply only claims what was checked. */
 "use strict";
 
-const { parse } = require("./desk-phrases");
-const { SITES, BROWSERS } = require("./desk-names");
+const { parse, findWindows } = require("./desk-phrases");
+const { SITES } = require("./desk-names");
 
 const PLAN_MS = 2500;
 const OPEN_SHOWN_MS = 900;             // how long the last "open" waits to say the window is there
-const FRONT_WAIT_MS = 4000;            // how long a page may take to bring its browser forward
 const SETTLE_MS = 200;                 // an app takes the keyboard a moment after its window shows
 const CLOSE_WAIT_MS = 1200;
 const SEND_WAIT_MS = 2500;
@@ -28,7 +27,9 @@ const PLAIN = /^(?:Nothing (?:from .+ )?is playing|This PC has no|This display|.
 const SKY = { 0: "clear", 1: "mostly clear", 2: "partly cloudy", 3: "cloudy", 45: "foggy", 48: "foggy", 51: "light drizzle", 53: "drizzle", 55: "heavy drizzle",
   61: "light rain", 63: "rain", 65: "heavy rain", 71: "light snow", 73: "snow", 75: "heavy snow", 80: "light showers", 81: "showers", 82: "heavy showers", 95: "thunderstorms", 96: "thunderstorms with hail", 99: "thunderstorms with hail" };
 
+const isApp = (win, name) => findWindows(name, [win], [name]).length > 0 || low(win.title).includes(low(name));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const low = (s) => String(s || "").toLowerCase();
 const title = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const top = (lines) => { const all = lines.split("\n"); return all.length > TOP ? [...all.slice(0, TOP), `and ${all.length - TOP} more`].join("\n") : lines; };
@@ -58,7 +59,7 @@ class Instant {
     if (!steps) return { handled: false };
     const done = [];
     for (const [i, step] of steps.entries()) {
-      try { done.push(await this.DO[step.do].call(this, step, { last: i === steps.length - 1, before: steps[i - 1] })); } catch (err) {
+      try { done.push(await this.DO[step.do].call(this, step, { last: i === steps.length - 1, before: steps.slice(0, i).reverse().find((s) => s.opens) })); } catch (err) {
         const why = String((err && err.message) || err);
         const ended = STOPPED.test(why) ? "Stopped." : PLAIN.test(why) ? why : null;
         if (!ended) return { handled: false, note: `${done.length ? `Already done: ${done.join(" ")} ` : ""}This part didn't work (${step.do}): ${why}` };
@@ -96,13 +97,13 @@ class Instant {
     return { name, handles: all ? handles : handles.slice(0, 1) };
   }
 
-  /** An app or page opened just before has to be in front before anything is typed into it. */
+  /** The app opened for this has to be the one in front still: the user may have clicked elsewhere meanwhile. */
   async _ready(before) {
-    if (!before || !before.opens) return;
-    if (before.do === "open_url") {
-      if (!(await this._until(async () => BROWSERS.test((await this._front()).app || ""), FRONT_WAIT_MS))) throw new Error("The browser didn't come to the front.");
-    }
+    if (!before) return this._front();
     await wait(SETTLE_MS);
+    const win = await this._front();
+    if (before.do === "open_app" && !isApp(win, before.name)) throw new Error(`${before.name} isn't in front any more, so nothing was typed.`);
+    return win;
   }
 
   async _video(words) {
@@ -236,15 +237,14 @@ Instant.prototype.DO = {
   },
 
   async type({ text }, { before }) {
-    await this._ready(before);
-    const win = await this._front();
+    const win = await this._ready(before);
     // Notepad comes back with the last note open: write in a new one, not into that.
     if (before && /^notepad$/i.test(before.name || "") && !/^untitled/i.test(win.title || "")) { await this.desktop.key({ keys: "ctrl+n" }); await wait(SETTLE_MS); }
     const { seen } = await this.desktop.type({ text });
     if (seen === false) throw new Error(`"${text}" was typed in ${win.appName}, but the box shows something else. Read it and put it right.`);
     return `Typed "${text}" in ${win.appName || "the window in front"}.`;
   },
-  async key({ keys }, { before }) { await this._ready(before); const win = await this._front(); await this.desktop.key({ keys }); return `Pressed ${keys.split("+").map(title).join("+")} in ${win.appName || "the window in front"}.`; },
+  async key({ keys }, { before }) { const win = await this._ready(before); await this.desktop.key({ keys }); return `Pressed ${keys.split("+").map(title).join("+")} in ${win.appName || "the window in front"}.`; },
   async scroll({ direction, amount }, { before }) { await this._ready(before); await this.desktop.scroll({ direction, amount }); return `Scrolled ${direction}.`; },
 };
 

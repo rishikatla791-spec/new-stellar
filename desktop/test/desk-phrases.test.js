@@ -35,6 +35,9 @@ test("anything not fully understood goes to Helios", () => {
     "open whatsapp and search mom", "send hi to mom on whatsapp", "send a birthday wish to 7981332213 on whatsapp", "send hi to 7981332213 and 9876543210 on whatsapp", "send the report to 7981332213 on whatsapp",
     "play believer when I open spotify", "open notepad every day at 9", "shut down my pc", "restart the laptop", "delete all my files", "empty the recycle bin", "press the send button", "volume 300",
     "search my email for invoices", "show me the code", "start a project", "run the tests", "close my bank account", "open the latest news", "weather in my city", "what is the capital of france",
+    "whatsapp 7981332213 hi in 10 minutes", "whatsapp 7981332213 good morning in telugu", "whatsapp 7981332213 and ask him to come", "whatsapp 7981332213 to come fast", "type good morning in hindi",
+    "play next", "play video 2", "play a sad song", "play something by arijit", "play the next episode of friends", "play despacito in spotify at volume 20", "find files larger than 1gb",
+    "make a folder called a, b and c on desktop", "draft an email to a@b.com about leave", "open youtube and type hello", "maximize notepad and type hello", "close paint and press enter", "search cats and press enter",
     "open excel and make a budget", "remind me tomorrow at 6 to run", "remind me to call him and send the file in 10 minutes", "open notepad\ntype hi", "", "   ", "x".repeat(500)]) {
     assert.equal(parse(said, bar), null, said);
   }

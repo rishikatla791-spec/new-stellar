@@ -17,6 +17,8 @@ const MAX_STEPS = 8;
 
 // Words that mean "make something up" or point at something, not "these exact words".
 const DESCRIBES = /\b(?:poems?|story|stories|essay|letter|e?mails?|paragraphs?|code|program|script|list|summary|article|report|jokes?|about|explain\w*|describ\w*|lines? of|message|text|photos?|images?|files?|videos?|pictures?|pdf|documents?|links?|location|screenshots?|wish(?:es)?|greetings?|reminder|contents?|something|anything|translat\w*)\b/i;
+// "good morning in Telugu", "hi in 10 minutes", "and ask him to come": how, when or what to write, not the words.
+const MANNER = /^(?:and|to|that|about|asking|ask|tell|for|with|whether|regarding)\b|\b(?:in|into) (?:telugu|hindi|english|tamil|kannada|malayalam|marathi|bengali|urdu|gujarati|punjabi|spanish|french|german|arabic|japanese|chinese|korean|capitals?|capital letters|caps|uppercase|lowercase|bold|emojis?|short|detail)\b|\b(?:in|after) (?:an?|half an?|\d+) ?\w+$|\bat \d[\d:.]* ?(?:[ap]\.?m\.?)?$|\b(?:\d+|two|three|four|five|ten) times$|\b(?:today|tomorrow|tonight|later) (?:at|morning|evening)\b.*$/i;
 const POINTS = /^(?:a|an|the|some|my|his|her|their|this|that|it|him|them|what|how|why)\b/i;
 // A condition or a repeat: never a one-off.
 const CONDITION = /\b(?:if|when|whenever|until|unless|every|each time|after|before|while|except|but|not|don'?t|never|without|instead)\b/i;
@@ -94,7 +96,7 @@ function moment(said, now = new Date()) {
 function exactText(t) {
   const quoted = /^"([^"]+)"$/.exec(t.trim());
   if (quoted) return quoted[1];
-  return DESCRIBES.test(t) || POINTS.test(t.trim()) || VERB.test(t) || t.includes('"') ? null : t.trim();
+  return DESCRIBES.test(t) || MANNER.test(t.trim()) || POINTS.test(t.trim()) || VERB.test(t) || t.includes('"') ? null : t.trim();
 }
 function query(t) {
   const q = unquote(t);
@@ -164,8 +166,8 @@ const MUSIC = [
   (b, s) => {
     const m = /^play (.+?)(?: (?:on|in|from) (youtube|spotify))?$/i.exec(s);
     const q = m && !CONDITION.test(m[1]) && !/^(?:this|that|it|my|some|any)\b| (?:on|in|from|with) (?:me|you|my .+|the \S+)$/i.test(m[1]) ? query(m[1].replace(/^(?:the )?(?:song|video|track) (?=\S)/i, "")) : null;
-    // "some music", "my playlist", "a game": a choice, not a title.
-    return !q || /\b(?:random|playlists?|games?|liked|favou?rites?|music|songs|chess|ludo|sudoku|snake|quiz)\b/i.test(q) ? null : { do: "play", query: q, on: m[2] ? low(m[2]) : null };
+    // "some music", "a sad song", "video 2", "the next episode": a choice, not a title.
+    return !q || /^(?:something|anything|next|previous|last|the (?:next|last|latest|first|second|previous))\b|^an? (?:\S+ )?(?:song|video|movie|film|track|tune)\b|^(?:video |song |track )?\d+$|\bvolume\b| (?:on|in|from) (?:youtube|spotify)\b/i.test(q) || /\b(?:random|playlists?|games?|liked|favou?rites?|music|songs|chess|ludo|sudoku|snake|quiz)\b/i.test(q) ? null : { do: "play", query: q, on: m[2] ? low(m[2]) : null };
   },
 ];
 
@@ -208,7 +210,8 @@ const MESSAGES = [
   },
   (b, s) => {
     const m = /^(?:write|compose|draft|start) (?:an? )?(?:new )?e?mail to ([\w.+-]+@[\w-]+(?:\.[\w-]+)+)(?: (?:about|with (?:the )?subject) (.+?))?(?: saying (.+))?$/i.exec(s);
-    const body = m && (m[3] ? exactText(m[3]) : "");
+    // "a mail about my leave" asks for it to be written.
+    const body = m && m[3] ? exactText(m[3]) : null;
     return !m || body === null || VERB.test(m[2] || "") ? null : { do: "mail_draft", to: m[1], subject: unquote(m[2] || ""), body };
   },
 ];
@@ -235,13 +238,13 @@ const FILES = [
   (b, s) => {
     const m = /^(?:create|make)(?: an?)?(?: new)? folder (called |named )?(.+?) (?:on|in|inside)(?: the| my)? (desktop|documents|downloads|pictures|music|videos)(?: folder)?$/i.exec(s);
     const name = m && unquote(m[2]);
-    return name && !/[\\/:*?"<>|]/.test(name) && !VERB.test(name) && (m[1] || !POINTS.test(name)) ? { do: "make_folder", path: `${PLACES[low(m[3])]}\\${name}` } : null;
+    return name && (/^"/.test(m[2]) || !/,| and /i.test(name)) && !/[\\/:*?"<>|]/.test(name) && !VERB.test(name) && (m[1] || !POINTS.test(name)) ? { do: "make_folder", path: `${PLACES[low(m[3])]}\\${name}` } : null;
   },
   (b, s) => {
     const m = /^(?:find|search for|locate|look for|where is)(?: me)?(?: all)?(?: the| my)? (?:(pdf|word|excel|powerpoint|ppt|image|photo|video) )?files? (?:called |named |about |for )?(.+)$/i.exec(s);
     const named = /^(?:find|locate|look for|where is)(?: the| my)? ([^\\/:*?"<>|]+\.[a-z0-9]{2,5})$/i.exec(s);
     const q = m ? query(m[2]) : named ? query(named[1]) : null;
-    return q && !CONDITION.test(q) && !/\b(?:from|on|in|and|or|last|week|month|yesterday|today)\b/i.test(q) ? { do: "find_file", name: q, ...(m && m[1] ? { type: FILE_TYPES[low(m[1])] } : {}) } : null;
+    return q && !CONDITION.test(q) && !/\b(?:than|size|larger|bigger|older|newer|duplicate|from|on|in|and|or|last|week|month|yesterday|today)\b/i.test(q) ? { do: "find_file", name: q, ...(m && m[1] ? { type: FILE_TYPES[low(m[1])] } : {}) } : null;
   },
   (b) => (/^(?:show|list)(?: me)?(?: (?:my|the|all))*(?: docker)? containers$/.test(b) ? { do: "docker", action: "containers" } : null),
   (b, s) => { const m = /^(start|stop|restart) (?:the )?(?:docker )?container ([\w.-]+)$/i.exec(s); return m ? { do: "docker", action: low(m[1]), container: m[2] } : null; },
@@ -341,6 +344,16 @@ function sequence(said, ctx, verb = "", depth = 0) {
   return whole ? [whole] : null;
 }
 
+/** Is it certain which window is in front after these steps? Only then is it typed into.
+    At first it is the user's own, or Vormir's when the request was written there. */
+function knownFront(steps, front) {
+  return steps.reduce((known, s) => {
+    if (s.do === "open_app" || (s.do === "window" && (s.action === "focus" || (s.front && s.action === "maximize"))) || (s.do === "whatsapp" && s.opens) || s.do === "snap") return true;
+    // A page or folder is still loading, and a closed or minimised window leaves another in front.
+    return s.opens || ["window", "show_desktop", "play", "search", "mail_draft", "whatsapp", "lock", "open_folder", "find_file"].includes(s.do) ? false : known;
+  }, front);
+}
+
 /** Steps that only make sense together become one; null when they don't make sense. */
 function joined(steps, front) {
   let out = [];
@@ -354,8 +367,7 @@ function joined(steps, front) {
     } else if (step.do === "play" && !step.on && last && /^(?:spotify|youtube)$/i.test(last.name || "")) {
       out = [...out.slice(0, -1), { ...step, on: low(last.name) }];
     } else {
-      // The window in front is Vormir's own when the request was written there, until the request opens another.
-      if (step.front && !front && !out.some((s) => s.opens)) return null;
+      if (step.front && !knownFront(out, front)) return null;
       out = [...out, step];
     }
   }
