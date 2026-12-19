@@ -3,34 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'">
-<title>Vormir Desktops</title>
+<title>Vormir Desktop</title>
 <link rel="stylesheet" href="overlay.css">
 </head>
 <body>
-  <!-- One per display, over everything, clicks pass through (desk-overlay.js).
-       Hidden from screenshots, so Helios never sees its own effects. -->
-  <div id="edge" class="edge" aria-hidden="true"></div>
   <div id="fx" class="fx" aria-hidden="true"></div>
   <div id="ghost" class="ghost" aria-hidden="true">
-    <span class="ghost-halo"></span>
-    <svg class="ghost-arrow" viewBox="0 0 24 28" width="24" height="28">
-      <defs>
-        <linearGradient id="g-arrow" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c7bfff"/>
-        </linearGradient>
-      </defs>
-      <path d="M3 2.5v19.2l5.1-4.9 3.4 7.6 3.3-1.5-3.3-7.4h7.1z" fill="url(#g-arrow)" stroke="#2b1f66" stroke-width="1.4" stroke-linejoin="round"/>
+    <svg viewBox="0 0 24 28" width="24" height="28">
+      <path d="M3 2.5v19.2l5.1-4.9 3.4 7.6 3.3-1.5-3.3-7.4h7.1z" fill="#fff" stroke="#1a1206" stroke-width="1.4" stroke-linejoin="round"/>
     </svg>
-    <span id="ghost-label" class="ghost-label"></span>
-  </div>
-  <div id="hud" class="hud" role="status">
-    <span class="orb" aria-hidden="true"><span></span></span>
-    <span class="hud-text">
-      <b id="hud-title">Helios is using this PC</b>
-      <span id="hud-sub">Ready</span>
-    </span>
-    <button id="hud-btn" class="hud-btn" type="button">Stop</button>
-    <kbd id="hud-kbd" class="hud-kbd"></kbd>
   </div>
   <script src="overlay.js"></script>
 </body>

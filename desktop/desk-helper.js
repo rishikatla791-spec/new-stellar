@@ -1,4 +1,4 @@
-/* Keeps the Desktops helper (desk-helper.ps1 + desk-native.cs) running and talks to it.
+/* Keeps the Desktop helper (desk-helper.ps1 + desk-native.cs) running and talks to it.
 
    One request at a time goes out as a JSON line; the answer with the same id comes
    back. A request that takes too long kills the helper (Windows may be stuck on an
@@ -33,24 +33,24 @@ class DeskHelper {
     this.ready = new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         if (this.proc === proc) this.kill();
-        reject(new Error("The Desktops helper did not start."));
+        reject(new Error("The Desktop helper did not start."));
       }, START_TIMEOUT_MS);
       this._onReady = (msg) => {
         clearTimeout(timer);
         this._failStart = null;
-        if (msg.ready) resolve(msg); else { this.kill(); reject(new Error(msg.error || "The Desktops helper did not start.")); }
+        if (msg.ready) resolve(msg); else { this.kill(); reject(new Error(msg.error || "The Desktop helper did not start.")); }
       };
       // Exiting (or failing to spawn) before it says it is ready fails the start at once.
       this._failStart = (err) => { clearTimeout(timer); reject(err); };
     });
     // Only this helper's own events count: an old one exiting late must not touch a newer one.
     proc.on("error", (err) => { if (this.proc === proc) this._gone(err); });
-    proc.stdin.on("error", (err) => { if (this.proc === proc) this._gone(new Error(`The Desktops helper stopped (${err.code || err.message}).`)); });
+    proc.stdin.on("error", (err) => { if (this.proc === proc) this._gone(new Error(`The Desktop helper stopped (${err.code || err.message}).`)); });
     proc.stdout.setEncoding("utf8");
     proc.stdout.on("data", (chunk) => this._read(chunk));
     proc.stderr.setEncoding("utf8");
     proc.stderr.on("data", (chunk) => { this.stderr = (this.stderr + chunk).slice(-2000); });
-    proc.on("exit", () => { if (this.proc === proc) this._gone(new Error(this.stderr.trim().split("\n").pop() || "The Desktops helper stopped.")); });
+    proc.on("exit", () => { if (this.proc === proc) this._gone(new Error(this.stderr.trim().split("\n").pop() || "The Desktop helper stopped.")); });
     // A failed start must not stick: the next call tries again.
     this.ready.catch(() => { if (this.proc === proc) this.ready = null; });
     return this.ready;
@@ -88,7 +88,7 @@ class DeskHelper {
   async call(op, args = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
     await this.start();
     const proc = this.proc;
-    if (!proc) throw new Error("The Desktops helper stopped.");
+    if (!proc) throw new Error("The Desktop helper stopped.");
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {

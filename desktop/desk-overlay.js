@@ -1,11 +1,11 @@
-/* Vormir's layers on the screen while Desktops is on.
+/* Vormir's layers on the screen while Desktop is on.
 
+   - The stone at the top of the screen, and the bar it opens (desk-bar.js).
    - An overlay over each display (overlay.html): transparent, always on top, clicks
-     pass through except on its HUD. It shows the ghost cursor and the effects of
-     each step. It is excluded from screen captures, so Helios's screenshots and
-     the user's recordings show the apps, not Vormir's effects.
+     pass through. It shows Helios's pointer. It is excluded from screen captures, so
+     Helios's screenshots and the user's recordings show the apps, not Vormir's layers.
    - The approval card (approval.html): a small window in the corner of the display
-     Helios is working on, asking the user before a risky step.
+     Helios is working on, asking the user before a risky step (not with full access).
 
    Events come in physical screen pixels (from the helper) and are turned into each
    display's own CSS pixels here. */
@@ -13,6 +13,7 @@
 
 const path = require("node:path");
 const { BrowserWindow, screen, ipcMain } = require("electron");
+const { DeskBar } = require("./desk-bar");
 
 const PRELOAD = path.join(__dirname, "hud-preload.js");
 const APPROVAL_SECONDS = 90;
@@ -22,21 +23,15 @@ const CARD = { width: 420, height: 214 };
 const PROTECT = process.env.VORMIR_HUD_CAPTURE !== "1";
 
 class Hud {
-  constructor({ onStop, onResume }) {
+  constructor({ onStop, ...bar }) {
+    this.bar = new DeskBar({ protect: PROTECT, ...bar });
     this.overlays = new Map();          // display id -> { win, display, ready, queue }
     this.approval = null;               // { win, finish }
-    this.lastState = null;
     this.active = false;
 
-    ipcMain.on("hud:interactive", (e, on) => {
-      const o = this._overlayOf(e.sender);
-      if (o) o.win.setIgnoreMouseEvents(on !== true, { forward: true });
-    });
-    ipcMain.on("hud:stop", (e) => { if (this._isOurs(e.sender)) onStop("You pressed Stop."); });
-    ipcMain.on("hud:resume", (e) => { if (this._overlayOf(e.sender)) onResume(); });
+    ipcMain.on("hud:stop", (e) => { if (this._isApproval(e.sender)) onStop("you pressed Stop"); });
     ipcMain.on("hud:decide", (e, allow) => {
-      const a = this.approval;
-      if (a && !a.win.isDestroyed() && e.sender === a.win.webContents) a.finish(allow === true);
+      if (this._isApproval(e.sender)) this.approval.finish(allow === true);
     });
     const rebuild = () => { if (this.active) { this.hideOverlays(); this.showOverlays(); } };
     screen.on("display-added", rebuild);
@@ -44,12 +39,19 @@ class Hud {
     screen.on("display-metrics-changed", rebuild);
   }
 
-  _overlayOf(sender) {
-    for (const o of this.overlays.values()) if (!o.win.isDestroyed() && o.win.webContents === sender) return o;
-    return null;
+  _isApproval(sender) {
+    return !!(this.approval && !this.approval.win.isDestroyed() && this.approval.win.webContents === sender);
   }
-  _isOurs(sender) {
-    return !!this._overlayOf(sender) || !!(this.approval && !this.approval.win.isDestroyed() && this.approval.win.webContents === sender);
+
+  /** Desktop was switched on or off. */
+  show() { this.showOverlays(); this.bar.show(); }
+  hide() { this.hideOverlays(); this.bar.hide(); }
+  destroy() { this.hideOverlays(); this.bar.destroy(); }
+
+  /** Helios is about to click here (physical pixels): the stone and the bar let it through. */
+  clearPath(x, y) {
+    const p = screen.screenToDipPoint({ x, y });
+    this.bar.clearPath(p.x, p.y);
   }
 
   /* --- overlays ------------------------------------------------------------ */
@@ -61,18 +63,17 @@ class Hud {
       const win = new BrowserWindow({
         x, y, width, height, show: false, frame: false, transparent: true, resizable: false, movable: false,
         minimizable: false, maximizable: false, fullscreenable: false, focusable: false, skipTaskbar: true,
-        hasShadow: false, alwaysOnTop: true, backgroundColor: "#00000000", title: "Vormir Desktops",
+        hasShadow: false, alwaysOnTop: true, backgroundColor: "#00000000", title: "Vormir Desktop",
         webPreferences: { preload: PRELOAD, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
       });
       win.setAlwaysOnTop(true, "screen-saver");
-      win.setIgnoreMouseEvents(true, { forward: true });
+      win.setIgnoreMouseEvents(true);
       win.setContentProtection(PROTECT);
       win.setBounds({ x, y, width, height });
       const o = { win, display, ready: false, queue: [] };
       win.webContents.once("did-finish-load", () => {
         o.ready = true;
         win.showInactive();
-        if (this.lastState) this._send(o, { ...this.lastState, primary: display.id === screen.getPrimaryDisplay().id });
         for (const ev of o.queue.splice(0)) this._send(o, ev);
       });
       win.on("closed", () => { if (this.overlays.get(display.id) === o) this.overlays.delete(display.id); });
@@ -93,46 +94,26 @@ class Hud {
     o.win.webContents.send("hud:event", ev);
   }
 
-  // Physical screen pixels -> { display, local CSS point }.
-  _locate(x, y) {
+  // Physical screen pixels -> { display, local CSS point } (on the given display, if any).
+  _locate(x, y, on) {
     const dip = screen.screenToDipPoint({ x, y });
-    const display = screen.getDisplayNearestPoint(dip);
+    const display = on || screen.getDisplayNearestPoint(dip);
     return { display, x: dip.x - display.bounds.x, y: dip.y - display.bounds.y };
   }
-  _rect(r, display) {
-    if (!Array.isArray(r) || r.length !== 4) return undefined;
-    const d = screen.screenToDipRect(null, { x: r[0], y: r[1], width: r[2], height: r[3] });
-    return [d.x - display.bounds.x, d.y - display.bounds.y, d.width, d.height];
-  }
 
-  /** The session's state, shown by every overlay (the HUD only on the primary display). */
-  state(s) {
-    this.lastState = { type: "state", ...s };
-    const primary = screen.getPrimaryDisplay().id;
-    for (const o of this.overlays.values()) this._send(o, { ...this.lastState, primary: o.display.id === primary });
-  }
+  /** What Helios is doing, for the bar. */
+  state(s) { this.bar.state(s); }
 
-  /** One step's effect. Points and rects are physical screen pixels. */
+  /** One step's effect: the pointer going to a point, or a drag. In physical screen pixels. */
   effect(ev) {
     if (!this.active) return;
-    let anchor = null;
-    if (Number.isFinite(ev.x) && Number.isFinite(ev.y)) anchor = [ev.x, ev.y];
-    else if (Number.isFinite(ev.x1)) anchor = [ev.x1, ev.y1];
-    else if (Array.isArray(ev.rect)) anchor = [ev.rect[0] + ev.rect[2] / 2, ev.rect[1] + ev.rect[3] / 2];
-    const where = anchor ? this._locate(anchor[0], anchor[1]) : null;
-    const target = where ? where.display.id : screen.getPrimaryDisplay().id;
-    const o = this.overlays.get(target);
+    const drag = ev.type === "drag";
+    const a = drag ? this._locate(ev.x1, ev.y1) : this._locate(ev.x, ev.y);
+    const o = this.overlays.get(a.display.id);
     if (!o) return;
-    const out = { ...ev };
-    const disp = o.display;
-    if (Number.isFinite(ev.x) && Number.isFinite(ev.y)) { const p = this._locate(ev.x, ev.y); out.x = p.x; out.y = p.y; }
-    if (Number.isFinite(ev.x1)) {
-      const a = this._locate(ev.x1, ev.y1), b = this._locate(ev.x2, ev.y2);
-      Object.assign(out, { x1: a.x, y1: a.y, x2: b.x, y2: b.y });
-    }
-    if (ev.rect) out.rect = this._rect(ev.rect, disp);
-    if (ev.boxes) out.boxes = ev.boxes.map((r) => this._rect(r, disp)).filter(Boolean);
-    this._send(o, out);
+    if (!drag) { this._send(o, { ...ev, x: a.x, y: a.y }); return; }
+    const b = this._locate(ev.x2, ev.y2, a.display);
+    this._send(o, { ...ev, x1: a.x, y1: a.y, x2: b.x, y2: b.y });
   }
 
   /* --- approvals ----------------------------------------------------------- */
@@ -178,6 +159,7 @@ class Hud {
   handles() {
     const wins = [...this.overlays.values()].map((o) => o.win);
     if (this.approval) wins.push(this.approval.win);
+    wins.push(...this.bar.windows());
     const out = new Set();
     for (const w of wins) {
       if (w.isDestroyed()) continue;

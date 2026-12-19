@@ -5,7 +5,7 @@
    - The title bar is the window's: it drags it, and draws minimise, maximise and close.
    - "Up to date" says whether this checkout has its branch's latest code (a click checks again).
    - Connectors: Browser opens a real browser beside the chat, the one Helios browses
-     with; Desktops (its own panel, vormir-desktops.js) lets Helios use this computer.
+     with; Desktop (vormir-desktops.js) lets Helios use this whole computer.
    - The microphone under the bar starts Windows' voice typing in the message box. */
 (function () {
   "use strict";
@@ -88,33 +88,27 @@
       dlg.showModal();
     });
   }
-  // Asked every time it is switched on: it hands Helios this computer's mouse and keyboard.
-  const confirmDesktop = (shortcut) => ask("Let Helios use this PC?",
-    "While Desktops is on, Helios can read your apps, take screenshots, and click and type when you ask it to. "
-    + "You see every step on screen. It asks before anything risky, pauses if you move the mouse, and stops at once with Stop or "
-    + (shortcut || "Ctrl+Alt+Esc") + ".", "Switch on");
-
   // Once: Helios (agy) finds the connectors through a "vormir" server in its own MCP settings.
   let bridgeReady = false;
-  async function ensureBridge() {
+  async function ensureBridge({ ask: mayAsk = true } = {}) {
     if (bridgeReady) return true;
     const state = await desk.connectors.bridge().catch(() => ({ agy: false }));
     if (!state.agy) return false;                      // no Helios here: the panel still works by hand
     if (state.registered) { bridgeReady = true; return true; }
-    const yes = await ask("Connect the connectors to Helios?",
-      "Helios finds Browser and Desktops through a server named \"vormir\" in its own settings. Vormir adds it once; "
+    const yes = !mayAsk || await ask("Connect the connectors to Helios?",
+      "Helios finds Browser and Desktop through a server named \"vormir\" in its own settings. Vormir adds it once; "
       + "it offers tools only while this app is open. Remove it any time with: agy mcp remove vormir", "Connect");
     if (!yes) return false;
     try {
       bridgeReady = (await desk.connectors.register()).registered;
-      if (bridgeReady && window.toast) window.toast("Connected. Helios can use Browser from your next message.", { kind: "info", timeout: 5000 });
+      if (bridgeReady && window.toast) window.toast("Connected. Helios can use Browser and Desktop from your next message.", { kind: "info", timeout: 5000 });
     } catch (err) {
       if (window.toast) window.toast(err.message, { kind: "error" });
     }
     return bridgeReady;
   }
-  // For the Desktops panel (vormir-desktops.js).
-  window.vxDesk = { ask, ensureBridge, confirmDesktop };
+  // For the Desktop button (vormir-desktops.js).
+  window.vxDesk = { ask, ensureBridge };
 
   /* --- the Browser panel ------------------------------------------------- */
   const panel = $("#vx-browser");

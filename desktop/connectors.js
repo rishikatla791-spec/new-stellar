@@ -2,7 +2,7 @@
 
    Browser   a real browser inside the Vormir window (a WebContentsView beside the
              chat). The user sees every page Helios opens, and can use it too.
-   Desktops  this PC: its screen, windows, apps, mouse and keyboard (desk-connector.js).
+   Desktop  this PC: its screen, windows, apps, mouse and keyboard (desk-connector.js).
              Off until the user switches it on; Stop switches it off at once.
 
    Services  Spotify and npm through their own APIs (desk-quick.js, service_tools.py).
@@ -341,7 +341,7 @@ function createFiles(dataDir, system) {
 }
 
 /** service(name, args): has Vormir's server call a connected service (main.js). */
-function createConnectors({ getWindow, send, dataDir, onStop, service }) {
+function createConnectors({ getWindow, send, dataDir, onStop, bar, service }) {
   const browser = new BrowserConnector({
     getWindow,
     onState: (s) => send("connector:browser-state", s),
@@ -351,7 +351,7 @@ function createConnectors({ getWindow, send, dataDir, onStop, service }) {
   const system = new DeskHelper({ script: path.join(__dirname, "desk-system.ps1") });
   const office = new DeskHelper({ script: path.join(__dirname, "desk-office.ps1") });
   let desktop = null;
-  const hud = new Hud({ onStop: (why) => onStop(why), onResume: () => desktop.resume() });
+  const hud = new Hud({ onStop: (why) => onStop(why), ...bar });
   desktop = new DesktopConnector({ helper, system, office, hud, dataDir, send, selfPids: () => new Set([process.pid, path.basename(process.execPath).toLowerCase()]) });
   const quick = new QuickTools({ desktop, system, office, service, files: createFiles(dataDir, system),
     open: (p) => shell.openPath(p), openLink: (url) => shell.openExternal(url) });
@@ -361,7 +361,7 @@ function createConnectors({ getWindow, send, dataDir, onStop, service }) {
   async function call(name, args) {
     const tool = TOOLS.find((t) => t.name === name);
     if (!tool) throw new Error(`Unknown tool ${name}.`);
-    if (!enabled()[tool.connector]) throw new Error(`The ${tool.connector === "desktop" ? "Desktops" : "Browser"} connector is off. Ask the user to switch it on in Vormir's title bar.`);
+    if (!enabled()[tool.connector]) throw new Error(`The ${tool.connector === "desktop" ? "Desktop" : "Browser"} connector is off. Ask the user to switch it on in Vormir's title bar.`);
     switch (name) {
       case "browser_navigate": return text(await browser.navigate(args.url));
       case "browser_read": return text(await browser.read());

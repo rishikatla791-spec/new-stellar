@@ -1567,13 +1567,14 @@ async function sendFollowUp(text) {
       appendMessage({ id: res.id, message_type: "user", message_content: text });
       maybeScroll();
     }
+    return true;
   } catch (err) {
     if (err.status === 409) {
       if (state.turn && state.turn.chatId === chatId) detachTurn();
-      await sendMessage(text, []);
-      return;
+      return sendMessage(text, []);
     }
     toast("Couldn't add that to the answer. " + err.message);
+    return false;
   }
 }
 
@@ -2403,7 +2404,23 @@ window.vormirChats = {
   item: chatItem,
   select: selectChat,
   create: newChat,
+  ask: askFromBar,
+  stop: stopGeneration,
 };
+/* A message from the desktop app's bar (vormir-desktops.js): into the running reply, or
+   as a new one. What is half-written in this page's own box stays there. */
+async function askFromBar(text) {
+  if (submitting) return false;
+  submitting = true;
+  const draft = el.input.value;
+  try {
+    if (state.turn && state.turn.chatId === state.chatId) return await sendFollowUp(text);
+    return await sendMessage(text, []);
+  } finally {
+    submitting = false;
+    if (draft && el.input.value !== draft) { el.input.value = draft; autosize(); }
+  }
+}
 el.topNew.addEventListener("click", () => newChat());
 
 /* ------------------------------------------------------------------ */

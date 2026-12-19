@@ -10,7 +10,7 @@ const path = require("node:path");
 
 function setup({ mode = "never", allow = true, sys = {}, run, fg = { app: "whatsapp.root.exe", appName: "WhatsApp", title: "WhatsApp", handle: 7 }, files = {} } = {}) {
   const log = { asked: [], sys: [], links: [], opened: [] };
-  const hud = { state() {}, effect() {}, ask: async (a) => { log.asked.push(a); return allow; }, cancelAsk() {}, hideOverlays() {}, showOverlays() {}, handles: () => new Set() };
+  const hud = { state() {}, effect() {}, ask: async (a) => { log.asked.push(a); return allow; }, cancelAsk() {}, hide() {}, show() {}, handles: () => new Set() };
   const helper = { start: async () => ({}), kill() {}, call: async (op) => (op === "foreground" ? fg : op === "windows" ? [fg] : op === "ui_read" ? { window: fg, elements: [{ id: 1, role: "edit", name: "Type a message" }], total: 1 } : {}) };
   const system = { start: async () => ({}), kill() { log.killed = true; }, call: async (op, a) => { log.sys.push([op, a]); return typeof sys[op] === "function" ? sys[op](a) : sys[op]; } };
   const desktop = new DesktopConnector({ helper, system, hud, send() {}, selfPids: () => new Set(), dataDir: () => path.join(os.tmpdir(), "vx-none-" + process.pid) });

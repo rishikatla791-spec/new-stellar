@@ -1,4 +1,4 @@
-/* What Helios may do on this PC, decided before every Desktops action.
+/* What Helios may do on this PC, decided before every Desktop action.
 
    Per app (by its .exe), the user picks one of:
      full    Helios may see it and use it (the default)
@@ -11,6 +11,8 @@
    Approvals: in "risky" mode (the default) Helios asks before actions that may
    send, delete, buy or close; in "every" mode it asks before each action; in
    "never" mode it never asks (the app rules, Stop and the mouse pause still hold).
+   The title bar's Desktop button starts with full access (withFullAccess): "never",
+   with every app usable except the hidden ones.
    Pure functions only: easy to test, nothing here touches the screen. */
 "use strict";
 
@@ -56,6 +58,13 @@ function withAppLevel(rules, app, level) {
 function withMode(rules, mode) {
   if (!MODES.includes(mode)) throw new Error("The approval mode is risky, every or never.");
   return cleanRules({ mode, apps: rules.apps });
+}
+
+/** Full access, as the Desktop button gives: never asks, and every app may be used,
+    terminals included. Only apps that are hidden (password managers) stay hidden. */
+function withFullAccess(rules) {
+  const apps = Object.fromEntries(Object.entries(rules.apps).map(([app, level]) => [app, level === "hidden" ? "hidden" : "full"]));
+  return cleanRules({ mode: "never", apps });
 }
 
 /** "full", "view", "hidden", or "self" for Vormir's own windows. self holds Vormir's
@@ -168,6 +177,6 @@ function userTookOver(last, now, at, { distance = 40, within = 20000 } = {}) {
 }
 
 module.exports = {
-  LEVELS, MODES, DEFAULT_RULES, cleanRules, withAppLevel, withMode, levelFor, canSee, canUse, hiddenApps,
+  LEVELS, MODES, DEFAULT_RULES, cleanRules, withAppLevel, withMode, withFullAccess, levelFor, canSee, canUse, hiddenApps,
   approvalReason, describe, normaliseKeys, toScreen, userTookOver,
 };
