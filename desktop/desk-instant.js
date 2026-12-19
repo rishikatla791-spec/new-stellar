@@ -9,7 +9,8 @@
    rules and the log cover it. A reply only claims what was checked. */
 "use strict";
 
-const { parse, findWindows } = require("./desk-phrases");
+const { parse, bare, exactText, findWindows } = require("./desk-phrases");
+const { asked } = require("./desk-recipes");
 const { SITES } = require("./desk-names");
 const { MORE, SENDS } = require("./desk-instant-more");
 
@@ -36,16 +37,16 @@ const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minut
 const top = (lines) => { const all = lines.split("\n"); return all.length > TOP ? [...all.slice(0, TOP), `and ${all.length - TOP} more`].join("\n") : lines; };
 
 class Instant {
-  /** desktop, quick, reminders: the connector, its direct tools and desk-reminders.js; region: the PC's country;
+  /** desktop, quick, reminders, recipes: the connector, its direct tools, desk-reminders.js, desk-recipes.js; region: the PC's country;
       save(shot) keeps a screenshot and answers its path; run(file, args, { timeout }) runs a program
       and answers what it wrote; notify(text) tells the user something later. */
-  constructor({ desktop, quick, reminders, region = "", save, run, notify = () => {}, fetch: get = fetch, now = () => new Date() }) {
-    Object.assign(this, { desktop, quick, reminders, region, save, run, notify, get, now, last: Promise.resolve(), running: 0 });
+  constructor({ desktop, quick, reminders, recipes, region = "", save, run, notify = () => {}, fetch: get = fetch, now = () => new Date() }) {
+    Object.assign(this, { desktop, quick, reminders, recipes, region, save, run, notify, get, now, last: Promise.resolve(), running: 0 });
   }
 
   /** The steps a request means, or null. Apps and windows are looked up only when it needs them. */
   async plan(text, from) {
-    const base = { region: this.region, front: from === "bar", now: this.now() };
+    const base = { region: this.region, front: from !== "chat", now: this.now() };
     const simple = parse(text, base);
     if (simple && simple.every((s) => !s.opens && !s.front && !["window", "snap", "search"].includes(s.do))) return simple;
     const [apps, windows, front] = await Promise.all([this.desktop.helper.call("start_apps"), this.desktop.windows(), this.desktop.helper.call("foreground")]);
@@ -53,20 +54,31 @@ class Instant {
     return parse(text, { ...base, apps: [].concat(apps || []), windows: open });
   }
 
+  /** from: "bar" or "chat", where the user wrote it, or "helios", using it as one of its tools. */
   async handle(text, { from = "bar" } = {}) {
     const started = performance.now();
     // One at a time: the bar and the chat could both ask.
     const turn = this.last.then(() => this._handle(text, from, started));
     this.last = turn.catch(() => {});
     this.running += 1;
-    try { return await turn; } finally { this.running -= 1; }
+    try {
+      const r = await turn;
+      // Helios may keep how it does this one, when it gets it whole.
+      if (from !== "helios") this.recipes.begin(r.handled || r.note ? null : bare(text));
+      return r;
+    } finally { this.running -= 1; }
   }
 
   async _handle(text, from, started) {
+    const ms = () => Math.round(performance.now() - started), said = bare(text);
+    const mine = from === "helios" || !said ? null : this._own(said);
+    if (mine) return { handled: true, reply: mine, ms: ms() };
+    const routine = from === "helios" || !said ? null : this.recipes.routine(said);
     let steps = null;
     // If Windows is slow to say what is open, Helios takes it: better than making the user wait twice.
-    try { steps = await Promise.race([this.plan(text, from), wait(PLAN_MS)]); } catch (err) { return { handled: false }; }
-    if (!steps) return { handled: false };
+    try { steps = await Promise.race([this.plan(routine ? routine.say : text, from), wait(PLAN_MS)]); } catch (err) { return { handled: false }; }
+    if (!steps && routine) return { handled: false, note: `"${routine.request}" is the user's own routine. It means: ${routine.say}` };
+    if (!steps) return (said && from !== "helios" && await this._learned(said, ms)) || { handled: false };
     const done = [];
     for (const [i, step] of steps.entries()) {
       try { done.push(await this.DO[step.do].call(this, step, { last: i === steps.length - 1, before: steps.slice(0, i).reverse().find((s) => s.opens) })); } catch (err) {
@@ -79,7 +91,30 @@ class Instant {
         break;
       }
     }
-    return { handled: true, reply: done.join(done.some((d) => d.includes("\n")) ? "\n" : " "), ms: Math.round(performance.now() - started) };
+    return { handled: true, reply: done.join(done.some((d) => d.includes("\n")) ? "\n" : " "), ms: ms() };
+  }
+
+  /** The user's own routines: made, listed and forgotten. Answers what was done, or null when it isn't about them. */
+  _own(said) {
+    const a = asked(said);
+    if (!a) return null;
+    if (a.do === "list") return this.recipes.list().join("\n") || 'Nothing yet. Make one like this: when I say "movie time", set volume to 60 and turn on dark mode';
+    if (a.do === "forget_all") return `Forgot ${this.recipes.forgetAll()}.`;
+    if (a.do === "forget") return this.recipes.forget(a.name) ? `Forgot "${a.name}".` : null;
+    this.recipes.make(a.name, a.say);
+    return `Saved. "${a.name}" now means: ${a.say}`;
+  }
+
+  /** Something Helios worked out before: done the same way, and checked the same way. Null when there is nothing. */
+  async _learned(said, ms) {
+    const found = this.recipes.find(said, (v) => exactText(v) !== null);
+    if (!found) return null;
+    const { failed, done } = await this.desktop.run({ steps: found.steps, read_after: false });
+    if (failed && STOPPED.test(failed)) return { handled: true, reply: "Stopped.", ms: ms() };
+    this.recipes.went(found.recipe, !failed);
+    const end = found.steps[found.steps.length - 1];
+    if (!failed) return { handled: true, reply: `Done. ${end.gone ? `"${end.text}" is gone` : `It shows "${end.text}"`}.`, ms: ms() };
+    return { handled: false, note: `The way this was done before stopped. ${failed}${done.length ? ` Already done: ${done.join("; ")}` : ""}` };
   }
 
   /* --- helpers --- */

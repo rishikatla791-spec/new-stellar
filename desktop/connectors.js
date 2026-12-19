@@ -26,6 +26,7 @@ const { Files } = require("./desk-files");
 const { QuickTools, QUICK_TOOLS } = require("./desk-quick");
 const { Instant } = require("./desk-instant");
 const { Reminders } = require("./desk-reminders");
+const { Recipes } = require("./desk-recipes");
 
 const MAX_BODY = 1024 * 1024;
 const PAGE_TEXT_LIMIT = 15000;
@@ -296,7 +297,7 @@ const TOOLS = [
   { name: "desktop_open_app", connector: "desktop", description: "Open any app in the Start menu by its name, Store apps included (WhatsApp, Notepad, Excel, Spotify, Visual Studio Code), or a Settings page by its ms-settings: address. Waits only until its window is in front, and returns that window's parts with ids for desktop_act, so you don't need desktop_read after it. Much faster than pressing Win and searching.",
     inputSchema: obj({ name: { type: "string" } }, ["name"]) },
   { name: "desktop_run", connector: "desktop", description: "Do a whole task in one call: up to 30 steps, in order, then read the window in front. Far faster than one call per step, so plan the whole task and send it at once. Each step is an object with \"do\" and that action's fields. By the names on screen, which need no desktop_read first, wait for the part to appear, and check that it worked: press {name, role, app, action}; fill {name, text, submit} (a box by its name or label; submit presses Enter); check {name, on} (a check box or switch); expect {text, gone} (wait until words are on screen: put one after anything that matters, and last, to know the task worked). app picks an app's window when it isn't in front. They refuse when two parts fit a name; then give its full name or role. Others: open_app {name}; act {element_id, action, text}; click {x, y, button, clicks}; type {text}; key {keys, repeat}; scroll {direction, amount, x, y}; drag {from_x, from_y, to_x, to_y}; window {window_handle or app, action}; read {window_handle, find}; wait {ms}; and system, media, files, find_file, open_file, office with the fields of desktop_system, desktop_media and so on. Ids for act come from the last read (including one earlier in the same run). Stops at the first step that fails and says which.",
-    inputSchema: obj({ steps: { type: "array", items: { type: "object" }, description: "e.g. [{\"do\":\"open_app\",\"name\":\"Clock\"},{\"do\":\"press\",\"name\":\"Timer\"},{\"do\":\"press\",\"name\":\"Add new timer\"},{\"do\":\"expect\",\"text\":\"Add new timer\"}]" }, read_after: { type: "boolean", description: "Read the window in front at the end; default true" } }, ["steps"]) },
+    inputSchema: obj({ steps: { type: "array", items: { type: "object" }, description: "e.g. [{\"do\":\"open_app\",\"name\":\"Clock\"},{\"do\":\"press\",\"name\":\"Timer\"},{\"do\":\"press\",\"name\":\"Add new timer\"},{\"do\":\"expect\",\"text\":\"Add new timer\"}]" }, read_after: { type: "boolean", description: "Read the window in front at the end; default true" }, learn: { type: "boolean", description: "true when these steps alone do everything the user asked, would be right again whenever they say the same, and don't depend on anything you read: then the next time it is done at once, without you. Start with open_app, use parts by name, and end with an expect that proves it worked" }, blanks: { type: "array", items: { type: "string" }, description: "With learn: the words of the request that may differ next time and that you typed, like [\"lofi beats\"]" } }, ["steps"]) },
   { name: "desktop_clipboard", connector: "desktop", description: "Read the clipboard's text (the user is asked first), or write text to it.",
     inputSchema: obj({ action: { type: "string", enum: ["read", "write"] }, text: { type: "string" } }, ["action"]) },
   { name: "desktop_paint", connector: "desktop", description: "Draw any picture live in Microsoft Paint with thousands of real mouse strokes. Read your paint-draw skill first. In order: windows lists the open Paint windows; plan turns a picture file into strokes by itself in under a minute and shows you how it will look; draw draws a plan; status waits up to 45 s and says how far it is; fix compares the real canvas with the picture and plans the repairs, to be drawn with draw. Also: layout shows where Paint's controls are, check says how long a plan takes, marks draws a small test, stop ends it. plan, fix and draw go on in the background: keep calling status until it says DONE or STOPPED.",
@@ -392,7 +393,8 @@ function createConnectors({ getWindow, send, dataDir, onStop, bar, service }) {
     open: (p) => shell.openPath(p), openLink: (url) => shell.openExternal(url) });
   desktop.quick = quick;
   const reminders = new Reminders({ file: () => path.join(dataDir(), "reminders.json"), show: showReminder });
-  const instant = new Instant({ desktop, quick, reminders, region: app.getLocaleCountryCode(), save: saveShot, run: runProgram, notify: (what) => showReminder({ text: what }) });
+  const recipes = new Recipes({ file: () => path.join(dataDir(), "recipes.json") });
+  const instant = new Instant({ desktop, quick, reminders, recipes, region: app.getLocaleCountryCode(), save: saveShot, run: runProgram, notify: (what) => showReminder({ text: what }) });
   const enabled = () => ({ browser: true, services: true, desktop: desktop.enabled });
 
   async function call(name, args) {
@@ -427,6 +429,9 @@ function createConnectors({ getWindow, send, dataDir, onStop, bar, service }) {
         const lines = [...r.done];
         if (r.failed) lines.push(r.failed);
         else lines.push(`All ${r.done.length} steps done.`);
+        if (args.learn === true && !r.failed) {
+          try { recipes.learn(args.steps, args.blanks); lines.push("Learned: the next time the user asks this, it is done at once, without you."); } catch (err) { lines.push(`Not learned, which is fine: ${err.message}.`); }
+        }
         if (r.read) lines.push("", "Now in front:", readText(r.read));
         else if (r.readError) lines.push(`Couldn't read the window in front: ${r.readError}`);
         return text(lines.join("\n"));
@@ -447,7 +452,7 @@ function createConnectors({ getWindow, send, dataDir, onStop, bar, service }) {
         return text(`${head}${extra}\n${r.read ? readText(r.read) : r.readError}`);
       }
       case "desktop_instant": {
-        const r = await instant.handle(String(args.request || ""), { from: "bar" });
+        const r = await instant.handle(String(args.request || ""), { from: "helios" });
         if (!r.handled) throw new Error(r.note || "That isn't one of the instant ones. Use the other tools.");
         return text(r.reply);
       }
@@ -501,7 +506,7 @@ function createConnectors({ getWindow, send, dataDir, onStop, bar, service }) {
     });
   }
 
-  return { browser, desktop, instant, reminders, helper, system, office, hud, enabled, startServer, normaliseUrl };
+  return { browser, desktop, instant, reminders, recipes, helper, system, office, hud, enabled, startServer, normaliseUrl };
 }
 
 module.exports = { createConnectors, normaliseUrl, TOOLS };

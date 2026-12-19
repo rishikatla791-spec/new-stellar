@@ -249,6 +249,7 @@ async function askHelios(text) {
   await leaveBar();
   if (!connectors.desktop.enabled) return;
   // What a ready-made function does (desk-instant.js) is over before Helios would have read it.
+  if (busy) connectors.recipes.begin(null);               // its words lean on what is being done
   const quick = busy || halts !== before ? { handled: false } : await connectors.instant.handle(text, { from: "bar" });
   if (halts !== before) { connectors.desktop.turn("idle"); return; }
   if (quick.handled) {
@@ -315,8 +316,11 @@ function wireIpc() {
     return state;
   });
   on("desktop:state", () => connectors.desktop.snapshot());
-  on("desktop:instant", (text) => (connectors.desktop.enabled && (!connectors.desktop.thinking || connectors.instant.running)
-    ? connectors.instant.handle(String(text), { from: "chat" }) : { handled: false }));
+  on("desktop:instant", (text) => {
+    if (connectors.desktop.enabled && (!connectors.desktop.thinking || connectors.instant.running)) return connectors.instant.handle(String(text), { from: "chat" });
+    connectors.recipes.begin(null);
+    return { handled: false };
+  });
   on("desktop:asked", () => connectors.desktop.asked({ thinking: false }));
   on("desktop:turn", (phase, text) => turnChanged(String(phase), String(text || "")));
   on("connectors:state", () => connectors.enabled());

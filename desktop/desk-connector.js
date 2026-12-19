@@ -52,17 +52,6 @@ const clip = (s, n) => { const t = String(s == null ? "" : s).replace(/\s+/g, " 
 const center = (b) => [Math.round(b[0] + b[2] / 2), Math.round(b[1] + b[3] / 2)];
 const short = (r) => clip(typeof r === "string" ? r : JSON.stringify(r), 120);
 
-/** A part used by its id, as a step that finds it again by its name. Without a name it can't be repeated. */
-function actedOn(item, action, text, win) {
-  const name = item.name || "", app = win && win.appName, shown = { name, app };
-  if (action === "scroll_into_view" || action === "focus") return null;
-  if (!name && action !== "set_value") return { do: "click" };
-  if (action === "set_value") return { do: "fill", ...shown, text };
-  if (typeof item.checked === "boolean" && (action === "click" || action === "toggle")) return { do: "check", ...shown, on: !item.checked };
-  if (["click", "double_click", "right_click"].includes(action)) return { do: "press", ...shown, role: item.role, ...(action === "click" ? {} : { action }) };
-  return { do: "press", ...shown, role: item.role };
-}
-
 class DesktopConnector {
   constructor({ helper, system = null, office = null, painter = new Painter(), hud, dataDir, selfPids, send }) {
     this.helper = helper;
@@ -70,7 +59,6 @@ class DesktopConnector {
     this.office = office;              // the desk-office.ps1 helper, started when first used
     this.quick = null;                 // desk-quick.js's tools, as steps of run()
     this.byName = new ByName(this);    // press, fill, check and expect, by the names on screen
-    this.did = () => {};               // told of every step that worked, so a task can be repeated (desk-recipes.js)
     this.failing = { text: "", times: 0 };
     this.painter = painter;            // a drawing in Paint
     painter.onChange = () => this._painted();
@@ -398,7 +386,6 @@ class DesktopConnector {
         const result = await spec.perform(t);
         if (spec.after) spec.after(t, result);
         this._record({ kind: spec.kind, text, app: t.win && t.win.appName, status: "done", at: t.near });
-        if (spec.replay) this.did(spec.replay(t, result));
         if (spec.input) this.failing = { text: "", times: 0 };
         return result;
       } catch (err) {
@@ -501,7 +488,6 @@ class DesktopConnector {
     return this.step({
       kind: "act", input: true, details: { action, text },
       target: async () => ({ win: this.itemsWindow, label: item.name || item.role, near: pt }),
-      replay: (t) => actedOn(item, action, text, t.win),
       show: () => this.hud.effect({ type: "pointer", x: pt[0], y: pt[1], kind: kindOf[action] || "move", ms: GLIDE_MS }),
       perform: async () => {
         this.hud.clearPath(pt[0], pt[1]);
@@ -525,7 +511,6 @@ class DesktopConnector {
         this.lastPointer = { ...pt, t: Date.now() };
         return r;
       },
-      replay: () => ({ do: "click" }),
     });
   }
 
@@ -544,7 +529,6 @@ class DesktopConnector {
           return r;
         } finally { this.dragging = false; }
       },
-      replay: () => ({ do: "drag" }),
     });
   }
 
@@ -563,7 +547,6 @@ class DesktopConnector {
         if (pt) this.lastPointer = { ...pt, t: Date.now() };
         return r;
       },
-      replay: (t) => ({ do: pt ? "click" : "scroll", direction: dir, amount, app: t.win.appName }),
     });
   }
 
@@ -580,7 +563,6 @@ class DesktopConnector {
         const { seen = null } = (await this._h("has_text", { text: value }).catch(() => null)) || {};
         return { ...r, seen, ...(seen === false ? { note: "The box doesn't hold exactly this text. Read it before going on; don't type it again blindly." } : {}) };
       },
-      replay: (t, r) => ({ do: "type", text: value, app: t.win.appName, ...(r.seen === false ? { unsure: true } : {}) }),
     });
   }
 
@@ -591,7 +573,6 @@ class DesktopConnector {
       kind: "key", input: true, details: { keys: combo },
       target: async () => { const w = await this._foreground(); return { win: w, near: w.bounds ? center(w.bounds) : undefined }; },
       perform: () => this._h("key", { keys: combo, repeat: Math.max(1, Math.min(Number(repeat) || 1, 50)) }),
-      replay: (t) => ({ do: "key", keys: combo, ...(Number(repeat) > 1 ? { repeat: Number(repeat) } : {}), app: t.win.appName }),
     });
   }
 
@@ -617,7 +598,6 @@ class DesktopConnector {
       kind: "window", input: true, details: { action: act },
       target: async () => { const w = await this._window(handle); return { win: w, label: clip(w.title, 60), near: w.bounds ? center(w.bounds) : undefined }; },
       perform: (t) => this._h("window", { handle: Number(t.win.handle), action: act, x, y, width, height }),
-      replay: (t) => (act === "move" ? { do: "click" } : { do: "window", action: act, app: t.win.appName }),
     });
   }
 
@@ -628,7 +608,6 @@ class DesktopConnector {
     return this.step({
       kind: "launch", input: true, details: {},
       target: async () => ({ label: app }),
-      replay: () => ({ do: "open_app", name: app }),
       perform: async () => {
         const before = await this._foreground().catch(() => null);
         const r = await this._h("launch", { name: app });

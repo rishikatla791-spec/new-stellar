@@ -60,7 +60,7 @@ test("switches and words on screen", () => {
 /* --- through the connector, on a pretend window that answers --- */
 const WIN = { handle: 5, app: "app.exe", appName: "App", title: "App", bounds: [0, 0, 500, 500] };
 function pc(parts, { act, windows = [WIN] } = {}) {
-  const state = { parts, acts: [], keys: [], reads: 0, did: [] };
+  const state = { parts, acts: [], keys: [], reads: 0 };
   const helper = { start: async () => {}, kill() {}, call: async (op, a = {}) => {
     if (op === "ui_read") { state.reads += 1; const now = typeof state.parts === "function" ? state.parts(state.reads) : state.parts; state.shown = now.map((p, i) => ({ ...p, id: i + 1 })); return { window: WIN, elements: state.shown, total: now.length }; }
     if (op === "ui_act") { const el = state.shown[a.element - 1]; state.acts.push([a.action, el.name, a.text]); if (act) act(a, el, state); return { done: a.action, via: "invoke" }; }
@@ -71,7 +71,6 @@ function pc(parts, { act, windows = [WIN] } = {}) {
   const desk = new DesktopConnector({ helper, hud, send() {}, selfPids: () => new Set([1]), dataDir: () => path.join(os.tmpdir(), `vx-none-${process.pid}`) });
   desk.rules = policy.withFullAccess(policy.cleanRules({}));
   desk.enabled = true;
-  desk.did = (s) => state.did.push(s);
   return { desk, state };
 }
 
@@ -81,7 +80,6 @@ test("a whole task in one call, each part found when it appears", async () => {
   const r = await desk.run({ steps: [{ do: "fill", name: "title", text: "Plan" }, { do: "press", name: "Save" }, { do: "expect", text: "saved" }], read_after: false });
   assert.equal(r.failed, null);
   assert.deepEqual(state.acts, [["set_value", "Title", "Plan"], ["click", "Save", ""]]);
-  assert.deepEqual(state.did, [{ do: "fill", name: "Title", app: "App", text: "Plan" }, { do: "press", name: "Save", app: "App", role: "button" }]);
 });
 
 test("a box that didn't take the text is not called filled", async () => {
@@ -101,14 +99,6 @@ test("a switch that is already right is left alone, and one that won't change is
   assert.equal((await desk.byName.check({ name: "wrap", on: "on" })).already, true);
   assert.equal(state.acts.length, 0);
   await assert.rejects(desk.byName.check({ name: "wrap", on: false }), /doesn't say it is off/);
-});
-
-test("the same press by id can be repeated by name; a click on a point can't", async () => {
-  const { desk, state } = pc([part("button", "Send later"), part("button", "", 50, 50)]);
-  await desk.read({});
-  await desk.act({ element_id: 1 });
-  await desk.act({ element_id: 2 });
-  assert.deepEqual(state.did, [{ do: "press", name: "Send later", app: "App", role: "button" }, { do: "click" }]);
 });
 
 test("words that never appear, and a step that keeps failing, are said plainly", async () => {

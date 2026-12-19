@@ -7,6 +7,7 @@ const { DesktopConnector } = require("../desk-connector");
 const { QuickTools } = require("../desk-quick");
 const { Instant } = require("../desk-instant");
 const { Reminders } = require("../desk-reminders");
+const { Recipes } = require("../desk-recipes");
 const policy = require("../desk-policy");
 
 const NOTEPAD = { handle: 5, app: "notepad.exe", appName: "Notepad", title: "Untitled - Notepad" };
@@ -31,8 +32,9 @@ function pc({ windows = [NOTEPAD], front = windows[0], on = {}, sys = {}, servic
   desktop.quick = quick;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vx-rem-"));
   const reminders = new Reminders({ file: () => path.join(dir, "r.json"), show() {} });
-  const instant = new Instant({ desktop, quick, reminders, region: "IN", run, notify, save: async () => "x.jpg", fetch: web || (async () => { throw new Error("offline"); }) });
-  return { instant, desktop, reminders, log, state };
+  const recipes = new Recipes({ file: () => path.join(dir, "recipes.json") });
+  const instant = new Instant({ desktop, quick, reminders, recipes, region: "IN", run, notify, save: async () => "x.jpg", fetch: web || (async () => { throw new Error("offline"); }) });
+  return { instant, desktop, reminders, recipes, dir, log, state };
 }
 
 module.exports = { pc, NOTEPAD, VORMIR };

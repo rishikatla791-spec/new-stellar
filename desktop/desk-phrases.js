@@ -397,11 +397,18 @@ function joined(steps, front) {
   return out;
 }
 
-function parse(text, ctx = {}) {
+/** The request with plain quotes and without its "hey Vormir" and "please"; "" when it can't be one of ours. */
+function clean(text) {
   let said = String(text == null ? "" : text).replace(/[\u201c\u201d]/g, '"').replace(/[\u2018\u2019]/g, "'").trim();
-  if (!said || said.length > MAX_REQUEST || /[\r\n]/.test(said)) return null;
+  if (!said || said.length > MAX_REQUEST || /[\r\n]/.test(said)) return "";
   said = said.replace(/[ \t\u00a0]+/g, " ");
   while (LEAD.test(said)) said = said.replace(LEAD, "");
+  return said;
+}
+
+function parse(text, ctx = {}) {
+  const said = clean(text);
+  if (!said) return null;
   // After "note:" every word is the note.
   const note = /^(?:(?:take|make|add|save|write)(?: a)? )?note ?: ?(.+)$/i.exec(said);
   if (note) return [{ do: "note", text: note[1] }];
@@ -409,4 +416,4 @@ function parse(text, ctx = {}) {
   return steps && joined(steps, ctx.front === true);
 }
 
-module.exports = { parse, findApp, findWindows, moment, phone };
+module.exports = { parse, clean, bare: (text) => clean(text).replace(TAIL, ""), exactText, findApp, findWindows, moment, phone };

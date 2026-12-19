@@ -224,6 +224,7 @@ Files: open resume.pdf, open stellar folder, biggest files in downloads, tidy my
 Answers: 15% of 240, 10 km in miles, 100 usd in inr, time in tokyo, will it rain in delhi tomorrow, days until christmas
 Time: remind me in 10 minutes to drink water, timer for 5 minutes, schedule a meeting with sam tomorrow at 5 pm
 Notes: note: buy milk, show my notes
-This PC: battery, disk space, my ip, lock my pc, shut down my pc, take a screenshot`;
+This PC: battery, disk space, my ip, lock my pc, shut down my pc, take a screenshot
+Your own: when I say "movie time", set volume to 60 and turn on dark mode`;
 
 module.exports = { MORE: DO, table, SENDS };
