@@ -20,6 +20,7 @@ const OFFICE_TIMEOUT_MS = 110000;     // a long deck with charts; the bridge wai
 const DOCKER_TIMEOUT_MS = 20000;
 const DOCKER_OUTPUT = 12000;
 const CHAT_WAIT_MS = 8000;
+const CHAT_READ_MS = 8000;           // for WhatsApp to leave the chat it was on
 const POLL_MS = 150;
 const MAX_LINK = 2000;                // Windows refuses much longer links
 const CONTAINER = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/;
@@ -278,10 +279,13 @@ class QuickTools {
     const message = String(text || "");
     const link = `whatsapp://send?phone=${number}${message ? `&text=${encodeURIComponent(message)}` : ""}`;
     if (link.length > MAX_LINK) throw new Error("That message is too long for the link. Open the chat without text, then fill in its message box with desktop_act.");
+    const opened = chatOpened(message);
     const win = await this.desktop.step({
       kind: "launch", input: true, details: { line: `Open the WhatsApp chat with +${number}` },
       target: async () => ({ win: this._whatsappRule() }),
       perform: async () => {
+        const shown = (await this.desktop._h("windows")).find((w) => /^whatsapp/i.test(w.app));
+        if (shown) opened.before(await this.desktop._h("ui_read", { handle: Number(shown.handle), max: 400 }).catch(() => null));
         await this.openLink(link);
         for (const until = Date.now() + CHAT_WAIT_MS; Date.now() < until;) {
           await new Promise((r) => setTimeout(r, POLL_MS));
@@ -295,11 +299,34 @@ class QuickTools {
       },
     });
     if (!win) throw new Error("WhatsApp didn't come to the front. Is WhatsApp Desktop installed and signed in?");
-    // Open once the message box is there (a number not on WhatsApp shows a notice instead).
-    const typing = (r) => r.elements.some((e) => /edit|document/i.test(e.role) && /type|message/i.test(`${e.name} ${e.value}`));
-    const { read, readError } = await this.desktop.readSoon(win.handle, typing);
-    return { window: win, read, readError, ready: !!read && typing(read) };
+    let ready = false;
+    const { read, readError } = await this.desktop.readSoon(win.handle, (r) => (ready = opened.now(r)), CHAT_READ_MS);
+    return { window: win, read, readError, ready, chat: opened.chat() };
   }
 }
 
-module.exports = { QuickTools, QUICK_TOOLS, levelFrom, onOff };
+/** Has WhatsApp opened the chat a link asked for? For a second or more it still shows the chat it
+    was on, under a "Starting chat" notice, and a message must never go to that one. */
+function chatOpened(message) {
+  const tidy = (s) => String(s || "").replace(/\s+/g, " ").trim();
+  const wanted = tidy(message).slice(0, 60);
+  const look = (r) => {
+    const parts = (r && r.elements) || [];
+    const box = parts.find((e) => /edit/i.test(e.role) && /^type a message/i.test(e.name || ""));
+    return { chat: box ? box.name : null, filled: !!box && !!wanted && tidy(box.value).includes(wanted),
+      starting: parts.some((e) => /^starting chat$/i.test(e.name || "")) };
+  };
+  let before = look(null), started = false, last = before;
+  return {
+    before: (r) => { before = look(r); },
+    now: (r) => {
+      last = look(r);
+      started = started || last.starting;
+      if (!last.chat || last.starting || (wanted && !last.filled)) return false;
+      return started || last.chat !== before.chat || (!!wanted && !before.filled);
+    },
+    chat: () => (last.chat ? tidy(last.chat.replace(/^type a message( to)?/i, "")) : ""),
+  };
+}
+
+module.exports = { chatOpened, QuickTools, QUICK_TOOLS, levelFrom, onOff };

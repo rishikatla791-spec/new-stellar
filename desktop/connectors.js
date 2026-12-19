@@ -397,8 +397,8 @@ function createConnectors({ getWindow, send, dataDir, onStop, bar, service }) {
       case "desktop_clipboard": return text(await desktop.clipboard(args));
       case "whatsapp_chat": {
         const r = await quick.call(name, args);
-        const head = r.ready ? `The chat is open${args.text ? " with the message filled in, not sent" : ""}.`
-          : "WhatsApp is open, but no message box showed: the number may not be on WhatsApp, or it is still loading.";
+        const head = r.ready ? `The chat is open${r.chat ? ` with ${r.chat}` : ""}${args.text ? ", the message filled in and not sent" : ""}.`
+          : `That chat did NOT open: the number may not be on WhatsApp, or WhatsApp is still loading.${r.chat ? ` It still shows ${r.chat}.` : ""} Don't type or send anything in it.`;
         return text(`${head}\n${r.read ? readText(r.read) : r.readError}`);
       }
       default: return text(await quick.call(name, args));

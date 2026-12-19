@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { DesktopConnector } = require("../desk-connector");
-const { QuickTools, QUICK_TOOLS, levelFrom, onOff } = require("../desk-quick");
+const { chatOpened, QuickTools, QUICK_TOOLS, levelFrom, onOff } = require("../desk-quick");
 const policy = require("../desk-policy");
 const os = require("node:os");
 const path = require("node:path");
@@ -82,11 +82,31 @@ test("whatsapp fills the message in but never sends, and keeps the app's rule", 
   const r = await quick.whatsapp({ phone: "+91 98765-43210", text: "Hi & bye" });
   assert.deepEqual(log.links, ["whatsapp://send?phone=919876543210&text=Hi%20%26%20bye"]);
   assert.equal(r.window.handle, 7);
-  assert.equal(r.ready, true);
+  assert.equal(r.ready, false, "a message box without the text may be another chat's");
   await assert.rejects(quick.whatsapp({ phone: "mum" }), /Give phone/);
   desktop.rules = policy.withAppLevel(desktop.rules, "whatsapp.root.exe", "hidden");
   await assert.rejects(quick.whatsapp({ phone: "919876543210" }), /hid WhatsApp/);
   assert.equal(log.links.length, 1);
+});
+
+test("whatsapp: the chat that was already open is never taken for the one asked for", () => {
+  const box = (name, value = "") => ({ role: "edit", name: `Type a message to ${name}`, value });
+  const notice = { role: "text", name: "Starting chat" };
+  const read = (...elements) => ({ elements });
+  const c = chatOpened("Hi  there");
+  c.before(read(box("Ann")));
+  assert.equal(c.now(read(box("Ann"))), false);
+  assert.equal(c.now(read(box("Ann"), notice)), false);
+  assert.equal(c.now(read(box("Bob", "Hi there"), notice)), false);
+  assert.equal(c.now(read(box("Bob", "Hi there"))), true);
+  assert.equal(c.chat(), "Bob");
+  const plain = chatOpened("");
+  plain.before(read(box("Ann")));
+  assert.equal(plain.now(read(box("Ann"))), false);
+  assert.equal(plain.now(read(box("Bob"))), true);
+  const draft = chatOpened("Hi");
+  draft.before(read(box("Ann", "Hi")));
+  assert.equal(draft.now(read(box("Ann", "Hi"))), false, "the same words were already there");
 });
 
 test("desktop_run takes the quick tools as steps", async () => {

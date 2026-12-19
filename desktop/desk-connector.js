@@ -566,8 +566,8 @@ class DesktopConnector {
 
   /** Read a window that is still opening. A Store app shows its frame before its content (and
       before it's listed), so try again briefly until ready(read) says its parts are there. */
-  async readSoon(handle, ready = (r) => r.elements.length >= OPEN_MIN_PARTS) {
-    const until = Date.now() + OPEN_READ_MS;
+  async readSoon(handle, ready = (r) => r.elements.length >= OPEN_MIN_PARTS, waitMs = OPEN_READ_MS) {
+    const until = Date.now() + waitMs;
     let read = null, readError = null;
     for (;;) {
       try {

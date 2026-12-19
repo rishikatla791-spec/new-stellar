@@ -156,7 +156,10 @@ function Invoke-Media([string]$action, [string]$app) {
         'next' { $s.TrySkipNextAsync() } 'previous' { $s.TrySkipPreviousAsync() } default { throw "No media action $action." }
     }
     if (-not (Wait-WinRt $operation ([bool]))) { throw "The player refused to $action." }
-    Start-Sleep -Milliseconds 250
+    # The player needs a moment to say so.
+    $expect = switch ($action) { 'play' { 'Playing' } 'pause' { 'Paused' } default { '' } }
+    $until = [DateTime]::Now.AddMilliseconds($(if ($expect) { 2000 } else { 400 }))
+    do { Start-Sleep -Milliseconds 60 } while ([DateTime]::Now -lt $until -and "$($s.GetPlaybackInfo().PlaybackStatus)" -ne $expect)
     @{ did = $action; now = (Show-Media $s) }
 }
 
