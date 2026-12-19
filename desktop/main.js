@@ -243,7 +243,7 @@ function leaveBar() {
 }
 async function askHelios(text) {
   const before = halts;
-  const busy = connectors.desktop.thinking;      // then it belongs to the reply under way
+  const busy = connectors.desktop.thinking && !connectors.instant.running;      // then it belongs to the reply under way
   connectors.desktop.asked();
   clearTimeout(askTimer);
   await leaveBar();
@@ -315,7 +315,7 @@ function wireIpc() {
     return state;
   });
   on("desktop:state", () => connectors.desktop.snapshot());
-  on("desktop:instant", (text) => (connectors.desktop.enabled && !connectors.desktop.thinking
+  on("desktop:instant", (text) => (connectors.desktop.enabled && (!connectors.desktop.thinking || connectors.instant.running)
     ? connectors.instant.handle(String(text), { from: "chat" }) : { handled: false }));
   on("desktop:asked", () => connectors.desktop.asked({ thinking: false }));
   on("desktop:turn", (phase, text) => turnChanged(String(phase), String(text || "")));

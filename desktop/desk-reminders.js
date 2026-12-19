@@ -6,7 +6,7 @@ const fs = require("node:fs");
 
 const MAX = 50;
 const MAX_TEXT = 300;
-const MAX_TIMER_MS = 2 ** 31 - 1;      // the longest setTimeout takes; nothing here is set that far ahead
+const MAX_TIMER_MS = 2 ** 31 - 1;      // the longest setTimeout takes
 
 class Reminders {
   /** file(): where they are kept; show({ text, late }): tells the user. */
@@ -32,10 +32,11 @@ class Reminders {
   _arm(reminder) {
     const late = reminder.at < Date.now() - 60000;
     const timer = setTimeout(() => {
+      if (reminder.at - Date.now() > 1000) { this._arm(reminder); return; }      // longer than one timer can wait
       this.timers.delete(reminder);
       this.all = this.all.filter((r) => r !== reminder);
       this.show({ text: reminder.text, late });
-      this._save();
+      try { this._save(); } catch (err) { console.error(err.message); }        // shown all the same
     }, Math.min(Math.max(0, reminder.at - Date.now()), MAX_TIMER_MS));
     this.timers.set(reminder, timer);
   }

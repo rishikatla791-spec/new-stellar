@@ -38,7 +38,7 @@ class Instant {
   /** desktop, quick, reminders: the connector, its direct tools and desk-reminders.js; region: the PC's country;
       save(shot) keeps a screenshot and answers its path; run(file, args) starts a Windows program. */
   constructor({ desktop, quick, reminders, region = "", save, run, fetch: get = fetch, now = () => new Date() }) {
-    Object.assign(this, { desktop, quick, reminders, region, save, run, get, now });
+    Object.assign(this, { desktop, quick, reminders, region, save, run, get, now, last: Promise.resolve(), running: 0 });
   }
 
   /** The steps a request means, or null. Apps and windows are looked up only when it needs them. */
@@ -53,6 +53,14 @@ class Instant {
 
   async handle(text, { from = "bar" } = {}) {
     const started = performance.now();
+    // One at a time: the bar and the chat could both ask.
+    const turn = this.last.then(() => this._handle(text, from, started));
+    this.last = turn.catch(() => {});
+    this.running += 1;
+    try { return await turn; } finally { this.running -= 1; }
+  }
+
+  async _handle(text, from, started) {
     let steps = null;
     // If Windows is slow to say what is open, Helios takes it: better than making the user wait twice.
     try { steps = await Promise.race([this.plan(text, from), wait(PLAN_MS)]); } catch (err) { return { handled: false }; }
@@ -61,7 +69,9 @@ class Instant {
     for (const [i, step] of steps.entries()) {
       try { done.push(await this.DO[step.do].call(this, step, { last: i === steps.length - 1, before: steps.slice(0, i).reverse().find((s) => s.opens) })); } catch (err) {
         const why = String((err && err.message) || err);
-        const ended = STOPPED.test(why) ? "Stopped." : PLAIN.test(why) ? why : null;
+        // After something was sent, or may have been, Helios must not get the request: it could send it again.
+        const sent = err.sent || steps.slice(0, i).some((s) => s.do === "whatsapp" && s.text);
+        const ended = STOPPED.test(why) ? "Stopped." : PLAIN.test(why) || sent ? why : null;
         if (!ended) return { handled: false, note: `${done.length ? `Already done: ${done.join(" ")} ` : ""}This part didn't work (${step.do}): ${why}` };
         done.push(ended);
         break;
@@ -102,7 +112,7 @@ class Instant {
     if (!before) return this._front();
     await wait(SETTLE_MS);
     const win = await this._front();
-    if (before.do === "open_app" && !isApp(win, before.name)) throw new Error(`${before.name} isn't in front any more, so nothing was typed.`);
+    if (before.do === "open_app" && !isApp(win, before.name)) throw new Error(`${before.name} isn't in front any more, so nothing was done there.`);
     return win;
   }
 
@@ -187,7 +197,7 @@ Instant.prototype.DO = {
     // Sent means the message box is empty again, in the same chat.
     const box = (read) => read.elements.find((e) => /edit/i.test(e.role) && /^type a message/i.test(e.name || ""));
     const sent = await this._until(async () => { const b = box(await this.desktop.read({ window_handle: String(r.window.handle) })); return b && b.name === box(r.read).name && !String(b.value || "").includes(text); }, SEND_WAIT_MS);
-    if (!sent) throw new Error("Send was pressed, but the message is still in the box. Look before sending again: it may have gone.");
+    if (!sent) throw Object.assign(new Error("Send was pressed, but the message is still in WhatsApp's box. Look there before sending it again: it may have gone."), { sent: true });
     return `Sent "${text}" to ${r.chat || `+${phone}`} on WhatsApp.`;
   },
   async mail_draft({ to, subject, body }) {
@@ -222,14 +232,16 @@ Instant.prototype.DO = {
   },
 
   async show_desktop() { await this.quick._step("window", "Show the desktop", () => this.desktop._h("key", { keys: "win+m", repeat: 1 }), { change: true }); return "Minimised every window."; },
-  async window(s) {
+  async window(s, { before }) {
+    if (s.front) await this._ready(before);
     const { name, handles } = await this._handles(s);
     for (const handle of handles) await this.desktop.window({ window_handle: String(handle), action: s.action });
     if (s.action !== "close") return `${{ focus: "Switched to", minimize: "Minimised", maximize: "Maximised", restore: "Restored" }[s.action]} ${name}.`;
     const gone = await this._until(async () => { const open = await this.desktop.windows(); return !handles.some((h) => open.some((w) => String(w.handle) === String(h))); }, CLOSE_WAIT_MS);
     return gone ? `Closed ${name}.` : `Asked ${name} to close. It's still open, so it may be asking you to save.`;
   },
-  async snap(s) {
+  async snap(s, { before }) {
+    if (s.front) await this._ready(before);
     const { handles, name } = await this._handles(s.front ? s : { ...s, handles: [s.handle] });
     await this.desktop.window({ window_handle: String(handles[0]), action: "focus" });
     await this.desktop.key({ keys: `win+${s.side}` });

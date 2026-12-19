@@ -18,12 +18,14 @@ const MAX_STEPS = 8;
 // Words that mean "make something up" or point at something, not "these exact words".
 const DESCRIBES = /\b(?:poems?|story|stories|essay|letter|e?mails?|paragraphs?|code|program|script|list|summary|article|report|jokes?|about|explain\w*|describ\w*|lines? of|message|text|photos?|images?|files?|videos?|pictures?|pdf|documents?|links?|location|screenshots?|wish(?:es)?|greetings?|reminder|contents?|something|anything|translat\w*)\b/i;
 // "good morning in Telugu", "hi in 10 minutes", "and ask him to come": how, when or what to write, not the words.
-const MANNER = /^(?:and|to|that|about|asking|ask|tell|for|with|whether|regarding)\b|\b(?:in|into) (?:telugu|hindi|english|tamil|kannada|malayalam|marathi|bengali|urdu|gujarati|punjabi|spanish|french|german|arabic|japanese|chinese|korean|capitals?|capital letters|caps|uppercase|lowercase|bold|emojis?|short|detail)\b|\b(?:in|after) (?:an?|half an?|\d+) ?\w+$|\bat \d[\d:.]* ?(?:[ap]\.?m\.?)?$|\b(?:\d+|two|three|four|five|ten) times$|\b(?:today|tomorrow|tonight|later) (?:at|morning|evening)\b.*$/i;
+const MANNER = /^(?:and|to|that|about|asking|ask|tell|for|with|whether|regarding)\b|\b(?:in|into) (?:telugu|hindi|english|tamil|kannada|malayalam|marathi|bengali|urdu|gujarati|punjabi|spanish|french|german|arabic|japanese|chinese|korean|capitals?|capital letters|caps|uppercase|lowercase|bold|emojis?|short|detail)\b|\b(?:in|after) (?:an?|half an?|\d+) ?\w+$|\bat \d[\d:.]* ?(?:[ap]\.?m\.?)?$|\b(?:\d+|two|three|four|five|ten) times$|\b(?:tomorrow|tonight|later|daily)$|\b(?:today|tomorrow|tonight|later) (?:at|morning|evening)\b.*$/i;
+// "hello in notepad", "hello in it": where to type it.
+const PLACED = /\b(?:in|into|inside|on|onto|at|to|for) (?:\S+ ){0,2}\S+$/i;
 const POINTS = /^(?:a|an|the|some|my|his|her|their|this|that|it|him|them|what|how|why)\b/i;
 // A condition or a repeat: never a one-off.
 const CONDITION = /\b(?:if|when|whenever|until|unless|every|each time|after|before|while|except|but|not|don'?t|never|without|instead)\b/i;
 // After "and" these begin another command, so words holding one were probably two requests.
-const VERB = /(?:,|;|&|\band\b|\bthen\b)\s*(?:then\s+)?(?:open|close|launch|start|stop|play|pause|send|set|turn|switch|type|write|press|click|search|find|show|make|create|delete|move|copy|paste|save|take|mute|minimi[sz]e|maximi[sz]e|remind|tell|call|email|message|lower|raise|increase|decrease|dim|lock|download|read|check|add|put|go|do|change|rename|reply|post|share|print|book|order|buy)\b/i;
+const VERB = /(?:,|;|&|\band\b|\bthen\b)\s*(?:then\s+)?(?:open|close|launch|start|stop|play|pause|send|set|turn|switch|type|write|press|click|search|find|show|make|create|delete|move|copy|paste|save|take|mute|minimi[sz]e|maximi[sz]e|remind|tell|call|email|message|lower|raise|increase|decrease|dim|lock|download|read|check|add|put|go|do|change|rename|reply|summari[sz]e|compare|list|give|get|explain|pick|choose|translate|watch|edit|fix|use|install|run|sort|filter|see|post|share|print|book|order|buy)\b/i;
 const HERE = /^(?:it|this|this window|the window|window|current window|this app)$/;
 
 const low = (s) => s.toLowerCase();
@@ -31,23 +33,28 @@ const plain = (s) => low(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const unquote = (s) => s.trim().replace(/^"([^"]+)"$/, "$1").trim();
 
 /* --- what a name stands for --- */
-function findApp(said, apps = []) {
+// Words for any window, never the name of one.
+const ANY = /^(?:windows?|apps?|applications?|programs?|desktop|everything|all|files?|microsoft|google|new|tabs?)$/;
+
+/** The installed app meant. exact: not by a part of its name. */
+function findApp(said, apps = [], { exact: whole = false } = {}) {
   const asked = plain(said.replace(/ (?:app|application|program)$/i, "")), want = plain(Object.hasOwn(APPS, asked) ? APPS[asked] : asked);
   if (!want) return null;
   const named = apps.filter((a) => !/\b(?:uninstall|readme|help|website|release notes)\b/i.test(a)).map((a) => [a, plain(a)]);
   const exact = named.find(([, n]) => n === want);
   if (exact) return exact[0];
+  if (whole || ANY.test(want)) return null;
   const part = named.filter(([, n]) => ` ${n} `.includes(` ${want} `));
   return want.length > 2 && part.length === 1 ? part[0][0] : null;
 }
 
-function findWindows(said, windows = [], apps = []) {
+function findWindows(said, windows = [], apps = [], { exact: whole = false } = {}) {
   const asked = plain(said.replace(/ (?:app|application|window)$/i, "")), want = plain(Object.hasOwn(APPS, asked) ? APPS[asked] : asked);
   if (!want) return [];
   const installed = findApp(said, apps), also = installed ? plain(installed) : want;
-  const names = (w) => [w.appName, String(w.app || "").replace(/(\.root)?\.exe$/i, "")].map((n) => plain(String(n || ""))).filter(Boolean);
+  const names = (w) => [w.appName, String(w.appName || "").replace(/^(?:microsoft|google) /i, ""), String(w.app || "").replace(/(\.root)?\.exe$/i, "")].map((n) => plain(String(n || ""))).filter(Boolean);
   const exact = windows.filter((w) => names(w).some((n) => n === want || n === also));
-  return exact.length ? exact : windows.filter((w) => names(w).some((n) => ` ${n} `.includes(` ${want} `)));
+  return exact.length || whole || ANY.test(want) ? exact : windows.filter((w) => names(w).some((n) => ` ${n} `.includes(` ${want} `)));
 }
 
 function site(said) {
@@ -65,8 +72,9 @@ function address(said) {
 /** A number WhatsApp can open: with its country code, or a plain Indian mobile on a PC set to India. */
 function phone(said, region) {
   const digits = said.replace(/\D/g, "");
-  if (/^\s*\+/.test(said) || digits.length > 10) return digits.length >= 11 && digits.length <= 15 && digits[0] !== "0" ? digits : null;
-  return region === "IN" && /^[6-9]\d{9}$/.test(digits) ? `91${digits}` : null;
+  if (/^\s*\+/.test(said)) return /^[1-9]\d{7,14}$/.test(digits) && !(digits.startsWith("91") && !/^91[6-9]\d{9}$/.test(digits)) ? digits : null;
+  // Without a plus, a digit too many would be someone else's number: only a whole Indian mobile will do.
+  return region === "IN" && /^(?:91)?[6-9]\d{9}$/.test(digits) ? digits.padStart(12, "91") : null;
 }
 
 /** "5 minutes", "half an hour", "6:30 pm", "tomorrow at 9 am" -> milliseconds since 1970, or null. */
@@ -96,11 +104,12 @@ function moment(said, now = new Date()) {
 function exactText(t) {
   const quoted = /^"([^"]+)"$/.exec(t.trim());
   if (quoted) return quoted[1];
-  return DESCRIBES.test(t) || MANNER.test(t.trim()) || POINTS.test(t.trim()) || VERB.test(t) || t.includes('"') ? null : t.trim();
+  return DESCRIBES.test(t) || MANNER.test(t.trim()) || CONDITION.test(t) || POINTS.test(t.trim()) || VERB.test(t) || t.includes('"') ? null : t.trim();
 }
 function query(t) {
   const q = unquote(t);
-  return !q || VERB.test(t) || /^(?:it|this|that|something|anything)$/i.test(q) ? null : q;
+  // "... and summarize the results": more than a search. One word after it ("cats and dogs") is part of the name.
+  return !q || VERB.test(t) || (!/^"/.test(t.trim()) && (CONDITION.test(t) || /(?:,|&|\band\b|\bthen\b)\s*\S+\s+\S/i.test(t))) || /^(?:it|this|that|something|anything)$/i.test(q) ? null : q;
 }
 
 /* --- one command: each rule gets (b, s, c) and answers a step or null ---
@@ -167,7 +176,7 @@ const MUSIC = [
     const m = /^play (.+?)(?: (?:on|in|from) (youtube|spotify))?$/i.exec(s);
     const q = m && !CONDITION.test(m[1]) && !/^(?:this|that|it|my|some|any)\b| (?:on|in|from|with) (?:me|you|my .+|the \S+)$/i.test(m[1]) ? query(m[1].replace(/^(?:the )?(?:song|video|track) (?=\S)/i, "")) : null;
     // "some music", "a sad song", "video 2", "the next episode": a choice, not a title.
-    return !q || /^(?:something|anything|next|previous|last|the (?:next|last|latest|first|second|previous))\b|^an? (?:\S+ )?(?:song|video|movie|film|track|tune)\b|^(?:video |song |track )?\d+$|\bvolume\b| (?:on|in|from) (?:youtube|spotify)\b/i.test(q) || /\b(?:random|playlists?|games?|liked|favou?rites?|music|songs|chess|ludo|sudoku|snake|quiz)\b/i.test(q) ? null : { do: "play", query: q, on: m[2] ? low(m[2]) : null };
+    return !q || /^(?:something|anything|next|previous|last|the (?:next|last|latest|first|second|previous))\b|^an? (?:\S+ )?(?:song|video|movie|film|track|tune)\b|^(?:video |song |track )?\d+$|^(?:pause|stop|spotify|youtube)$|\bvolume\b| (?:on|in|from) (?:youtube|spotify)\b/i.test(q) || /\b(?:random|playlists?|games?|liked|favou?rites?|music|songs|chess|ludo|sudoku|snake|quiz)\b/i.test(q) ? null : { do: "play", query: q, on: m[2] ? low(m[2]) : null };
   },
 ];
 
@@ -181,7 +190,7 @@ const WEB = [
   (b, s, c) => {
     const m = /^(google|search (?:(?:the )?(?:web|internet|google) )?for|search|look up) (.+)$/i.exec(s);
     // What is the user's own must never become a web search; and in a chat, "search ..." asks Helios to find out.
-    if (!m || /\b(?:my|our|files?|folders?)\b|\b(?:on|in) (?:the )?\S+$/i.test(m[2])) return null;
+    if (!m || /\b(?:my|our|files?|folders?)\b|\b(?:on|in) (?:the )?\S+$|^(?:is|are|was|has|does|did|can|will|not|says?)\b/i.test(m[2])) return null;
     if (!/google|web|internet/i.test(m[1]) && !c.front && !c.opened) return null;
     const q = query(m[2]);
     return q ? { do: "search", query: q, site: "google", open: !/^google/i.test(s) } : null;
@@ -193,7 +202,8 @@ const WEB = [
 ];
 
 // Only to a number or address that is written out: a name could be the wrong person.
-const NUMBER = "(\\+?\\d[\\d ()-]{8,18}\\d)";
+// Its length is fixed, so that in "9876543210 5 minutes late" the 5 stays in the message.
+const NUMBER = "((?:\\+?91[ -]?)?\\d{5}[ -]?\\d{5}(?!\\d)|\\+\\d{8,15}(?!\\d))";
 const SEND = [new RegExp(`^(?:send|whatsapp|text|message) (.+?) to ${NUMBER} (?:on|in|via|through) whats ?app[.!]?$`, "i")];
 const SEND_TO = [new RegExp(`^(?:send (?:a )?)?whats ?app(?: message)?(?: to)? ${NUMBER}(?: saying| that says|:)? (.+)$`, "i"),
   new RegExp(`^(?:message|text|send (?:a )?message to) ${NUMBER} (?:on|in|via) whats ?app(?: saying| that says|:)? (.+)$`, "i")];
@@ -205,7 +215,7 @@ const MESSAGES = [
     return text ? { do: "whatsapp", phone: number, text } : null;
   },
   (b, s, c) => {
-    const m = /^(?:open|show)(?: the| my)? (?:whats ?app )?chat (?:with|of|for) (\+?\d[\d ()-]{8,18}\d)(?: (?:on|in) whats ?app)?$/i.exec(s), number = m && phone(m[1], c.region);
+    const m = /^(?:open|show)(?: the| my)? (?:whats ?app )?chat (?:with|of|for) (\+?[\d -]{10,18})(?: (?:on|in) whats ?app)?$/i.exec(s), number = m && phone(m[1], c.region);
     return number ? { do: "whatsapp", phone: number, opens: true } : null;
   },
   (b, s) => {
@@ -217,16 +227,18 @@ const MESSAGES = [
 ];
 
 const WHEN = "((?:in (?:half an hour|an? \\w+|\\d+(?:\\.\\d)? ?\\w+))|(?:tomorrow )?at [\\d:.]+ ?(?:[ap]\\.?m\\.?)?(?: tomorrow)?)";
+// "on Friday at 5 pm": a day these times don't hold.
+const DAY = /\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|jan(?:uary)?|feb(?:ruary)?|march|april|may|june|july|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|today|tonight|tomorrow|week(?:end|ly)?|month(?:ly)?|daily|next|\d{1,2}(?:st|nd|rd|th))\b/i;
 const REMINDERS = [
   (b, s, c) => {
     const m = new RegExp(`^remind me (?:to |about |that )(.+?) ${WHEN}$`, "i").exec(s), n = new RegExp(`^remind me ${WHEN} (?:to |about |that )(.+)$`, "i").exec(s);
     const [when, words] = m ? [m[2], m[1]] : n ? [n[1], n[2]] : [];
     const at = when && moment(when, c.now);
-    return at && !CONDITION.test(words) && !VERB.test(words) ? { do: "remind", at, text: unquote(words) } : null;
+    return at && !CONDITION.test(words) && !VERB.test(words) && !DAY.test(words) ? { do: "remind", at, text: unquote(words) } : null;
   },
   (b, s, c) => {
     const m = /^(?:set |start )?(?:a |an )?(?:timer for (.+)|(.+?) timer)$/.exec(b), span = m && (m[1] || m[2]);
-    const at = span && /^(?:\d|half|an? (?:minute|hour))/.test(span) && !/[ap]\.?m|:/.test(span) && moment(span, c.now);
+    const at = span && /^(?:\d|half|an? (?:minute|hour))/.test(span) && /[a-z]/.test(span) && !/[ap]\.?m|:/.test(span) && moment(span, c.now);
     return at ? { do: "remind", at, text: `Time's up: ${span.replace(/-/g, " ")}`, timer: true } : null;
   },
   (b) => (/^(?:show|list|what are)(?: me)?(?: all)?(?: my)? (?:reminders|timers)$/.test(b) ? { do: "reminders" }
@@ -257,7 +269,8 @@ const WINDOWS = [
     if (!m) return null;
     const action = /^(?:close|quit|exit)/.test(m[1]) ? "close" : m[1].replace("ise", "ize");
     if (HERE.test(m[3])) return m[2] ? null : { do: "window", action, front: true };
-    const open = findWindows(m[3], c.windows, c.apps), name = open.length ? open[0].appName : findApp(m[3], c.apps);
+    // Only by the app's whole name: "close code" or "close windows" must not find something that has the word in it.
+    const open = findWindows(m[3], c.windows, c.apps, { exact: true }), name = open.length ? open[0].appName : findApp(m[3], c.apps, { exact: true });
     return name ? { do: "window", action, name, handles: open.map((w) => w.handle), all: !!(m[2] || m[4]) } : null;
   },
   (b, s, c) => {
@@ -284,7 +297,9 @@ const OPENING = [
     if (set && Object.hasOwn(SETTINGS, low(set[1]))) return { do: "settings", page: SETTINGS[low(set[1])], name: `${low(set[1])} settings`, opens: true };
     const folder = low(what.replace(/ folder$/i, ""));
     if (Object.hasOwn(PLACES, folder) && (folder !== "photos" || / folder$/i.test(what))) return { do: "open_folder", path: PLACES[folder], opens: true };
-    const app = web || /^show/i.test(s) ? null : findApp(what, c.apps);       // "show me the paint" isn't asking for Paint
+    const named = !web && !/^show/i.test(s);       // "show me the paint" isn't asking for Paint
+    // YouTube is the site, even with YouTube Music installed.
+    const app = named ? findApp(what, c.apps, { exact: !!site(what) }) : null;
     if (app) return { do: "open_app", name: app, opens: true };
     const w = /^show/i.test(s) ? null : site(what);
     return w ? { do: "open_url", url: w.home, name: w.name, site: w.search ? w.name : null, opens: true } : null;
@@ -292,7 +307,7 @@ const OPENING = [
 ];
 
 const KEYBOARD = [
-  (b, s) => { const m = /^type(?: in| out)? (.+)$/i.exec(s) || /^write ("[^"]+")$/i.exec(s), text = m && exactText(m[1]); return text ? { do: "type", text, front: true } : null; },
+  (b, s) => { const m = /^type(?: in| out)? (.+)$/i.exec(s) || /^write ("[^"]+")$/i.exec(s), text = m && exactText(m[1]); return text && (/^"/.test(m[1]) || !PLACED.test(text)) ? { do: "type", text, front: true } : null; },
   (b) => {
     const m = /^(?:press|hit)(?: the)? (.+?)(?: key)?$/.exec(b);
     const keys = m && m[1].replace(/\bcontrol\b/g, "ctrl").replace(/\bwindows\b/g, "win").replace(/\breturn\b/g, "enter").replace(/\bpage (up|down)\b/g, "page$1").split(/\s*\+\s*|\s+/);

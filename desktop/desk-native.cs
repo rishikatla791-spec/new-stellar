@@ -629,7 +629,7 @@ public static class VxDesk
         {
             int at = title.LastIndexOf(" - ", StringComparison.Ordinal);
             string last = (at < 0 ? title : title.Substring(at + 3)).Trim();
-            if (last.Length > 0 && last.Length <= 40) return last;
+            if ((at >= 0 || !program) && last.Length > 0 && last.Length <= 40) return last;
         }
         return program ? app[1].Substring(0, app[1].Length - 4) : app[1].EndsWith(".Root") ? app[1].Substring(0, app[1].Length - 5) : app[1];
     }

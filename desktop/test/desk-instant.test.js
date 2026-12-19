@@ -108,7 +108,10 @@ test("WhatsApp: sent only in the chat that opened, and only called sent once the
   const ok = whatsapp();
   assert.equal((await ok.instant.handle("send hi to 7981332213 on whatsapp")).reply, 'Sent "hi" to Me on WhatsApp.');
   assert.deepEqual(ok.log.links, ["whatsapp://send?phone=917981332213&text=hi"]);
-  assert.match((await whatsapp({ clears: false }).instant.handle("send hi to 7981332213 on whatsapp")).note, /Look before sending again/);
+  // It may have gone: the user is told, and Helios doesn't get the request, as it could send it again.
+  const unsure = await whatsapp({ clears: false }).instant.handle("send hi to 7981332213 on whatsapp");
+  assert.equal(unsure.handled, true);
+  assert.match(unsure.reply, /it may have gone/);
   const none = whatsapp({ send: "Attach" });
   assert.match((await none.instant.handle("send hi to 7981332213 on whatsapp")).note, /filled in, not sent/);
   assert.ok(!none.log.calls.some((c) => c.startsWith("act")));
@@ -137,6 +140,22 @@ test("reminders outlive a restart, are shown when missed, and can be cancelled",
   fs.writeFileSync(file, JSON.stringify([{ at: Date.now() - 3600000, text: "missed" }, { at: "x" }, null]));
   const missed = await new Promise((resolve) => new Reminders({ file: () => file, show: resolve }).start());
   assert.deepEqual(missed, { text: "missed", late: true });
+});
+
+test("after a message is sent, a later failure never hands the request on", async () => {
+  const p = whatsapp();
+  p.instant.quick.systemTool = async () => { throw new Error("Windows said no"); };
+  const r = await p.instant.handle("send hi to 7981332213 on whatsapp and volume 30");
+  assert.equal(r.handled, true);
+  assert.match(r.reply, /^Sent "hi" to Me on WhatsApp\. Windows said no/);
+});
+
+test("two requests at once run one after the other", async () => {
+  const order = [];
+  const { instant } = pc({ sys: { volume: async (a) => { order.push(`start ${a.level}`); await new Promise((r) => setTimeout(r, 30)); order.push(`end ${a.level}`); return { volume: a.level }; } } });
+  await Promise.all([instant.handle("volume 10"), instant.handle("volume 20")]);
+  assert.deepEqual(order, ["start 10", "end 10", "start 20", "end 20"]);
+  assert.equal(instant.running, 0);
 });
 
 test("a Windows that doesn't answer is not waited for", async () => {

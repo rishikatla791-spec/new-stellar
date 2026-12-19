@@ -2396,8 +2396,8 @@ el.composer.addEventListener("submit", async (e) => {
   submitting = true;
   el.send.disabled = true;
   try {
-    // In the desktop app, what a ready-made function can do is done at once, without a model.
-    const quick = !files.length && window.vormirInstant ? await window.vormirInstant(text) : { handled: false };
+    // In the desktop app, what a ready-made function can do is done at once, without a model. Plan and Chat only talk.
+    const quick = !files.length && window.vormirInstant && state.mode === "develop" ? await window.vormirInstant(text) : { handled: false };
     if (quick.handled) {
       el.input.value = "";
       autosize();
