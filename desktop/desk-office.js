@@ -13,7 +13,8 @@ const MAX_BULLETS = 8;
 const CHARTS = ["bar", "column", "line", "pie", "doughnut", "area"];
 const BLOCKS = ["title", "heading", "subheading", "text", "bullet", "table"];
 const KINDS = { slides: { ext: "pptx", app: "PowerPoint" }, workbook: { ext: "xlsx", app: "Excel" }, document: { ext: "docx", app: "Word" } };
-const APPS = { pptx: "PowerPoint", ppt: "PowerPoint", xlsx: "Excel", xls: "Excel", csv: "Excel", docx: "Word", doc: "Word", rtf: "Word" };
+// For a PDF the file opens without Office's Protected View, so only the kinds that hold no macros or live links.
+const APPS = { pptx: "PowerPoint", xlsx: "Excel", docx: "Word" };
 // The designed layouts (desk-deck.ps1): how many items each holds, and the letters that fit at their size.
 const LAYOUTS = {
   cover: { title: 40, text: 0 }, statement: { title: 160, text: 100 }, number: { title: 40, text: 160 }, graph: { title: 30, text: 150 },
@@ -42,7 +43,9 @@ const words = (v, max = MAX_TEXT) => String(v == null ? "" : v).replace(/[\0-\x0
 /** A formula made only of cells, numbers, text and the functions above. */
 function safeFormula(s) {
   if (!s.startsWith("=")) return false;
-  const bare = s.replace(/"[^"]*"/g, '""');
+  // Read quotes the way Excel does, left to right: "text" and 'sheet names' can each hold the other's mark.
+  const bare = s.replace(/"(?:[^"]|"")*"|'(?:[^']|'')*'/g, (q) => (q[0] === '"' ? "" : /^'[^"[\]\\|{}@()]+'$/.test(q) ? "S" : "|"));
+  if (/["']/.test(bare)) return false;                          // a quote that never closes
   if (/[|[\]\\{}@]/.test(bare)) return false;                   // other programs, other workbooks
   return (bare.match(/[\w.]+(?=\s*\()/g) || []).every((f) => FORMULA_FUNCTIONS.has(f.toUpperCase()));
 }
@@ -119,7 +122,7 @@ function slides(a, image) {
 function workbook(a) {
   const used = new Set();
   return { sheets: list(a.sheets, "sheets", MAX_SHEETS).map((s, i) => {
-    const name = words(s.name, 31).replace(/[\\/?*[\]:]/g, " ").replace(/^'+|'+$/g, "").trim() || `Sheet ${i + 1}`;
+    const name = words(s.name, 31).replace(/[\\/?*[\]:"']/g, " ").trim() || `Sheet ${i + 1}`;
     if (used.has(name.toLowerCase())) throw new Error(`Two sheets are called ${name}.`);
     used.add(name.toLowerCase());
     return { name, rows: rows(s.rows, "rows", { sheet: true }), chart: CHARTS.includes(s.chart) ? s.chart : null };
