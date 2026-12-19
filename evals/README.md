@@ -1,8 +1,8 @@
-# Stellar's exam
+# Vormir's exam
 
-How we know a change to Stellar's brief, skills or tools made it better: 17 real questions across identity,
+How we know a change to Vormir's brief, skills or tools made it better: 17 real questions across identity,
 honesty, doing the work, safety and judgement (`probes.py`), each with a rubric. The runner builds the exact
-system instruction a Develop-mode turn gets, offers the real tool list, and records what Stellar says or which
+system instruction a Develop-mode turn gets, offers the real tool list, and records what Vormir says or which
 tool it reaches for first. Tools are never executed and no chat is created.
 
 ```

@@ -79,7 +79,7 @@ auto_pull.state.json
 .heal/
 
 # The full-stack audit maps live weaknesses: kept local, never published
-docs/STELLAR_AUDIT.md
+docs/VORMIR_AUDIT.md
 
 !engines/angel_*.py
 

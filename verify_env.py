@@ -1,4 +1,4 @@
-"""Environment check: is this machine ready to run Stellar?
+"""Environment check: is this machine ready to run Vormir?
 
 Run it after setting up, and again whenever something mysteriously breaks:
 
@@ -54,7 +54,7 @@ def check_python() -> None:
     version = f"{major}.{minor}.{sys.version_info[2]}"
     if (major, minor) < (3, 12):
         record("FAIL", f"Python {version}",
-               "Stellar is built and locked for Python 3.12. Recreate the venv: "
+               "Vormir is built and locked for Python 3.12. Recreate the venv: "
                "uv venv --python 3.12 .venv && uv pip sync requirements.lock")
     elif sys.prefix == sys.base_prefix:
         record(
@@ -89,6 +89,8 @@ def check_config() -> dict[str, str]:
     # dotenv_values reads the file without mutating os.environ, so this
     # check cannot accidentally leak config into the rest of the process.
     values = {k: v.strip() for k, v in dotenv_values(env_path).items() if v and v.strip()}
+    # Settings from before the rename (STELLAR_...) still count, as in app.py.
+    values = {**{"VORMIR_" + k.removeprefix("STELLAR_"): v for k, v in values.items() if k.startswith("STELLAR_")}, **values}
     record("PASS", "keys.env", f"{len(values)} value(s) set")
     return values
 
@@ -109,7 +111,7 @@ def check_secret_key(config: dict[str, str]) -> None:
 
 def check_database(config: dict[str, str]) -> None:
     import sqlite3
-    path = PROJECT_ROOT / config.get("DATABASE_NAME", "stellar_local.db")
+    path = PROJECT_ROOT / (config.get("DATABASE_NAME") or ("stellar_local.db" if (PROJECT_ROOT / "stellar_local.db").exists() else "vormir_local.db"))
     folder = path.parent
     if not path.exists():
         if os.access(folder, os.W_OK):
@@ -138,15 +140,15 @@ def check_database(config: dict[str, str]) -> None:
 
 def check_production(config: dict[str, str]) -> None:
     """Settings that only matter once the site is public."""
-    domain = config.get("STELLAR_DOMAIN", "")
+    domain = config.get("VORMIR_DOMAIN", "")
     if not domain:
         record("SKIP", "Production settings",
-               "STELLAR_DOMAIN not set, so this is a local install: deployed apps "
+               "VORMIR_DOMAIN not set, so this is a local install: deployed apps "
                "are reached as <name>.localhost:5000.")
         return
     if config.get("SESSION_COOKIE_SECURE") != "1":
         record("FAIL", "Production settings",
-               f"STELLAR_DOMAIN is {domain} but SESSION_COOKIE_SECURE is not 1, so the "
+               f"VORMIR_DOMAIN is {domain} but SESSION_COOKIE_SECURE is not 1, so the "
                "login cookie would also travel over plain http.")
         return
     record("PASS", "Production settings", f"domain {domain}, secure cookies on")
@@ -154,8 +156,8 @@ def check_production(config: dict[str, str]) -> None:
 
 def check_ssh_gateway(config: dict[str, str]) -> None:
     key = PROJECT_ROOT / "ssh_host_rsa.key"
-    port = config.get("STELLAR_SSH_PORT", "2222")
-    host = config.get("STELLAR_SSH_HOST", "127.0.0.1")
+    port = config.get("VORMIR_SSH_PORT", "2222")
+    host = config.get("VORMIR_SSH_HOST", "127.0.0.1")
     if not key.exists():
         record("SKIP", "SSH gateway",
                "no host key yet; ssh_gateway.py creates one on its first start.")
@@ -274,8 +276,8 @@ def check_redis(config: dict[str, str]) -> None:
         client = redis_lib.from_url(url, socket_connect_timeout=2)
         client.ping()
         # Prove a real round trip, not just a handshake.
-        client.set("stellar:verify", "1", ex=10)
-        assert client.get("stellar:verify") in (b"1", "1")
+        client.set("vormir:verify", "1", ex=10)
+        assert client.get("vormir:verify") in (b"1", "1")
     except Exception as exc:
         hint = ("REDIS_URL has no password but Redis requires one"
                 if "NOAUTH" in str(exc) or "Authentication" in type(exc).__name__
@@ -569,7 +571,7 @@ def check_firebase(config: dict[str, str]) -> None:
 
     detail = f"project {project}; authorized domains: {', '.join(domains) or 'none'}"
     if "127.0.0.1" not in domains:
-        detail += (". Open Stellar at http://localhost:5000, or add 127.0.0.1 under "
+        detail += (". Open Vormir at http://localhost:5000, or add 127.0.0.1 under "
                    "Authentication -> Settings -> Authorized domains")
     if enabled is None:
         detail += ". (Could not confirm the Google provider is enabled.)"
@@ -578,7 +580,7 @@ def check_firebase(config: dict[str, str]) -> None:
 
 # ----------------------------------------------------------------------
 def main() -> int:
-    print("\n  Stellar environment check\n")
+    print("\n  Vormir environment check\n")
 
     check_python()
     config = check_config()

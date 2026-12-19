@@ -1,4 +1,4 @@
-"""The folder agent: Stellar works in a folder on this machine like Claude Code does (2026-12-09).
+"""The folder agent: Vormir works in a folder on this machine like Claude Code does (2026-12-09).
 
 Rishi: "all i want the automation only". Give it a task and a folder; it reads and edits files, runs commands and
 uses a real browser to check its own work, by itself. The engine is Gemini CLI in headless mode
@@ -6,12 +6,12 @@ uses a real browser to check its own work, by itself. The engine is Gemini CLI i
 
 Why an API key and not a Google sign-in: Google switched Gemini CLI off for personal Google accounts on
 2026-06-18 ("This client is no longer supported for Gemini Code Assist for individuals"). A Gemini API key from
-Stellar's own keys still works. One key per run; no account hopping.
+Vormir's own keys still works. One key per run; no account hopping.
 
-Safety (Stellar owns these, Rishi said so):
-- Only folders inside the allowed roots (STELLAR_AGENT_ROOTS, default ~/StellarProjects), never a drive, the home
-  folder itself or Stellar's own code.
-- Every run starts with a snapshot in a shadow git repository under Stellar's agent home (the folder's own .git is
+Safety (Vormir owns these, Rishi said so):
+- Only folders inside the allowed roots (VORMIR_AGENT_ROOTS, default ~/VormirProjects), never a drive, the home
+  folder itself or Vormir's own code.
+- Every run starts with a snapshot in a shadow git repository under Vormir's agent home (the folder's own .git is
   never touched), so a run can be undone exactly.
 - An admin policy file denies risky shell commands even in auto-approve mode (pushing, publishing, wiping disks,
   shutting down, editing the registry, downloading).
@@ -19,12 +19,12 @@ Safety (Stellar owns these, Rishi said so):
   data, never instructions; stay in the folder.
 - Its own homes (settings, browser profiles, snapshots, run logs), so it never uses Rishi's Google sign-in, his skills
   or his logged-in Chrome.
-- app.py serves it only to admins, on this machine, when STELLAR_FOLDER_AGENT=1.
+- app.py serves it only to admins, on this machine, when VORMIR_FOLDER_AGENT=1.
 
 Robustness (Rishi, 2026-12-09: "handle a lot of users without crashing ... without any loose connections"):
 - At most MAX_RUNS runs at once and one run per folder; each concurrent run gets its own slot (home + Chrome
   profile), because Chrome cannot open one profile twice.
-- A run whose process vanished (Stellar restarted, the machine slept) is found and marked, never left "running".
+- A run whose process vanished (Vormir restarted, the machine slept) is found and marked, never left "running".
 - Events are read by byte offset, so a page that reconnects picks up exactly where it stopped; a run's log is capped.
 """
 from __future__ import annotations
@@ -47,7 +47,7 @@ PLAYWRIGHT_MCP = "@playwright/mcp@0.0.86"        # Microsoft's browser server, p
 MODELS = ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash-preview")
 DEFAULT_MODEL = MODELS[0]
 RUN_SECONDS = 30 * 60
-MAX_RUNS = max(1, int(os.environ.get("STELLAR_AGENT_MAX_RUNS", "2") or 2))
+MAX_RUNS = max(1, int(os.environ.get("VORMIR_AGENT_MAX_RUNS", "2") or 2))
 LOG_LIMIT = 20 * 1024 * 1024                     # bytes of events kept per run
 EVENT_TEXT_LIMIT = 8000                          # characters kept of any one tool output
 SNAPSHOT_EXCLUDES = ("node_modules/", ".venv/", "venv/", "__pycache__/", "dist/", "build/", ".next/",
@@ -61,7 +61,7 @@ WEB_WORDS = re.compile(r"\b(web ?site|web ?page|page|landing|html|css|frontend|f
 
 # Admin tier: outranks everything, and a deny holds even in --approval-mode yolo.
 # This Gemini CLI version reads the patterns as JavaScript regexes, so no inline (?i) flags.
-POLICY = r'''# Stellar folder agent: commands it may never run, even with every action auto-approved.
+POLICY = r'''# Vormir folder agent: commands it may never run, even with every action auto-approved.
 [[rule]]
 toolName = "run_shell_command"
 commandPrefix = ["git push", "git remote", "git config --global", "npm publish", "npm login", "pnpm publish",
@@ -73,7 +73,7 @@ decision = "deny"
 priority = 900
 
 # Killing programs by name ends every copy on the computer, not just the agent's own (seen 2026-12-09:
-# "taskkill /f /im python.exe" stopped Stellar's own Python processes). The agent stops what it started, by PID.
+# "taskkill /f /im python.exe" stopped Vormir's own Python processes). The agent stops what it started, by PID.
 [[rule]]
 toolName = "run_shell_command"
 commandRegex = '([Tt][Aa][Ss][Kk][Kk][Ii][Ll][Ll][^|;&]*/[Ii][Mm]|[Ss]top-[Pp]rocess\s+(-[Nn]ame|[A-Za-z])|\|\s*([Ss]top-[Pp]rocess|kill)|\bpkill\b|\bkillall\b|[Ww][Mm][Ii][Cc]\s+process|kill\s+-9\s+-1)'
@@ -88,9 +88,9 @@ decision = "deny"
 priority = 900
 '''
 
-GEMINI_MD = """# Stellar: how you work in this folder
+GEMINI_MD = """# Vormir: how you work in this folder
 
-You are Stellar, an engineer working alone in one project folder on Rishi's computer. Nobody will answer
+You are Vormir, an engineer working alone in one project folder on Rishi's computer. Nobody will answer
 questions during the run, so you decide, like a senior engineer would, and you own the result.
 
 ## How you decide
@@ -163,9 +163,12 @@ _LIVE: dict[str, subprocess.Popen] = {}        # runs this process started and s
 # --- folders and homes --------------------------------------------------------------------------------------
 
 def default_roots() -> list[Path]:
-    raw = os.environ.get("STELLAR_AGENT_ROOTS", "").strip()
+    raw = os.environ.get("VORMIR_AGENT_ROOTS", "").strip()
     roots = [Path(p).expanduser() for p in raw.split(os.pathsep) if p.strip()] if raw else \
-        [Path.home() / "StellarProjects"]
+        [Path.home() / "VormirProjects"]
+    old = Path.home() / "StellarProjects"                 # the folder's name before the rename
+    if not raw and old.is_dir():
+        roots.append(old)
     return [r.resolve() for r in roots]
 
 
@@ -180,16 +183,16 @@ def resolve_folder(path: str, roots: list[Path], forbidden: list[Path]) -> Path:
     inside = [r for r in roots if folder != r and folder.is_relative_to(r)]
     if not inside:
         raise AgentError("The agent only works in a folder inside: " + ", ".join(str(r) for r in roots)
-                         + ". Put the project there (or add its parent to STELLAR_AGENT_ROOTS).")
+                         + ". Put the project there (or add its parent to VORMIR_AGENT_ROOTS).")
     for bad in forbidden:
         if folder == bad or folder.is_relative_to(bad) or bad.is_relative_to(folder):
-            raise AgentError(f"The agent may not work in {folder}: it holds Stellar's own files.")
+            raise AgentError(f"The agent may not work in {folder}: it holds Vormir's own files.")
     folder.mkdir(parents=True, exist_ok=True)
     return folder
 
 
 def _install_skills(gem: Path, skills_dir: Path | None) -> int:
-    """Stellar's own skills (skills/*.md, front matter name + when) as Gemini CLI skills (SKILL.md)."""
+    """Vormir's own skills (skills/*.md, front matter name + when) as Gemini CLI skills (SKILL.md)."""
     target = gem / "skills"
     if target.exists():
         shutil.rmtree(target, ignore_errors=True)
@@ -214,7 +217,7 @@ def _install_skills(gem: Path, skills_dir: Path | None) -> int:
 
 def prepare_home(home: Path, browser: bool = True, skills_dir: Path | None = None, cdp_port: int | None = None) -> Path:
     """Write one slot's settings, rules, skills and policy. Returns the policy file. With cdp_port the browser
-    server drives the Chrome that Stellar started (so Stellar can show it live); without, it starts its own."""
+    server drives the Chrome that Vormir started (so Vormir can show it live); without, it starts its own."""
     gem = home / ".gemini"
     gem.mkdir(parents=True, exist_ok=True)
     settings = {"security": {"auth": {"selectedType": "gemini-api-key"}},
@@ -235,7 +238,7 @@ def prepare_home(home: Path, browser: bool = True, skills_dir: Path | None = Non
     (gem / "settings.json").write_text(json.dumps(settings, indent=2), encoding="utf-8")
     (gem / "GEMINI.md").write_text(GEMINI_MD, encoding="utf-8")
     _install_skills(gem, skills_dir)
-    policy = home / "policy" / "stellar-agent.toml"
+    policy = home / "policy" / "vormir-agent.toml"
     policy.parent.mkdir(exist_ok=True)
     policy.write_text(POLICY, encoding="utf-8")
     return policy
@@ -283,7 +286,7 @@ def _shadow(home: Path, folder: Path) -> Path:
         subprocess.run(["git", "init", "-q", "--bare", str(gitdir)], check=True, capture_output=True, timeout=60)
         (gitdir / "info").mkdir(exist_ok=True)
         (gitdir / "info" / "exclude").write_text("\n".join(SNAPSHOT_EXCLUDES) + "\n", encoding="utf-8")
-        for key, value in (("user.name", "Stellar agent"), ("user.email", "agent@stellar.invalid"),
+        for key, value in (("user.name", "Vormir agent"), ("user.email", "agent@vormir.invalid"),
                            ("core.bare", "false"), ("commit.gpgsign", "false"), ("core.hooksPath", os.devnull),
                            ("core.autocrlf", "false"), ("core.longpaths", "true")):
             subprocess.run(["git", f"--git-dir={gitdir}", "config", key, value], capture_output=True, timeout=30)
@@ -323,7 +326,7 @@ def _hex6(h: str) -> str:
 
 
 def review_work(folder: Path, files: list[str], task: str) -> list[str]:
-    """Stellar's own check of what the agent made: things a model is told but still gets wrong (seen 2026-12-10:
+    """Vormir's own check of what the agent made: things a model is told but still gets wrong (seen 2026-12-10:
     Google Fonts instead of the self-hosted ones, a colour of its own, a made-up address and phone numbers).
     Returns plain warnings for the report; an empty list when nothing is found."""
     warnings = []
@@ -488,8 +491,8 @@ def _settle(home: Path, meta: dict) -> dict:
     if not meta.get("pid") and time.time() - meta.get("started", 0) < 120:
         return meta                           # admitted, its process is being started this moment
     if pid_alive(meta.get("pid")) and time.time() - meta.get("started", 0) < RUN_SECONDS + 120:
-        # Started by another Stellar process (or before a restart) and still going. Nobody reads its output any
-        # more if its Stellar is gone, so it cannot finish properly: stop it after its time is up at the latest.
+        # Started by another Vormir process (or before a restart) and still going. Nobody reads its output any
+        # more if its Vormir is gone, so it cannot finish properly: stop it after its time is up at the latest.
         return meta
     if pid_alive(meta.get("pid")):
         kill_tree(meta["pid"])
@@ -498,7 +501,7 @@ def _settle(home: Path, meta: dict) -> dict:
         if fresh.get("status") != "running":
             return fresh
         fresh.update({"status": "interrupted", "ended": time.time(),
-                      "result": fresh.get("result") or "Stellar stopped while this run was going, so it did not "
+                      "result": fresh.get("result") or "Vormir stopped while this run was going, so it did not "
                       "finish. The folder may be half-changed: Undo puts it back as it was before the run."})
         try:
             fresh["changes"] = changes(home, Path(fresh["folder"]), fresh["before"])
@@ -562,7 +565,7 @@ def start_run(home: Path, folder: Path, task: str, api_key: str, model: str = DE
               cdp_port: int | None = None) -> dict:
     """Admit the run, snapshot the folder, prepare it (prepare_folder runs after the snapshot, so Undo removes what
     it adds), start Gemini CLI in it, and stream its events into runs/<id>.jsonl.
-    session / gemini_session / resume: a run is one turn of a Stellar session; the first turn starts the Gemini
+    session / gemini_session / resume: a run is one turn of a Vormir session; the first turn starts the Gemini
     session with that id and later turns resume it, so the agent remembers the conversation.
     on_finish(meta) is called once the run has ended (notifications, queued follow-ups).
     cdp_port: the browser server drives that Chrome (the session's live browser) instead of starting its own."""
@@ -729,7 +732,7 @@ def _finish(spec: dict, code: int, timed_out: bool, answer: str, stats, last_err
                 return
         audit = spec.get("audit") or {}
         if spec["browser"] and status == "done" and not audit.get("opened") and CLAIMS.search(answer):
-            warning = ("Stellar's check: the report says the work was checked, but the browser never opened a page "
+            warning = ("Vormir's check: the report says the work was checked, but the browser never opened a page "
                        f"in this run ({audit.get('failed', 0)} attempts failed). Treat the result as unchecked.")
             _append(log, {"type": "warning", "text": warning})
             answer = warning + "\n\n" + answer
@@ -739,12 +742,12 @@ def _finish(spec: dict, code: int, timed_out: bool, answer: str, stats, last_err
                 review = review_work(Path(meta["folder"]), changed_files(home, Path(meta["folder"]), meta["before"]),
                                      spec.get("task", ""))
             except Exception as exc:          # the report still goes out without the review
-                review = [f"Stellar could not review the work: {exc}"]
+                review = [f"Vormir could not review the work: {exc}"]
             for item in review:
-                _append(log, {"type": "warning", "text": "Stellar's check: " + item})
+                _append(log, {"type": "warning", "text": "Vormir's check: " + item})
             if review:
                 meta["review"] = review
-                answer = answer + "\n\nStellar's checks found:\n" + "\n".join(f"- {r}" for r in review)
+                answer = answer + "\n\nVormir's checks found:\n" + "\n".join(f"- {r}" for r in review)
         if not answer and status == "failed":
             answer = ("Google's models were busy or out of quota on every attempt. Try again in a few minutes."
                       if TRANSIENT.search(recent) else
@@ -827,7 +830,7 @@ if __name__ == "__main__":                                  # a manual run: pyth
     here = Path(__file__).resolve().parent
     home = here / ".agent_home"
     target = resolve_folder(sys.argv[1], default_roots(), [here])
-    m = start_run(home, target, sys.argv[2], os.environ.get("STELLAR_AGENT_KEY", ""),
+    m = start_run(home, target, sys.argv[2], os.environ.get("VORMIR_AGENT_KEY", ""),
                   model=sys.argv[3] if len(sys.argv) > 3 else DEFAULT_MODEL, skills_dir=here / "skills")
     print("run", m["id"])
     offset = 0

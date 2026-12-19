@@ -1,5 +1,5 @@
 @echo off
-REM Start Stellar with the project's own Python.
+REM Start Vormir with the project's own Python.
 REM
 REM Exists because `python app.py` picks up whatever python is first on
 REM PATH, which on this machine is a system-wide 3.14 that is missing the

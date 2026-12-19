@@ -1,14 +1,14 @@
-"""A real Chrome for each workspace session, shown live in Stellar and shared by you and the agent (2026-12-11).
+"""A real Chrome for each workspace session, shown live in Vormir and shared by you and the agent (2026-12-11).
 
 Rishi: "it is not a real browser like claude has its own". Claude's desktop app embeds Chromium; a web page cannot
-hold a browser (sites refuse to be framed, and a page cannot drive a frame from another site). So Stellar runs one:
+hold a browser (sites refuse to be framed, and a page cannot drive a frame from another site). So Vormir runs one:
 headless Chrome on this computer, one per session, streamed into the Browser panel with the DevTools screencast,
 while your clicks, scrolling and typing go back to it through the same protocol. The agent's turns in the session
 drive the same Chrome through its debugging port, so you watch exactly what it does and can take over at any time.
 
 One websocket per browser, read by one thread. Only the latest picture is kept, so any number of viewers cost one
 capture; each viewer gets at most ~14 frames a second. Idle browsers close themselves. On Windows every Chrome is
-put in a job object that closes with Stellar, so a killed server never leaves browsers behind.
+put in a job object that closes with Vormir, so a killed server never leaves browsers behind.
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ STREAM_SECONDS = 600                   # one stream response at most; the page r
 CALL_TIMEOUT = 10
 START_TIMEOUT = 25
 # Every public search engine answers headless Chrome with a robot check or a ban (tested 2026-12-12: Google,
-# DuckDuckGo, Brave, Startpage, Mojeek, Bing). Searches go to Stellar's own results page (search_page);
+# DuckDuckGo, Brave, Startpage, Mojeek, Bing). Searches go to Vormir's own results page (search_page);
 # without one, to DuckDuckGo.
 SEARCH_URL = "https://duckduckgo.com/?q="
 MAX_TEXT = 10_000
@@ -74,12 +74,12 @@ def address(text: str, search_page=None) -> str:
     return search_page(text) if search_page else SEARCH_URL + urllib.parse.quote_plus(text)
 
 
-# --- Windows: Chrome closes with Stellar --------------------------------------------------------------------
+# --- Windows: Chrome closes with Vormir --------------------------------------------------------------------
 
 _JOB = {"handle": None}
 
 
-def _bind_to_stellar(pid: int) -> None:
+def _bind_to_vormir(pid: int) -> None:
     """Put the process in a job that is closed (and its processes killed) when this server exits for any reason."""
     if os.name != "nt":
         return
@@ -142,7 +142,7 @@ class LiveBrowser:
         self.size = VIEWPORT
         self.window = VIEWPORT                 # the size the panel asked for, applied to every tab shown
         self.frame_inset: tuple[int, int] | None = None
-        self.search_page = None                # query -> the address of Stellar's results page (set by the app)
+        self.search_page = None                # query -> the address of Vormir's results page (set by the app)
         self.seq = 0
         self.tabs_seq = 0
         self.viewers = 0
@@ -174,7 +174,7 @@ class LiveBrowser:
              "--disable-features=Translate,MediaRouter",
              f"--window-size={VIEWPORT[0]},{VIEWPORT[1]}", "about:blank"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, **extra)
-        _bind_to_stellar(self.proc.pid)
+        _bind_to_vormir(self.proc.pid)
         port_file = self.profile / "DevToolsActivePort"
         deadline = time.time() + 20
         while time.time() < deadline and not self.port:
@@ -587,7 +587,7 @@ def get(home: Path, sid: str, start: bool = True, hold: bool = False) -> LiveBro
     """The session's browser, started if needed (start=True). Waits for a browser another request is starting.
     hold=True: a turn uses it; the hold is taken before the reaper could close it (release() when done)."""
     with _REG_LOCK:
-        if _REAPER["thread"] is None:                     # first use since Stellar started
+        if _REAPER["thread"] is None:                     # first use since Vormir started
             _remove_leftovers(home, {h.profile for h in _HUBS.values()})
             _REAPER["thread"] = threading.Thread(target=_reaper_loop, name="browser-reaper", daemon=True)
             _REAPER["thread"].start()
@@ -632,7 +632,7 @@ def close(sid: str, force: bool = True) -> bool:
     with _REG_LOCK:
         hub = _HUBS.get(sid)
         if hub is not None and not force and hub.holds > 0:
-            raise BrowserError("Stellar is using this browser for the turn at work. Stop the turn first, or wait.")
+            raise BrowserError("Vormir is using this browser for the turn at work. Stop the turn first, or wait.")
         hub = _HUBS.pop(sid, None)
     if hub is None:
         return False
@@ -649,7 +649,7 @@ def close_all() -> None:
 
 
 def _remove_leftovers(home: Path, live: set[Path]) -> None:
-    """Profiles left by a Stellar that stopped without closing its browsers (their Chrome died with it)."""
+    """Profiles left by a Vormir that stopped without closing its browsers (their Chrome died with it)."""
     root = home / "browsers"
     if root.is_dir():
         for d in root.iterdir():

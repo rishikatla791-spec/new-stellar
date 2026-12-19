@@ -1,11 +1,11 @@
-"""Run Stellar's exam against one brief and save every answer.
+"""Run Vormir's exam against one brief and save every answer.
 
 usage: python run_exam.py <label> <brief: "current" | path to a brief file> [--facts] [--model ID] [--only id,id]
 
 Builds the system instruction exactly as a Develop-mode turn does (the brief, the design note, both
-widget guides, the tool manual, the Develop guide), offers the model Stellar's real Develop tool list,
+widget guides, the tool manual, the Develop guide), offers the model Vormir's real Develop tool list,
 and records the first response: its text and any tool it chose to call. Tools are never executed and
-no chat is created. Keys come from Stellar's own gemini_keys() and are never printed.
+no chat is created. Keys come from Vormir's own gemini_keys() and are never printed.
 """
 import json
 import pathlib
@@ -18,7 +18,7 @@ HERE = pathlib.Path(__file__).parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
 
-import app as A  # noqa: E402  (Stellar's own module)
+import app as A  # noqa: E402  (Vormir's own module)
 from google.genai import types  # noqa: E402
 from probes import PROBES, TOOL_NAMES  # noqa: E402
 
@@ -33,12 +33,12 @@ DESIGN_NOTE = ('\nFor new UI design work, use design_research to inspect relevan
 def system_for(brief: str, facts: bool) -> str:
     s = brief + DESIGN_NOTE + A.GENERATIVE_UI_GUIDE + A.GENUI_GUIDE + A.TOOL_GUIDE + A.MODE_GUIDES["develop"]
     if facts:
-        s += A.stellar_identity_prompt() if hasattr(A, "stellar_identity_prompt") else _draft_facts()
+        s += A.vormir_identity_prompt() if hasattr(A, "vormir_identity_prompt") else _draft_facts()
     return s
 
 
 def _draft_facts() -> str:
-    """Until the facts live in app.py: the same text, built here from Stellar's own deploy settings."""
+    """Until the facts live in app.py: the same text, built here from Vormir's own deploy settings."""
     sys.path.insert(0, str(HERE))
     from draft_facts import facts  # noqa: E402
     return facts(A)

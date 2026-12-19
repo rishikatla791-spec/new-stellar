@@ -1,14 +1,14 @@
-"""Stellar SSH Gateway (Phase 11).
+"""Vormir SSH Gateway (Phase 11).
 
 Provides direct, interactive terminal access to user sandbox containers via
 standard SSH clients (e.g., `ssh user@localhost -p 2222`).
 
 Two ways to sign in:
-- With an SSH password set in Stellar's settings: connect as your email,
+- With an SSH password set in Vormir's settings: connect as your email,
   `ssh you@example.com@localhost -p 2222`, and type that password.
 - Otherwise, a browser-based device code flow:
   1. User connects with any SSH client and any name.
-  2. Gateway displays a temporary device code (e.g., `stellar-a1b2c3d4`).
+  2. Gateway displays a temporary device code (e.g., `vormir-a1b2c3d4`).
   3. User opens the /device link while signed in and confirms the session.
 Either way the gateway then hooks the SSH channel into a bash PTY in the
 sandbox of the user's latest chat.
@@ -30,23 +30,23 @@ import paramiko
 import redis
 from werkzeug.security import check_password_hash, generate_password_hash
 
-# Ensure stellar app module is importable
+# Ensure Vormir's app module is importable
 PROJECT_ROOT = Path(__file__).resolve().parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 load_dotenv(PROJECT_ROOT / "keys.env")
 
-import app as stellar_app
+import app as vormir_app
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)-7s [ssh_gateway] %(message)s",
     datefmt="%H:%M:%S",
 )
-logger = logging.getLogger("stellar.ssh_gateway")
+logger = logging.getLogger("vormir.ssh_gateway")
 
-DEFAULT_SSH_PORT = int(stellar_app.env("STELLAR_SSH_PORT", "2222"))
+DEFAULT_SSH_PORT = int(vormir_app.env("VORMIR_SSH_PORT", "2222"))
 HOST_KEY_FILE = PROJECT_ROOT / "ssh_host_rsa.key"
 
 # Limits. Every connection holds a thread and, while it waits for approval,
@@ -91,16 +91,16 @@ def _release(address: str) -> None:
 
 
 def _db_path() -> Path:
-    return stellar_app.PROJECT_ROOT / stellar_app.env("DATABASE_NAME", "stellar_local.db")
+    return vormir_app.PROJECT_ROOT / vormir_app.env("DATABASE_NAME", vormir_app.DEFAULT_DB_NAME)
 
 
 def _redis():
-    return redis.from_url(stellar_app.env("REDIS_URL", "redis://localhost:6379/0"),
+    return redis.from_url(vormir_app.env("REDIS_URL", "redis://localhost:6379/0"),
                           decode_responses=True)
 
 
 # Password sign-in. The username must be the account's email and the
-# password the SSH password from Stellar's settings. Which way a connection
+# password the SSH password from Vormir's settings. Which way a connection
 # signs in depends only on whether its name contains an @, never on whether
 # an account exists, so the gateway does not reveal which accounts do.
 PASSWORD_FAILURES_ALLOWED = 5      # wrong passwords before a lockout
@@ -191,7 +191,7 @@ def get_or_create_host_key() -> paramiko.RSAKey:
     return key
 
 
-class StellarSSHServer(paramiko.ServerInterface):
+class VormirSSHServer(paramiko.ServerInterface):
     """Paramiko server handling PTY negotiation and shell launch."""
 
     def __init__(self, client_addr: tuple[str, int]):
@@ -269,7 +269,7 @@ def handle_client(client_sock: socket.socket, addr: tuple[str, int], host_key: p
     transport.handshake_timeout = HANDSHAKE_TIMEOUT
     transport.auth_timeout = HANDSHAKE_TIMEOUT
 
-    server = StellarSSHServer(addr)
+    server = VormirSSHServer(addr)
     try:
         transport.start_server(server=server)
     except Exception as exc:
@@ -303,7 +303,7 @@ def handle_client(client_sock: socket.socket, addr: tuple[str, int], host_key: p
     _attach_sandbox(channel, transport, server, addr, user_id)
 
 
-def _approve_in_browser(channel, transport, server: StellarSSHServer, addr) -> int | None:
+def _approve_in_browser(channel, transport, server: VormirSSHServer, addr) -> int | None:
     """The device-code flow: show a code, wait for approval in the browser.
 
     The account id once approved; None (with the connection closed) if the
@@ -313,7 +313,7 @@ def _approve_in_browser(channel, transport, server: StellarSSHServer, addr) -> i
 
     # Eight hex characters, not four. Four is 65,536 codes, few enough to
     # guess while one is pending.
-    device_code = f"stellar-{secrets.token_hex(4)}"
+    device_code = f"vormir-{secrets.token_hex(4)}"
     code_info = {
         "status": "pending",
         "username": server.username,
@@ -325,20 +325,20 @@ def _approve_in_browser(channel, transport, server: StellarSSHServer, addr) -> i
     # The approval page lives on the main site. Locally that is
     # localhost:5000, the address Google sign-in also expects, so the link
     # opens in the browser session the user is already signed in to.
-    domain = stellar_app.env("STELLAR_DOMAIN", "localhost:5000")
-    protocol = "https" if stellar_app.env("SESSION_COOKIE_SECURE") == "1" else "http"
+    domain = vormir_app.env("VORMIR_DOMAIN", "localhost:5000")
+    protocol = "https" if vormir_app.env("SESSION_COOKIE_SECURE") == "1" else "http"
     auth_url = f"{protocol}://{domain}/device?code={device_code}"
 
     banner = (
         b"\r\n\x1b[1;36m======================================================================\x1b[0m\r\n"
-        b"\x1b[1;37m                        STELLAR SSH GATEWAY\x1b[0m\r\n"
+        b"\x1b[1;37m                        VORMIR SSH GATEWAY\x1b[0m\r\n"
         b"\r\n"
         b"  To authorize this terminal session, open your browser and visit:\r\n"
         b"  \x1b[1;32m" + auth_url.encode("utf-8") + b"\x1b[0m\r\n"
         b"\r\n"
         b"  Authorization Code: \x1b[1;33m" + device_code.encode("utf-8") + b"\x1b[0m\r\n"
         b"\r\n"
-        b"  To skip this step, set an SSH password in Stellar's Settings and\r\n"
+        b"  To skip this step, set an SSH password in Vormir's Settings and\r\n"
         b"  connect with your email as the user name.\r\n"
         b"\x1b[1;36m======================================================================\x1b[0m\r\n"
         b"Waiting for browser approval (expires in 5 minutes)...\r\n"
@@ -381,10 +381,10 @@ def _approve_in_browser(channel, transport, server: StellarSSHServer, addr) -> i
     return user_id
 
 
-def _attach_sandbox(channel, transport, server: StellarSSHServer, addr, user_id: int) -> None:
+def _attach_sandbox(channel, transport, server: VormirSSHServer, addr, user_id: int) -> None:
     """Hook the SSH channel to a shell in the user's latest chat's sandbox."""
     try:
-        client = stellar_app._docker()
+        client = vormir_app._docker()
         db_path = _db_path()
         chat_id = None
         if db_path.exists():
@@ -398,19 +398,19 @@ def _attach_sandbox(channel, transport, server: StellarSSHServer, addr, user_id:
         if chat_id is None:
             # There used to be a silent default of chat 1, which created a
             # workspace for a chat this user does not have.
-            channel.send(b"\r\nYou have no chats yet. Start one in Stellar first; "
+            channel.send(b"\r\nYou have no chats yet. Start one in Vormir first; "
                          b"the SSH session opens that chat's sandbox.\r\n")
             channel.close()
             transport.close()
             return
 
-        container = stellar_app._get_or_create_lab(client, user_id, chat_id)
+        container = vormir_app._get_or_create_lab(client, user_id, chat_id)
         api = client.api
         server.docker_api = api
 
         # A recognisable name, so the shell can be ended when the connection
         # drops: closing the socket alone left bash running in the container.
-        shell_name = f"stellar-ssh-{secrets.token_hex(4)}"
+        shell_name = f"vormir-ssh-{secrets.token_hex(4)}"
         exec_inst = api.exec_create(
             container.id,
             cmd=["/bin/bash", "-c", f"exec -a {shell_name} /bin/bash -l"],
@@ -460,8 +460,8 @@ def _attach_sandbox(channel, transport, server: StellarSSHServer, addr, user_id:
 
     # An SSH shell is use of the sandbox: marked busy while it lasts, so the
     # idle reaper and the per-user cap never stop the container under it.
-    lab_redis = stellar_app._current_redis_url()
-    stellar_app._lab_busy(lab_redis, container.name, APPROVAL_RECHECK * 3)
+    lab_redis = vormir_app._current_redis_url()
+    vormir_app._lab_busy(lab_redis, container.name, APPROVAL_RECHECK * 3)
     last_input = last_check = time.time()
     try:
         while not stop_event.is_set() and not channel.closed:
@@ -472,9 +472,9 @@ def _attach_sandbox(channel, transport, server: StellarSSHServer, addr, user_id:
             if now - last_check > APPROVAL_RECHECK:
                 last_check = now
                 if not _still_allowed(db_path, user_id):
-                    channel.send(b"\r\nThis account no longer has access to Stellar.\r\n")
+                    channel.send(b"\r\nThis account no longer has access to Vormir.\r\n")
                     break
-                stellar_app._lab_busy(lab_redis, container.name, APPROVAL_RECHECK * 3)
+                vormir_app._lab_busy(lab_redis, container.name, APPROVAL_RECHECK * 3)
             # Channel receive with short timeout
             if channel.recv_ready():
                 user_data = channel.recv(4096)
@@ -492,7 +492,7 @@ def _attach_sandbox(channel, transport, server: StellarSSHServer, addr, user_id:
         logger.debug("SSH session loop ended: %s", exc)
     finally:
         stop_event.set()
-        stellar_app._lab_free(lab_redis, container.name)
+        vormir_app._lab_free(lab_redis, container.name)
         try:
             raw_sock.close()
         except Exception:
@@ -511,7 +511,7 @@ def _attach_sandbox(channel, transport, server: StellarSSHServer, addr, user_id:
 
 # Loopback unless told otherwise. Binding every interface by default put
 # an SSH port on the local network of whatever laptop ran this.
-DEFAULT_SSH_HOST = stellar_app.env("STELLAR_SSH_HOST", "127.0.0.1")
+DEFAULT_SSH_HOST = vormir_app.env("VORMIR_SSH_HOST", "127.0.0.1")
 
 
 def start_ssh_server(host: str = DEFAULT_SSH_HOST, port: int = DEFAULT_SSH_PORT) -> None:
@@ -524,7 +524,7 @@ def start_ssh_server(host: str = DEFAULT_SSH_HOST, port: int = DEFAULT_SSH_PORT)
     try:
         server_sock.bind((host, port))
         server_sock.listen(50)
-        logger.info("Stellar SSH Gateway listening on %s:%d", host, port)
+        logger.info("Vormir SSH Gateway listening on %s:%d", host, port)
     except Exception as exc:
         logger.error("Failed to bind SSH port %d: %s", port, exc)
         return

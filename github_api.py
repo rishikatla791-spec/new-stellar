@@ -1,7 +1,7 @@
-"""GitHub for Stellar (2026-12-14): sign-in through Stellar's GitHub App, each user's tokens, and the REST calls.
+"""GitHub for Vormir (2026-12-14): sign-in through Vormir's GitHub App, each user's tokens, and the REST calls.
 
 How it works, the way Claude does it (plan: docs/GITHUB_INTEGRATION_PLAN.md):
-- A user never types a GitHub password into Stellar. "Connect GitHub" sends them to GitHub's own page; GitHub sends
+- A user never types a GitHub password into Vormir. "Connect GitHub" sends them to GitHub's own page; GitHub sends
   back a one-time code, which becomes a user access token (8 hours) and a refresh token (6 months).
 - Tokens are kept encrypted (Fernet, the same key as users' own Gemini keys), refreshed here when they are about to
   expire, and never shown to the browser or the model. A GitHub App token reaches only the repositories the user
@@ -27,7 +27,7 @@ TIMEOUT = 25                       # seconds for one request
 RETRIES = 2                        # extra tries after a 502/503/504 or a dropped connection
 REFRESH_MARGIN = 300               # refresh a token this many seconds before it expires
 PAGE_LIMIT = 10                    # pages read from a list (100 items a page)
-USER_AGENT = "Stellar-GitHub/1.0"
+USER_AGENT = "Vormir-GitHub/1.0"
 API_VERSION = "2022-11-28"
 
 http = requests.request            # the transport; tests replace it with a fake GitHub
@@ -43,7 +43,7 @@ class GitHubError(Exception):
 
 
 class NotConnected(GitHubError):
-    """The user has not connected GitHub (or GitHub is not set up on this Stellar)."""
+    """The user has not connected GitHub (or GitHub is not set up on this Vormir)."""
 
 
 class Reconnect(GitHubError):
@@ -51,10 +51,10 @@ class Reconnect(GitHubError):
 
 
 class Moved(GitHubError):
-    """A branch moved on GitHub while Stellar was writing to it."""
+    """A branch moved on GitHub while Vormir was writing to it."""
 
     def __init__(self, head: str):
-        super().__init__("The branch changed on GitHub while Stellar was writing to it.", 409)
+        super().__init__("The branch changed on GitHub while Vormir was writing to it.", 409)
         self.head = head
 
 
@@ -78,7 +78,7 @@ def authorize_url(cfg: AppConfig, state: str) -> str:
 
 
 def install_url(cfg: AppConfig, state: str = "") -> str:
-    """Where a user picks the repositories Stellar may use (or adds more later)."""
+    """Where a user picks the repositories Vormir may use (or adds more later)."""
     query = f"?{urllib.parse.urlencode({'state': state})}" if state else ""
     return f"{WEB}/apps/{urllib.parse.quote(cfg.slug)}/installations/new{query}"
 
@@ -123,7 +123,7 @@ def refresh_tokens(cfg: AppConfig, refresh: str) -> dict:
 
 
 def revoke(cfg: AppConfig, access: str) -> None:
-    """Withdraw Stellar's access on GitHub's side too. Best effort: disconnecting must work while GitHub is down."""
+    """Withdraw Vormir's access on GitHub's side too. Best effort: disconnecting must work while GitHub is down."""
     try:
         http("DELETE", f"{API}/applications/{cfg.client_id}/grant", timeout=TIMEOUT,
              auth=(cfg.client_id, cfg.client_secret), json={"access_token": access},
@@ -177,7 +177,7 @@ def _decrypt(fernet, value):
 def user_token(db, fernet, cfg: AppConfig, user_id: int) -> str:
     """The user's access token, refreshed when it is about to expire. Raises NotConnected or Reconnect."""
     if not cfg.configured:
-        raise NotConnected("GitHub is not set up on this Stellar yet: an administrator adds the GitHub App's "
+        raise NotConnected("GitHub is not set up on this Vormir yet: an administrator adds the GitHub App's "
                            "settings (GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GITHUB_APP_SLUG).")
     row = load_account(db, user_id)
     if row is None:
@@ -187,7 +187,7 @@ def user_token(db, fernet, cfg: AppConfig, user_id: int) -> str:
     access = _decrypt(fernet, row["access_enc"])
     if access is None:
         _mark_reconnect(db, user_id)
-        raise Reconnect("Stellar can no longer read your saved GitHub sign-in. Connect GitHub again in Settings.")
+        raise Reconnect("Vormir can no longer read your saved GitHub sign-in. Connect GitHub again in Settings.")
     if not row["expires_at"] or row["expires_at"] - time.time() > REFRESH_MARGIN:
         return access
     return refresh_now(db, fernet, cfg, user_id)
@@ -214,7 +214,7 @@ def refresh_now(db, fernet, cfg: AppConfig, user_id: int, failed: str | None = N
         try:
             tokens = refresh_tokens(cfg, refresh)
         except Reconnect:
-            # Another Stellar process may have used this refresh token a moment ago and saved new tokens.
+            # Another Vormir process may have used this refresh token a moment ago and saved new tokens.
             fresh = load_account(db, user_id)
             if fresh is not None and fresh["access_enc"] != row["access_enc"]:
                 newer = _decrypt(fernet, fresh["access_enc"])
@@ -273,7 +273,7 @@ class Client:
                     continue
                 if safe:
                     raise GitHubError(f"Could not reach GitHub ({type(exc).__name__}). Try again in a moment.") from exc
-                raise GitHubError(f"The connection to GitHub broke ({type(exc).__name__}) and Stellar cannot tell "
+                raise GitHubError(f"The connection to GitHub broke ({type(exc).__name__}) and Vormir cannot tell "
                                   "whether this step happened. Check with status, changes or pr_status before trying "
                                   "again.") from exc
             if resp.status_code in (502, 503, 504) and safe and attempt < RETRIES:
@@ -294,7 +294,7 @@ class Client:
             try:
                 return resp.json()
             except ValueError as exc:
-                raise GitHubError("GitHub sent an answer Stellar could not read.", status) from exc
+                raise GitHubError("GitHub sent an answer Vormir could not read.", status) from exc
         if status == 404 and allow_404:
             return None
         raise self._error(resp)
@@ -310,7 +310,7 @@ class Client:
         details = "; ".join(str(e.get("message") or e.get("code") or "") for e in body.get("errors") or []
                             if isinstance(e, dict)).strip("; ")
         if status == 401:
-            return Reconnect("GitHub no longer accepts Stellar's sign-in for your account. "
+            return Reconnect("GitHub no longer accepts Vormir's sign-in for your account. "
                              "Connect GitHub again in Settings.", 401)
         remaining = resp.headers.get("X-RateLimit-Remaining")
         if status == 429 or (status == 403 and (remaining == "0" or "rate limit" in message.lower())):
@@ -319,11 +319,11 @@ class Client:
                     else f"in {resp.headers.get('Retry-After', '60')} seconds")
             return GitHubError(f"GitHub's rate limit for your account is used up; it resets at {when}.", status)
         if status == 403 and "not accessible by integration" in message.lower():
-            return GitHubError("Stellar's GitHub App is not allowed to do that on this repository. Check that the "
-                               "repository is one you gave Stellar (Settings → GitHub → Choose repositories).", 403)
+            return GitHubError("Vormir's GitHub App is not allowed to do that on this repository. Check that the "
+                               "repository is one you gave Vormir (Settings → GitHub → Choose repositories).", 403)
         if status == 404:
-            return GitHubError("GitHub says that does not exist, or Stellar cannot see it. If it is a private "
-                               "repository, add it to Stellar's access in Settings → GitHub → Choose repositories.",
+            return GitHubError("GitHub says that does not exist, or Vormir cannot see it. If it is a private "
+                               "repository, add it to Vormir's access in Settings → GitHub → Choose repositories.",
                                404)
         text = message or f"HTTP {status}"
         return GitHubError(f"GitHub refused: {text}{f' ({details})' if details else ''}.", status)
@@ -349,7 +349,7 @@ class Client:
         return self.pages("/user/installations", "installations")
 
     def repos(self) -> list[dict]:
-        """The repositories Stellar's app may use for this user (every installation the user can see)."""
+        """The repositories Vormir's app may use for this user (every installation the user can see)."""
         seen, out = set(), []
         for inst in self.installations():
             for repo in self.pages(f"/user/installations/{int(inst['id'])}/repositories", "repositories"):
@@ -372,7 +372,7 @@ class Client:
             raise
 
     def app_can_use(self, owner: str, repo_id: int) -> bool:
-        """Is this repository one Stellar's app was given (all of the owner's, or picked by hand)?"""
+        """Is this repository one Vormir's app was given (all of the owner's, or picked by hand)?"""
         for inst in self.installations():
             if str((inst.get("account") or {}).get("login", "")).lower() != owner.lower():
                 continue
@@ -419,7 +419,7 @@ class Client:
         data = self.call("GET", f"/repos/{_q(owner)}/{_q(name)}/git/trees/{_q(tree_sha)}",
                          params={"recursive": "1"})
         if data.get("truncated"):
-            raise GitHubError("This repository is too large for Stellar to work on file by file.", 413)
+            raise GitHubError("This repository is too large for Vormir to work on file by file.", 413)
         return {e["path"]: (e["sha"], e["mode"]) for e in data.get("tree", []) if e.get("type") in ("blob", "commit")}
 
     def blob(self, owner: str, name: str, sha: str) -> bytes:
@@ -474,7 +474,7 @@ class Client:
             for chunk in resp.iter_content(1024 * 1024):
                 size += len(chunk)
                 if size > limit:
-                    raise GitHubError(f"This repository is larger than Stellar copies ({limit // 1_000_000} MB "
+                    raise GitHubError(f"This repository is larger than Vormir copies ({limit // 1_000_000} MB "
                                       "packed).", 413)
                 chunks.append(chunk)
         except requests.RequestException as exc:

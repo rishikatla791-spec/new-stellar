@@ -1,7 +1,7 @@
 """The github tool's work: a folder in the chat's workspace (/lab) linked to a GitHub repository (2026-12-14).
 
 Everything goes through GitHub's REST API (github_api.py); no git runs on the server. A link remembers the commit
-the folder was last in step with (its base) and every file's git blob id at that commit, so Stellar can tell what
+the folder was last in step with (its base) and every file's git blob id at that commit, so Vormir can tell what
 changed on each side:
 - clone downloads a repository into a new folder and links it.
 - publish/create_repo puts a folder into a repository.
@@ -9,7 +9,7 @@ changed on each side:
   different files, their changes come down first and the push goes on; the same file changed on both sides stops
   the push and names the files. Nothing is ever force-pushed or overwritten.
 - pull brings the repository's changes down the same way.
-Risky steps (making a repository, the first push of a link, any push to a branch Stellar did not make, opening and
+Risky steps (making a repository, the first push of a link, any push to a branch Vormir did not make, opening and
 merging a pull request) wait for the user to approve them on a card in the chat; the model cannot answer that card.
 """
 from __future__ import annotations
@@ -28,11 +28,11 @@ from typing import Callable
 import github_api as GH
 
 # --- limits ---------------------------------------------------------------------------------------------
-MAX_FILE = 10 * 1024 * 1024          # one file Stellar uploads
+MAX_FILE = 10 * 1024 * 1024          # one file Vormir uploads
 MAX_PUSH_FILES = 1000                # files in one push
 MAX_PUSH_BYTES = 60 * 1024 * 1024    # bytes in one push
 MAX_WALK_FILES = 20000               # files in a linked folder
-MAX_TARBALL = 100 * 1024 * 1024      # packed repository Stellar downloads
+MAX_TARBALL = 100 * 1024 * 1024      # packed repository Vormir downloads
 MAX_UNPACKED = 400 * 1024 * 1024     # unpacked
 MAX_PULL_FILES = 400                 # changed files one pull downloads one by one
 MAX_READ = 200_000                   # characters of one file shown to the model
@@ -58,7 +58,8 @@ SECRET_CONTENT = [
 ]
 WORKFLOWS = ".github/workflows/"
 REPO_NAME = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
-BRANCH_PREFIX = "stellar/"
+BRANCH_PREFIX = "vormir/"
+OUR_BRANCHES = (BRANCH_PREFIX, "stellar/")           # stellar/: branches made before the rename
 
 _LINK_LOCKS: dict[int, threading.Lock] = {}
 _LINK_LOCKS_GUARD = threading.Lock()
@@ -137,7 +138,7 @@ class Folder:
             except FileNotFoundError:
                 return "missing"
             if self.is_link(info) or not st.S_ISDIR(info.st_mode):
-                raise Stop(f"/lab/{self.rel} is a link or a file, not a plain folder; Stellar works only in plain "
+                raise Stop(f"/lab/{self.rel} is a link or a file, not a plain folder; Vormir works only in plain "
                            "folders.")
         try:
             with os.scandir(cur) as entries:
@@ -180,7 +181,7 @@ class Folder:
 
     def put(self, rel: str, data: bytes) -> None:
         if self.kind(rel) == "other":                 # never truncate through a link, or block on a pipe
-            raise Stop(f"/lab/{self._full(rel)} is a link, folder or special file, so Stellar did not replace it. "
+            raise Stop(f"/lab/{self._full(rel)} is a link, folder or special file, so Vormir did not replace it. "
                        "Move it away and try again.")
         self.as_host(lambda: self.write(self.lab, self._full(rel), data, False))
 
@@ -230,7 +231,7 @@ def parse_repo(text: str, default_owner: str = "") -> tuple[str, str]:
 
 
 def branch_name(text: str) -> str:
-    """A new branch Stellar makes: always under stellar/, in characters git accepts everywhere."""
+    """A new branch Vormir makes: always under vormir/, in characters git accepts everywhere."""
     s = str(text or "").strip().removeprefix("refs/heads/").removeprefix(BRANCH_PREFIX)
     s = re.sub(r"[^A-Za-z0-9._/-]+", "-", s.lower()).strip("-./")
     s = re.sub(r"/{2,}", "/", re.sub(r"\.{2,}", ".", s)).removesuffix(".lock")
@@ -295,9 +296,9 @@ def scan_secret(path: str, data: bytes) -> str | None:
 
 def local_files(folder: Folder) -> tuple[dict[str, int], set[str]]:
     """Every plain file under the folder (path → size), never following a link, skipping SKIP_DIRS; and the paths
-    of links, pipes and other odd entries, which Stellar neither uploads nor counts as deleted.
+    of links, pipes and other odd entries, which Vormir neither uploads nor counts as deleted.
 
-    A folder Stellar cannot read stops everything: counting its files as gone would delete them on GitHub.
+    A folder Vormir cannot read stops everything: counting its files as gone would delete them on GitHub.
     """
     import os
     import stat as st
@@ -309,7 +310,7 @@ def local_files(folder: Folder) -> tuple[dict[str, int], set[str]]:
 
     def unreadable(exc: OSError) -> None:
         where = Path(exc.filename).relative_to(root).as_posix() if exc.filename else folder.rel
-        raise Stop(f"Stellar cannot read /lab/{folder.rel}/{where} ({type(exc).__name__}), so it cannot tell what "
+        raise Stop(f"Vormir cannot read /lab/{folder.rel}/{where} ({type(exc).__name__}), so it cannot tell what "
                    "changed there. Make it readable (or remove it) and try again.")
 
     for current, dirs, files in os.walk(root, followlinks=False, onerror=unreadable):
@@ -338,7 +339,7 @@ def local_files(folder: Folder) -> tuple[dict[str, int], set[str]]:
                 continue
             out[rel] = info.st_size
             if len(out) > MAX_WALK_FILES:
-                raise Stop(f"/lab/{folder.rel} has more than {MAX_WALK_FILES} files; Stellar works on smaller "
+                raise Stop(f"/lab/{folder.rel} has more than {MAX_WALK_FILES} files; Vormir works on smaller "
                            "folders. Remove build output or packages from it first.")
     return out, odd
 
@@ -387,10 +388,10 @@ def local_changes(folder: Folder, base: dict, skipped: set) -> Changes:
             held.append((path, "its name says it holds secrets"))
             continue
         if size > MAX_FILE:
-            held.append((path, f"it is {size // 1_000_000} MB, over Stellar's {MAX_FILE // 1_000_000} MB a file"))
+            held.append((path, f"it is {size // 1_000_000} MB, over Vormir's {MAX_FILE // 1_000_000} MB a file"))
             continue
         if path.startswith(WORKFLOWS) and not tracked:
-            held.append((path, "Stellar's GitHub App may not change GitHub Actions workflows"))
+            held.append((path, "Vormir's GitHub App may not change GitHub Actions workflows"))
             continue
         try:
             data = folder.get(path)
@@ -400,7 +401,7 @@ def local_changes(folder: Folder, base: dict, skipped: set) -> Changes:
         if tracked and blob_sha(data) == base[path][0]:
             continue
         if path.startswith(WORKFLOWS):
-            held.append((path, "Stellar's GitHub App may not change GitHub Actions workflows"))
+            held.append((path, "Vormir's GitHub App may not change GitHub Actions workflows"))
             continue
         secret = scan_secret(path, data)
         if secret:
@@ -410,7 +411,7 @@ def local_changes(folder: Folder, base: dict, skipped: set) -> Changes:
         total += len(data)
         (modified if tracked else added).append(path)
     for path in sorted(p for p in base if p not in files and _covered(p, odd)):
-        held.append((path, "it is now a link or special file here, so Stellar leaves GitHub's copy alone"))
+        held.append((path, "it is now a link or special file here, so Vormir leaves GitHub's copy alone"))
     deleted = sorted(p for p in base if p not in files and p not in skipped and not _under_skip(p)
                      and not p.startswith(WORKFLOWS) and not _covered(p, odd))
     if len(put) + len(deleted) > MAX_PUSH_FILES:
@@ -496,12 +497,12 @@ def _web(owner: str, repo: str, tail: str = "") -> str:
 
 def status(ctx: Ctx) -> str:
     if not ctx.cfg.configured:
-        return ("GitHub is not set up on this Stellar yet. An administrator registers a GitHub App and adds "
+        return ("GitHub is not set up on this Vormir yet. An administrator registers a GitHub App and adds "
                 "GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET and GITHUB_APP_SLUG to keys.env.")
     row = GH.load_account(ctx.db, ctx.user_id)
     if row is None:
         return ("GitHub is not connected. Ask the user to open Settings → GitHub → Connect GitHub (they sign in on "
-                "github.com itself and choose which repositories Stellar may use). Then try again.")
+                "github.com itself and choose which repositories Vormir may use). Then try again.")
     if row["needs_reconnect"]:
         return "GitHub needs to be connected again: Settings → GitHub → Connect GitHub."
     lines = [f"Connected to GitHub as @{row['login']}."]
@@ -521,10 +522,10 @@ def list_repos(ctx: Ctx) -> str:
     gh = ctx.client()
     repos = gh.repos()
     if not repos:
-        return ("Stellar may not use any of your repositories yet. The user can choose them in Settings → GitHub → "
+        return ("Vormir may not use any of your repositories yet. The user can choose them in Settings → GitHub → "
                 f"Choose repositories ({GH.install_url(ctx.cfg)}). create_repo makes a new one.")
     repos.sort(key=lambda r: str(r.get("pushed_at") or ""), reverse=True)
-    lines = [f"{len(repos)} repositories Stellar may use (most recently pushed first):"]
+    lines = [f"{len(repos)} repositories Vormir may use (most recently pushed first):"]
     for r in repos[:100]:
         flags = ", ".join(f for f in ("private" if r.get("private") else "public",
                                       "archived" if r.get("archived") else "") if f)
@@ -635,7 +636,7 @@ def _unpack(target: Folder, packed: bytes) -> tuple[dict, set]:
     try:
         archive = tarfile.open(fileobj=io.BytesIO(packed), mode="r:gz")
     except (tarfile.TarError, OSError) as exc:
-        raise Stop("GitHub sent a download Stellar could not open. Try again.") from exc
+        raise Stop("GitHub sent a download Vormir could not open. Try again.") from exc
     with archive:
         for member in archive:
             name = member.name
@@ -657,7 +658,7 @@ def _unpack(target: Folder, packed: bytes) -> tuple[dict, set]:
                 continue
             total += member.size
             if total > MAX_UNPACKED:
-                raise Stop(f"This repository unpacks to more than {MAX_UNPACKED // 1_000_000} MB; Stellar works on "
+                raise Stop(f"This repository unpacks to more than {MAX_UNPACKED // 1_000_000} MB; Vormir works on "
                            "smaller ones.")
             fh = archive.extractfile(member)
             data = fh.read() if fh else b""
@@ -668,7 +669,7 @@ def _unpack(target: Folder, packed: bytes) -> tuple[dict, set]:
                 continue
             written[rel] = blob_sha(data)
             if len(written) > MAX_WALK_FILES:
-                raise Stop(f"This repository has more than {MAX_WALK_FILES} files; Stellar works on smaller ones.")
+                raise Stop(f"This repository has more than {MAX_WALK_FILES} files; Vormir works on smaller ones.")
     return written, skipped
 
 
@@ -687,7 +688,7 @@ def create_repo(ctx: Ctx, name: str, private: bool = True, description: str = ""
         local_files(ctx.folder(rel))               # it exists, is readable and is not too large
     login = _login(ctx)
     if ctx.limited(f"gh-create:{ctx.user_id}", CREATES_PER_HOUR, 3600):
-        raise Stop(f"Stellar makes at most {CREATES_PER_HOUR} repositories an hour for one person. Try later.")
+        raise Stop(f"Vormir makes at most {CREATES_PER_HOUR} repositories an hour for one person. Try later.")
     _ask(ctx, "Create a GitHub repository?", [
         f"Name: {login}/{name}", f"Visibility: {'private' if private else 'PUBLIC - anyone can see it'}",
         *([f"Description: {description[:200]}"] if description else []),
@@ -696,18 +697,18 @@ def create_repo(ctx: Ctx, name: str, private: bool = True, description: str = ""
     owner, name = info["owner"]["login"], info["name"]
     lines = [f"Created {'private' if info.get('private') else 'public'} repository {owner}/{name}: {info['html_url']}"]
     if not (gh.app_can_use(owner, int(info["id"])) or gh.add_to_installation(owner, int(info["id"]))):
-        lines.append("Stellar's GitHub App was not given this new repository, so Stellar cannot write to it yet. Ask "
+        lines.append("Vormir's GitHub App was not given this new repository, so Vormir cannot write to it yet. Ask "
                      f"the user to add it at {GH.install_url(ctx.cfg)} (Only select repositories → add it), then "
                      "call publish.")
         return "\n".join(lines)
     if rel is not None:
         lines.append(_publish_into(ctx, gh, rel, owner, name, info.get("default_branch") or "main", created=True,
-                                   message="Initial commit from Stellar"))
+                                   message="Initial commit from Vormir"))
     return "\n".join(lines)
 
 
 def publish(ctx: Ctx, folder: str, repo: str, message: str = "") -> str:
-    """Link a folder to an existing repository Stellar may use, and upload it on a new branch."""
+    """Link a folder to an existing repository Vormir may use, and upload it on a new branch."""
     rel = _norm_folder(folder)
     if _link(ctx, rel) is not None:
         raise Stop(f"/lab/{rel} is already linked; use push.")
@@ -717,14 +718,14 @@ def publish(ctx: Ctx, folder: str, repo: str, message: str = "") -> str:
     owner, name = parse_repo(repo, _login(ctx))
     info = gh.repo(owner, name)
     return _publish_into(ctx, gh, rel, info["owner"]["login"], info["name"], info["default_branch"], created=False,
-                         message=message or "Add project files from Stellar")
+                         message=message or "Add project files from Vormir")
 
 
 def _publish_into(ctx: Ctx, gh: GH.Client, rel: str, owner: str, name: str, default: str, created: bool,
                   message: str) -> str:
     """Link the folder to the repository, bring the repository's other files into it, and push the folder.
 
-    A repository Stellar just made takes the folder on its default branch; an existing one gets it on a new branch,
+    A repository Vormir just made takes the folder on its default branch; an existing one gets it on a new branch,
     for a pull request. Files the repository has and the folder lacks come down into the folder first, so the first
     push adds and changes files but never deletes any.
     """
@@ -735,7 +736,7 @@ def _publish_into(ctx: Ctx, gh: GH.Client, rel: str, owner: str, name: str, defa
             break
         GH.sleep(1 + attempt)
     if head is None:
-        raise Stop(f"{owner}/{name} is empty (no {default} branch). Add a README on GitHub first, or let Stellar "
+        raise Stop(f"{owner}/{name} is empty (no {default} branch). Add a README on GitHub first, or let Vormir "
                    "create a new repository with create_repo, which starts with one.")
     folder = ctx.folder(rel)
     base = _regular(gh.tree(owner, name, head))
@@ -763,7 +764,7 @@ def _publish_into(ctx: Ctx, gh: GH.Client, rel: str, owner: str, name: str, defa
 
 
 def _free_branch(gh: GH.Client, owner: str, name: str, wanted: str) -> str:
-    """A stellar/ branch name not yet on GitHub."""
+    """A vormir/ branch name not yet on GitHub."""
     base = branch_name(wanted)
     for n in range(1, 30):
         candidate = base if n == 1 else f"{base[:56]}-{n}"
@@ -846,7 +847,7 @@ def _bring_down(gh: GH.Client, row, folder: Folder, base: dict, skipped: set, he
     todo = {p: v for p, v in remote.items() if p not in skipped and not (p in conflicts and prefer == "local")}
     downloads = [p for p, v in todo.items() if v is not None]
     if len(downloads) > MAX_PULL_FILES:
-        raise Stop(f"{len(downloads)} files changed on GitHub; Stellar brings down at most {MAX_PULL_FILES} at "
+        raise Stop(f"{len(downloads)} files changed on GitHub; Vormir brings down at most {MAX_PULL_FILES} at "
                    "once. Clone the repository again into a new folder instead.")
     # Everything is downloaded before anything is written, so a broken connection leaves the folder as it was.
     blobs = {p: gh.blob(row["owner"], row["repo"], todo[p][0]) for p in downloads}
@@ -867,7 +868,7 @@ def _bring_down(gh: GH.Client, row, folder: Folder, base: dict, skipped: set, he
 def _after_finished_pr(ctx: Ctx, gh: GH.Client, row, prefer: str = ""):
     """A link whose pull request was merged or closed follows the default branch again: GitHub's default branch
     comes down into the folder, so the next push starts a fresh branch from it. Returns (row, note)."""
-    if not row["pr_number"] or not row["branch"].startswith(BRANCH_PREFIX):
+    if not row["pr_number"] or not row["branch"].startswith(OUR_BRANCHES):
         return row, ""
     pr = gh.pr(row["owner"], row["repo"], int(row["pr_number"]))
     if pr.get("state") == "open":
@@ -894,7 +895,7 @@ def pull(ctx: Ctx, folder: str, prefer: str = "") -> str:
         row, note = _after_finished_pr(ctx, gh, row, prefer)
         head = gh.head(row["owner"], row["repo"], row["branch"])
         if head is None:
-            if row["branch"].startswith(BRANCH_PREFIX):
+            if row["branch"].startswith(OUR_BRANCHES):
                 return _join(note, f"{row['branch']} is not on GitHub yet (the next push makes it), so there is "
                                    "nothing to pull.")
             raise Stop(f"The branch {row['branch']} is gone from {row['owner']}/{row['repo']}.")
@@ -922,7 +923,7 @@ def push(ctx: Ctx, folder: str, message: str, branch: str = "", _first: bool = F
     if not message:
         raise Stop("Give a commit message that says what changed, for example 'Add login page'.")
     if ctx.limited(f"gh-push:{ctx.user_id}", PUSHES_PER_HOUR, 3600):
-        raise Stop(f"Stellar pushes at most {PUSHES_PER_HOUR} times an hour for one person. Try later.")
+        raise Stop(f"Vormir pushes at most {PUSHES_PER_HOUR} times an hour for one person. Try later.")
     with _link_lock(row["id"]):
         row = _link(ctx, rel)
         gh = ctx.client()
@@ -933,7 +934,7 @@ def push(ctx: Ctx, folder: str, message: str, branch: str = "", _first: bool = F
         ch = local_changes(folder_, base, skipped)
         if ch.blocked:
             raise Stop("Nothing was pushed. " + "; ".join(ch.blocked) + ". Take secrets out of the files (keep them "
-                       "in a .env file, which Stellar never uploads) and push again.")
+                       "in a .env file, which Vormir never uploads) and push again.")
         if ch.empty:
             held = ("\n" + "\n".join(f"not uploaded: {p} - {w}" for p, w in ch.held[:20])) if ch.held else ""
             return _join(note, f"Nothing to push: /lab/{rel} matches {row['owner']}/{row['repo']} at "
@@ -992,7 +993,7 @@ def push(ctx: Ctx, folder: str, message: str, branch: str = "", _first: bool = F
                 if ch.empty:
                     break
         else:
-            raise Stop("The branch kept changing on GitHub while Stellar pushed. Try again in a minute.")
+            raise Stop("The branch kept changing on GitHub while Vormir pushed. Try again in a minute.")
         if new_sha is None:
             return _join(note, f"Nothing new to push to {target}" + (
                 f" after bringing down GitHub's changes ({', '.join(pulled[:20])})." if pulled else "."))
@@ -1022,7 +1023,7 @@ def _push_target(gh: GH.Client, row, branch: str, message: str) -> tuple[str, bo
         if not valid_branch(branch):
             raise Stop(f"{branch!r} is not a branch name.")
     if branch and branch != current:
-        if not branch.startswith(BRANCH_PREFIX) and gh.head(owner, name, branch) is not None:
+        if not branch.startswith(OUR_BRANCHES) and gh.head(owner, name, branch) is not None:
             raise Stop(f"/lab/{row['folder']} follows {current}, not {branch}. To work on {branch}, clone it into a new "
                        "folder with clone(branch=...).")
         wanted = branch_name(branch)
@@ -1031,10 +1032,10 @@ def _push_target(gh: GH.Client, row, branch: str, message: str) -> tuple[str, bo
                 raise Stop(f"{wanted} already exists on GitHub. Clone it into a new folder with clone(branch=...), "
                            "or give push a new branch name.")
             return wanted, True, False
-    if current.startswith(BRANCH_PREFIX):
+    if current.startswith(OUR_BRANCHES):
         return current, gh.head(owner, name, current) is None, False
     if branch == current:
-        # The user asked for this branch by name (often main): each push waits for their yes, unless Stellar made
+        # The user asked for this branch by name (often main): each push waits for their yes, unless Vormir made
         # the repository for them.
         return current, False, not row["created_by_stellar"]
     if row["created_by_stellar"]:
@@ -1049,14 +1050,14 @@ def open_pr(ctx: Ctx, folder: str, title: str, body: str = "") -> str:
         raise Stop("Give the pull request a title.")
     if row["branch"] == row["default_branch"]:
         raise Stop(f"/lab/{row['folder']} pushes straight to {row['default_branch']}, so there is nothing to merge. "
-                   "Push to a new branch first (push with branch='stellar/…').")
+                   "Push to a new branch first (push with branch='vormir/…').")
     gh = ctx.client()
     if gh.head(row["owner"], row["repo"], row["branch"]) is None:
         raise Stop(f"{row['branch']} is not on GitHub yet: push first.")
     _ask(ctx, "Open a pull request?", [f"Repository: {row['owner']}/{row['repo']}",
                                         f"Merge {row['branch']} into {row['default_branch']}", f"Title: {title[:200]}"])
     pr = gh.open_pr(row["owner"], row["repo"], row["branch"], row["default_branch"], title[:250],
-                    (body or "")[:60000] + "\n\n_Opened by Stellar for @" + _login(ctx) + "._")
+                    (body or "")[:60000] + "\n\n_Opened by Vormir for @" + _login(ctx) + "._")
     ctx.db.execute("UPDATE github_links SET pr_number = ? WHERE id = ?", (int(pr["number"]), row["id"]))
     ctx.db.commit()
     already = "already open" if pr.get("existing") else "opened"

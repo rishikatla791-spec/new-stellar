@@ -64,7 +64,7 @@ def main() -> int:
         return 0
 
     try:
-        req = urllib.request.Request(RELEASES, headers={"User-Agent": "stellar"})
+        req = urllib.request.Request(RELEASES, headers={"User-Agent": "vormir"})
         release = json.load(urllib.request.urlopen(req, timeout=30))
     except Exception as exc:
         print(f"  Could not reach the GitHub releases API: {exc}")

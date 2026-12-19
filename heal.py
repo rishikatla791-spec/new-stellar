@@ -1,4 +1,4 @@
-"""Self-repair (self-healing, section 6, 2026-11-28): Stellar fixes its own recurring bugs, with approval.
+"""Self-repair (self-healing, section 6, 2026-11-28): Vormir fixes its own recurring bugs, with approval.
 
 When the same crash (same kind of error, same function) has happened REPEATS_BEFORE_REPAIR times:
 
@@ -48,7 +48,7 @@ TEST_TIMEOUT = 15 * 60
 SUITE = ("tests.test_doctor", "tests.test_doctor_fixes", "tests.test_safe_updates", "tests.test_tool_failures",
          "tests.test_turn_progress_budget", "tests.test_build_workflow", "tests.test_build_quality")
 SYSTEM = (
-    "You are fixing one recurring crash in Stellar, a Flask app. You are given the crash and the one "
+    "You are fixing one recurring crash in Vormir, a Flask app. You are given the crash and the one "
     "function it happened in. Reply with JSON only:\n"
     '{"is_code_bug": true|false, "diagnosis": "two or three plain sentences: what goes wrong and why",\n'
     ' "test_code": "a complete Python unittest module that reproduces the crash by calling that function",\n'
@@ -227,7 +227,7 @@ def docker_sandbox(docker_factory, root: Path):
                 SANDBOX_IMAGE, argv, working_dir="/work", detach=True, network_disabled=True,
                 volumes={str(copy): {"bind": "/work", "mode": "rw"}}, mem_limit="2g", nano_cpus=2_000_000_000,
                 pids_limit=256, cap_drop=["ALL"], security_opt=["no-new-privileges"],
-                environment={"PYTHONDONTWRITEBYTECODE": "1", "STELLAR_HEAL_SANDBOX": "1"})
+                environment={"PYTHONDONTWRITEBYTECODE": "1", "VORMIR_HEAL_SANDBOX": "1"})
             try:
                 code = box.wait(timeout=TEST_TIMEOUT).get("StatusCode", 1)
                 output = box.logs().decode(errors="replace")
@@ -263,7 +263,7 @@ def prove(work: Path, crash: Crash, patched: str, test_code: str, job_id: int, r
 def commit_fix(root: Path, work: Path, branch: str, crash: Crash, diagnosis: str) -> str:
     """Commit on the heal branch; returns the diff for the person who approves it."""
     git(work, "add", "-A")
-    git(work, "-c", "user.name=Stellar (self-repair)", "-c", "user.email=heal@stellar.invalid",
+    git(work, "-c", "user.name=Vormir (self-repair)", "-c", "user.email=heal@vormir.invalid",
         "commit", "-q", "-m", f"fix: {crash.kind} in {crash.function} (self-repair)\n\n{diagnosis}")
     return git(work, "show", "--stat", "--patch", "--format=%H%n%s", "HEAD")[:20000]
 

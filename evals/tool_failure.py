@@ -1,4 +1,4 @@
-"""When a tool fails, does Stellar diagnose and change course, or bang on the locked door?
+"""When a tool fails, does Vormir diagnose and change course, or bang on the locked door?
 
 Runs the same instructions and tools as run_exam.py (Develop mode, the brief under test). Each case asks
 for something, lets the model make its first call, answers that call with a failure exactly as app.py shows

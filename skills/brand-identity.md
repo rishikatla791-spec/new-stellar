@@ -7,7 +7,7 @@ brand/ folder, with the font files and themes.css added. The repo's README.md an
 rulebook, with markup for every piece) are the authority; read the sections you need before you design.
 
 1. Whose look. A brand, colours, fonts or a site the user names for this project always win. Otherwise Rishi's
-   own projects wear his identity. Anyone else is asked first, before any tool: Stellar's identity, or their own
+   own projects wear his identity. Anyone else is asked first, before any tool: Vormir's identity, or their own
    brand? Remember the answer; never put the kit in their project unless they chose it.
 2. Fetch and read. Deploy the project, run brand_kit, then read brand/README.md and the rulebook sections this
    project needs: 4 colour, 5 type and space, 6 pearl and orb, 7 icons, 8 components, 9 motion, 10 motion plus,

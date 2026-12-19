@@ -14,7 +14,7 @@ writes the matching REDIS_URL into keys.env. It never prints the password.
 Code running in a sandbox can reach the host, so a Redis without a
 password is a Redis every sandbox can read and write: live replies,
 terminal keystrokes, SSH approvals. Redis keeps only short-lived state for
-Stellar, so recreating it loses nothing that matters.
+Vormir, so recreating it loses nothing that matters.
 """
 
 from __future__ import annotations
@@ -176,12 +176,12 @@ def secure_redis(client) -> None:
     _set_env_value("REDIS_URL", url)
     print(f"  redis: running on 127.0.0.1:{REDIS_PORT} with a new password")
     print("  redis: REDIS_URL in keys.env updated (the password is only in that file)")
-    print("  redis: restart Stellar and the SSH gateway so they pick it up")
+    print("  redis: restart Vormir and the SSH gateway so they pick it up")
 
 
 def main() -> int:
     force = "--rebuild" in sys.argv
-    print("\n  Stellar sandbox setup\n")
+    print("\n  Vormir sandbox setup\n")
 
     client = _client()
     print(f"  docker {client.version().get('Version', '?')}")

@@ -1,4 +1,4 @@
-# Stellar dependencies — DIRECT dependencies only, pinned.
+# Vormir dependencies — DIRECT dependencies only, pinned.
 #
 # This file lists only packages we deliberately chose. Transitive deps
 # (anyio, httpx, pydantic, ...) are resolved by the installer and are not
