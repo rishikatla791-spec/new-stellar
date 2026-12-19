@@ -1,6 +1,6 @@
 /* Vormir's layers on the screen while Desktop is on.
 
-   - The bar (desk-bar.js): Helios's stone and a message box, over every app.
+   - The stone at the top of the screen, and the bar it opens (desk-bar.js).
    - An overlay over each display (overlay.html): transparent, always on top, clicks
      pass through. It shows Helios's pointer. It is excluded from screen captures, so
      Helios's screenshots and the user's recordings show the apps, not Vormir's layers.
@@ -48,7 +48,7 @@ class Hud {
   hide() { this.hideOverlays(); this.bar.hide(); }
   destroy() { this.hideOverlays(); this.bar.destroy(); }
 
-  /** Helios is about to click here (physical pixels): the bar lets it through. */
+  /** Helios is about to click here (physical pixels): the stone and the bar let it through. */
   clearPath(x, y) {
     const p = screen.screenToDipPoint({ x, y });
     this.bar.clearPath(p.x, p.y);
@@ -159,7 +159,7 @@ class Hud {
   handles() {
     const wins = [...this.overlays.values()].map((o) => o.win);
     if (this.approval) wins.push(this.approval.win);
-    if (this.bar.win) wins.push(this.bar.win);
+    wins.push(...this.bar.windows());
     const out = new Set();
     for (const w of wins) {
       if (w.isDestroyed()) continue;

@@ -1,4 +1,4 @@
-/* The bar (bar.html): shows Helios's state and sends what the user asks. */
+/* The bar under the stone (bar.html): shows Helios's state and sends what the user asks. */
 (function () {
   "use strict";
 
@@ -7,6 +7,7 @@
   const bar = $("bar"), ask = $("ask"), word = $("word");
   const HINT = "Ask Helios to do anything on this PC";
   let state = { state: "ready", busy: false };
+  let wanted = false;                // the bar should be open
 
   // Send while there is something to send; otherwise Stop or Resume, when they apply.
   function buttons() {
@@ -28,7 +29,16 @@
   }
 
   vx.onState(render);
+  // Opening starts a frame later: the window has only just come on screen.
+  vx.onOpen((open) => {
+    if (open) requestAnimationFrame(() => requestAnimationFrame(() => bar.classList.toggle("open", wanted)));
+    else bar.classList.remove("open");
+    wanted = open;
+  });
+  vx.onFocus(() => ask.focus());
   ask.addEventListener("input", buttons);
+  ask.addEventListener("focus", () => vx.writing(true));
+  ask.addEventListener("blur", () => vx.writing(false));
   bar.addEventListener("submit", (e) => {
     e.preventDefault();
     const text = ask.value.trim();

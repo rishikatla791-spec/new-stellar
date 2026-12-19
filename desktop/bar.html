@@ -8,14 +8,6 @@
 </head>
 <body>
   <form id="bar" class="bar" data-state="ready">
-    <button id="open" class="stones" type="button" title="Open Vormir" aria-label="Open Vormir">
-      <img src="assets/helios/stones/space.png" data-state="ready" width="34" height="34" alt="">
-      <img src="assets/helios/stones/mind.png" data-state="thinking" width="34" height="34" alt="">
-      <img src="assets/helios/stones/soul.png" data-state="acting" width="34" height="34" alt="">
-      <img src="assets/helios/stones/power.png" data-state="paused" width="34" height="34" alt="">
-      <img src="assets/helios/stones/time.png" data-state="completed" width="34" height="34" alt="">
-      <img src="assets/helios/stones/reality.png" data-state="terminated" width="34" height="34" alt="">
-    </button>
     <span id="word" class="word" role="status">Ready</span>
     <input id="ask" type="text" maxlength="8000" autocomplete="off" spellcheck="false" aria-label="Ask Helios to do anything on this PC">
     <button id="send" class="btn send" type="submit" title="Send (Enter)" aria-label="Send" hidden>
@@ -27,7 +19,10 @@
     <button id="resume" class="btn resume" type="button" title="Resume" aria-label="Resume" hidden>
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 3.3v9.4l7.4-4.7z" fill="currentColor"/></svg>
     </button>
-    <button id="close" class="btn close" type="button" title="Switch Desktop off" aria-label="Switch Desktop off">
+    <button id="open" class="btn quiet" type="button" title="Open Vormir" aria-label="Open Vormir">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6.5 3.5h-3v9h9v-3M9.2 3.5h3.3v3.3M12.2 3.8 7.4 8.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button id="close" class="btn quiet" type="button" title="Switch Desktop off" aria-label="Switch Desktop off">
       <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
     </button>
   </form>

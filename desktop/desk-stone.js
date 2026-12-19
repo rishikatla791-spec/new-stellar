@@ -1,4 +1,4 @@
-/* Which Infinity Stone shows what Helios is doing (the bar, bar.html).
+/* Which Infinity Stone shows what Helios is doing (stone.html).
 
      space    Ready        switched on, waiting for the user
      mind     Thinking     answering, between steps
@@ -7,7 +7,8 @@
      time     Completed    just finished
      reality  Terminated   just stopped
 
-   The pictures and which state each stands for are in assets/helios/stones.
+   assets/helios/stones says which state each stands for, and has a sheet for each: 72
+   pictures of one full turn, 5 degrees apart, 9 to a row, 128 x 128 each.
    Pure functions only: easy to test. */
 "use strict";
 
