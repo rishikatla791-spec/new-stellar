@@ -248,7 +248,7 @@ class QuickTools {
     const path = this.files.resolve(named, { write: true });
     const from = pdf ? this.files.openable(a.from) : null;
     const plan = pdf ? { from, app: officePlan.appFor(from) } : officePlan.plan(a.action, a, (p) => this.files.openable(p));
-    if (pdf && !plan.app) throw new Error("Give from: a PowerPoint, Excel or Word file.");
+    if (pdf && !plan.app) throw new Error("Give from: a .pptx, .xlsx or .docx file.");
     return this._step("files", `${pdf ? "Save a PDF" : `Build in ${kind.app}`}: ${last(path)}`, async () => {
       await this.files.makeRoom(path, a.overwrite === true);
       this.desktop._alive(this.desktop.stepEpoch);
@@ -341,7 +341,8 @@ function chatOpened(message) {
       last = look(r);
       started = started || last.starting;
       if (!last.chat || last.starting || (wanted && !last.filled)) return false;
-      return started || last.chat !== before.chat || (!!wanted && !before.filled);
+      // With WhatsApp just starting there is no chat to compare with: it may still show the last one it had open.
+      return started || (!!before.chat && last.chat !== before.chat) || (!!wanted && !before.filled);
     },
     // The same chat with the same words as before the link: asked twice, or another chat's draft.
     same: () => !!last.chat && !last.starting && before.filled && last.filled && last.chat === before.chat,

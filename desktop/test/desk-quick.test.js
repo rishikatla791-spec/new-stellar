@@ -104,6 +104,11 @@ test("whatsapp: the chat that was already open is never taken for the one asked 
   plain.before(read(box("Ann")));
   assert.equal(plain.now(read(box("Ann"))), false);
   assert.equal(plain.now(read(box("Bob"))), true);
+  const cold = chatOpened("");
+  cold.before(null);
+  assert.equal(cold.now(read(box("Ann"))), false, "WhatsApp just started: this may be the chat it had open last");
+  assert.equal(cold.now(read(box("Ann"), notice)), false);
+  assert.equal(cold.now(read(box("Bob"))), true);
   const draft = chatOpened("Hi");
   draft.before(read(box("Ann", "Hi")));
   assert.equal(draft.now(read(box("Ann", "Hi"))), false, "the same words were already there");
