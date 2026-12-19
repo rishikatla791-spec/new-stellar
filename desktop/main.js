@@ -34,6 +34,7 @@ const BRIDGE = path.join(__dirname, "mcp-bridge.js");
 const CONNECTION_FILE = process.env.VORMIR_CONNECTOR_FILE || path.join(require("node:os").homedir(), ".vormir", "connector.json");
 const SERVER_START_TIMEOUT_MS = 90000;
 const UPDATE_CHECK_TIMEOUT_MS = 20000;
+const SERVICE_TIMEOUT_MS = 45000;
 
 let win = null;
 let server = null;
@@ -331,6 +332,19 @@ function createWindow() {
   win.loadFile(path.join(__dirname, "splash.html"));
 }
 
+/* A connected service (Spotify, npm), called by the server, which holds the sign-ins. */
+async function callService(service, args) {
+  if (!launch) throw new Error("Vormir is still starting. Try again in a moment.");
+  const res = await fetch(`http://127.0.0.1:${launch.port}/desktop/service`, {
+    method: "POST", signal: AbortSignal.timeout(SERVICE_TIMEOUT_MS),
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${launch.token}` },
+    body: JSON.stringify({ service, args }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `Vormir's server answered ${res.status}.`);
+  return body.text;
+}
+
 function launchServer() {
   const { dataDir, port, token, mcp } = launch;
   const log = fs.openSync(path.join(dataDir, "server.log"), "a");
@@ -395,16 +409,16 @@ function watchSource() {
   };
   watch(path.join(ROOT, "static"), () => "page");
   watch(path.join(ROOT, "templates"), () => "page");       // serve.py turns template caching off
-  watch(__dirname, (f) => (/^(main|preload|connectors|hud-preload|desk-[a-z]+)\.js$|^desk-native\.cs$|^desk-helper\.ps1$|^(overlay|approval)\.(html|css|js)$/.test(f) ? "shell"
+  watch(__dirname, (f) => (/^(main|preload|connectors|hud-preload|desk-[a-z]+)\.js$|^desk-native\.cs$|^desk-[a-z]+\.ps1$|^(overlay|approval)\.(html|css|js)$/.test(f) ? "shell"
     : f === "serve.py" ? "server" : null));
-  fs.watch(ROOT, (event, file) => { if (file === "app.py") mark("server"); });
+  fs.watch(ROOT, (event, file) => { if (/^(app|service_tools|service_connectors)\.py$/.test(file || "")) mark("server"); });
 }
 
 async function start() {
   const dataDir = process.env.VORMIR_DATA_DIR || path.join(app.getPath("userData"), "data");
   fs.mkdirSync(dataDir, { recursive: true });
 
-  connectors = createConnectors({ getWindow: () => win, send, dataDir: () => dataDir, onStop: (why) => stopDesktop(why) });
+  connectors = createConnectors({ getWindow: () => win, send, dataDir: () => dataDir, onStop: (why) => stopDesktop(why), service: callService });
   wireIpc();
   allowScreenView();
   createWindow();
@@ -437,7 +451,7 @@ app.on("before-quit", () => {
   app.isQuitting = true;
   stopServer();
   removeConnection();
-  if (connectors) { connectors.helper.kill(); connectors.hud.hideOverlays(); }
+  if (connectors) { connectors.helper.kill(); connectors.system.kill(); connectors.office.kill(); connectors.hud.hideOverlays(); }
 });
 app.on("will-quit", () => globalShortcut.unregisterAll());
 app.on("window-all-closed", () => app.quit());

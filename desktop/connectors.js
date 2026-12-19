@@ -5,6 +5,8 @@
    Desktops  this PC: its screen, windows, apps, mouse and keyboard (desk-connector.js).
              Off until the user switches it on; Stop switches it off at once.
 
+   Services  Spotify and npm through their own APIs (desk-quick.js, service_tools.py).
+
    Helios (the AGY CLI, run by app.py for each turn) reaches them through an MCP
    server on 127.0.0.1 that only answers with this launch's bearer token. A tool
    whose connector is off is not listed, and is refused if called anyway. */
@@ -13,10 +15,12 @@
 const http = require("node:http");
 const crypto = require("node:crypto");
 const path = require("node:path");
-const { WebContentsView } = require("electron");
+const { WebContentsView, app, shell } = require("electron");
 const { DeskHelper } = require("./desk-helper");
 const { Hud } = require("./desk-overlay");
 const { DesktopConnector } = require("./desk-connector");
+const { Files } = require("./desk-files");
+const { QuickTools, QUICK_TOOLS } = require("./desk-quick");
 
 const MAX_BODY = 1024 * 1024;
 const PAGE_TEXT_LIMIT = 15000;
@@ -285,10 +289,11 @@ const TOOLS = [
     inputSchema: obj({ window_handle: { type: "string" }, action: { type: "string", enum: ["focus", "minimize", "maximize", "restore", "close", "move"] }, x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" } }, ["window_handle", "action"]) },
   { name: "desktop_open_app", connector: "desktop", description: "Open any app in the Start menu by its name, Store apps included (WhatsApp, Notepad, Excel, Spotify, Visual Studio Code), or a Settings page by its ms-settings: address. Waits only until its window is in front, and returns that window's parts with ids for desktop_act, so you don't need desktop_read after it. Much faster than pressing Win and searching.",
     inputSchema: obj({ name: { type: "string" } }, ["name"]) },
-  { name: "desktop_run", connector: "desktop", description: "Do several desktop steps in one call, in order, then read the window in front. Use it whenever you know the next steps: it is far faster than one call per step. Each step is an object with \"do\" and that action's fields: open_app {name}; act {element_id, action, text}; click {x, y, button, clicks}; type {text}; key {keys, repeat}; scroll {direction, amount, x, y}; drag {from_x, from_y, to_x, to_y}; window {window_handle, action}; read {window_handle, find}; wait {ms}. Ids for act come from the last read (including one earlier in the same run). Stops at the first step that fails and says which.",
+  { name: "desktop_run", connector: "desktop", description: "Do several desktop steps in one call, in order, then read the window in front. Use it whenever you know the next steps: it is far faster than one call per step. Each step is an object with \"do\" and that action's fields: open_app {name}; act {element_id, action, text}; click {x, y, button, clicks}; type {text}; key {keys, repeat}; scroll {direction, amount, x, y}; drag {from_x, from_y, to_x, to_y}; window {window_handle, action}; read {window_handle, find}; wait {ms}; and system, media, files, find_file, open_file, office with the fields of desktop_system, desktop_media and so on. Ids for act come from the last read (including one earlier in the same run). Stops at the first step that fails and says which.",
     inputSchema: obj({ steps: { type: "array", items: { type: "object" }, description: "e.g. [{\"do\":\"open_app\",\"name\":\"Notepad\"},{\"do\":\"type\",\"text\":\"Hello\"},{\"do\":\"key\",\"keys\":\"ctrl+s\"}]" }, read_after: { type: "boolean", description: "Read the window in front at the end; default true" } }, ["steps"]) },
   { name: "desktop_clipboard", connector: "desktop", description: "Read the clipboard's text (the user is asked first), or write text to it.",
     inputSchema: obj({ action: { type: "string", enum: ["read", "write"] }, text: { type: "string" } }, ["action"]) },
+  ...QUICK_TOOLS,
 ];
 
 const text = (value) => [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 1) }];
@@ -328,17 +333,30 @@ function windowsText(list) {
     w.focused && "in front", w.minimized && "minimised", w.level === "view" && "view only"].filter(Boolean).join(" \u00b7 ")).join("\n");
 }
 
-function createConnectors({ getWindow, send, dataDir, onStop }) {
+const PLACES = ["home", "desktop", "documents", "downloads", "pictures", "music", "videos"];
+function createFiles(dataDir, system) {
+  const places = Object.fromEntries(PLACES.map((p) => [p, app.getPath(p)]));
+  return new Files({ places, noRead: [dataDir(), app.getPath("userData")], noWrite: [path.resolve(__dirname, "..")],
+    trash: (p) => shell.trashItem(p), search: (args) => system.call("search", args) });
+}
+
+/** service(name, args): has Vormir's server call a connected service (main.js). */
+function createConnectors({ getWindow, send, dataDir, onStop, service }) {
   const browser = new BrowserConnector({
     getWindow,
     onState: (s) => send("connector:browser-state", s),
     onOpenRequest: () => send("connector:open-browser"),
   });
   const helper = new DeskHelper();
+  const system = new DeskHelper({ script: path.join(__dirname, "desk-system.ps1") });
+  const office = new DeskHelper({ script: path.join(__dirname, "desk-office.ps1") });
   let desktop = null;
   const hud = new Hud({ onStop: (why) => onStop(why), onResume: () => desktop.resume() });
-  desktop = new DesktopConnector({ helper, hud, dataDir, send, selfPids: () => new Set([process.pid, path.basename(process.execPath).toLowerCase()]) });
-  const enabled = () => ({ browser: true, desktop: desktop.enabled });
+  desktop = new DesktopConnector({ helper, system, office, hud, dataDir, send, selfPids: () => new Set([process.pid, path.basename(process.execPath).toLowerCase()]) });
+  const quick = new QuickTools({ desktop, system, office, service, files: createFiles(dataDir, system),
+    open: (p) => shell.openPath(p), openLink: (url) => shell.openExternal(url) });
+  desktop.quick = quick;
+  const enabled = () => ({ browser: true, services: true, desktop: desktop.enabled });
 
   async function call(name, args) {
     const tool = TOOLS.find((t) => t.name === name);
@@ -377,7 +395,13 @@ function createConnectors({ getWindow, send, dataDir, onStop }) {
         return text(lines.join("\n"));
       }
       case "desktop_clipboard": return text(await desktop.clipboard(args));
-      default: throw new Error(`Unknown tool ${name}.`);
+      case "whatsapp_chat": {
+        const r = await quick.call(name, args);
+        const head = r.ready ? `The chat is open${args.text ? " with the message filled in, not sent" : ""}.`
+          : "WhatsApp is open, but no message box showed: the number may not be on WhatsApp, or it is still loading.";
+        return text(`${head}\n${r.read ? readText(r.read) : r.readError}`);
+      }
+      default: return text(await quick.call(name, args));
     }
   }
 
@@ -430,7 +454,7 @@ function createConnectors({ getWindow, send, dataDir, onStop }) {
     });
   }
 
-  return { browser, desktop, helper, hud, enabled, startServer, normaliseUrl };
+  return { browser, desktop, helper, system, office, hud, enabled, startServer, normaliseUrl };
 }
 
 module.exports = { createConnectors, normaliseUrl, TOOLS };

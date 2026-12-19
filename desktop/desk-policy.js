@@ -94,6 +94,7 @@ function normaliseKeys(keys) {
 function approvalReason(rules, step) {
   if (!step || step.kind === "read" || rules.mode === "never") return null;
   if (rules.mode === "every") return "You asked to approve every step.";
+  if (step.risk) return step.risk;                    // the tool knows why (desk-quick.js)
   const label = String(step.label || "").trim();
   const pointing = step.kind === "click" || step.kind === "drag" || (step.kind === "act" && step.action !== "focus" && step.action !== "scroll_into_view" && step.action !== "set_value");
   if (pointing && RISKY_LABEL.test(label)) return "This may send, delete, buy or change something that can't be undone.";
@@ -120,6 +121,7 @@ const VERBS = {
 
 /** A short line for the log, the overlay and the approval card: "Click “Save” in Notepad". */
 function describe(step) {
+  if (step.line) return step.line;
   const app = step.appName ? ` in ${step.appName}` : "";
   switch (step.kind) {
     case "click": {

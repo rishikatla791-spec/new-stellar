@@ -194,6 +194,10 @@
     read: svg(`<path d="M1.8 8S4 3.8 8 3.8 14.2 8 14.2 8 12 12.2 8 12.2 1.8 8 1.8 8z" ${S}/><circle cx="8" cy="8" r="1.8" ${S}/>`),
     screenshot: svg(`<path d="M2.5 5.5V4a1.5 1.5 0 0 1 1.5-1.5h1.5M10.5 2.5H12A1.5 1.5 0 0 1 13.5 4v1.5M13.5 10.5V12a1.5 1.5 0 0 1-1.5 1.5h-1.5M5.5 13.5H4A1.5 1.5 0 0 1 2.5 12v-1.5" ${S}/><circle cx="8" cy="8" r="2" ${S}/>`),
     clipboard: svg(`<rect x="3.5" y="3" width="9" height="11" rx="1.6" ${S}/><path d="M6 3V2h4v1" ${S}/>`),
+    files: svg(`<path d="M2 12V4.5A1.5 1.5 0 0 1 3.5 3h2.7l1.5 1.8h4.8A1.5 1.5 0 0 1 14 6.3V12a1.2 1.2 0 0 1-1.2 1.2H3.2A1.2 1.2 0 0 1 2 12z" ${S}/>`),
+    system: svg(`<path d="M2.5 5h6M11.5 5h2M2.5 11h2M7.5 11h6" ${S}/><circle cx="10" cy="5" r="1.5" ${S}/><circle cx="6" cy="11" r="1.5" ${S}/>`),
+    media: svg(`<path d="M5 3.2v9.6L12.5 8z" ${S}/>`),
+    docker: svg(`<path d="M2.5 5.2 8 2.5l5.5 2.7v5.6L8 13.5l-5.5-2.7zM2.5 5.2 8 8l5.5-2.8M8 8v5.5" ${S}/>`),
     session: svg(`<path d="M8 2.5v5M4.6 4.6a5 5 0 1 0 6.8 0" ${S}/>`),
   };
   const STATUS = { denied: "You said no", blocked: "Not allowed by your rules", failed: "Didn't work", stopped: "", info: "", done: "" };

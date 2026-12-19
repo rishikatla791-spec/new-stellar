@@ -23,6 +23,7 @@ const GLIDE_MS = 110;                // how long the pointer glides to a click: 
 const FOCUS_SETTLE_MS = 60;
 const OPEN_WAIT_MS = 8000;           // how long an opening app may take to show its window
 const OPEN_POLL_MS = 120;
+const OTHER_WINDOW_MS = 2500;        // when to settle for a new window that isn't named like the app
 const MAX_BATCH = 30;
 const OPEN_READ_MS = 4000;           // how long to wait for an opened app's content
 const OPEN_MIN_PARTS = 5;
@@ -37,8 +38,11 @@ const center = (b) => [Math.round(b[0] + b[2] / 2), Math.round(b[1] + b[3] / 2)]
 const short = (r) => clip(typeof r === "string" ? r : JSON.stringify(r), 120);
 
 class DesktopConnector {
-  constructor({ helper, hud, dataDir, selfPids, send }) {
+  constructor({ helper, system = null, office = null, hud, dataDir, selfPids, send }) {
     this.helper = helper;
+    this.system = system;              // the desk-system.ps1 helper, for desk-quick.js
+    this.office = office;              // the desk-office.ps1 helper, started when first used
+    this.quick = null;                 // desk-quick.js's tools, as steps of run()
     this.hud = hud;
     this.dataDir = dataDir;            // () => folder for rules and the log
     this.selfPids = selfPids;          // () => Set of Vormir's own process ids
@@ -118,6 +122,7 @@ class DesktopConnector {
           // Warm the list of Start apps now, so the first "open WhatsApp" doesn't wait for it.
           .then(() => this.helper.call("start_apps").catch(() => {}))
           .catch((err) => this._record({ kind: "session", text: "Desktops couldn't start its helper", status: "failed", detail: String(err && err.message || err) }));
+        if (this.system) this.system.start().catch(() => {});   // warm; a failure shows on the first call
         this.hud.showOverlays();
         this.hud.state(this.snapshot());
       });
@@ -138,6 +143,8 @@ class DesktopConnector {
     const wasDragging = this.dragging;
     this.dragging = false;
     this.helper.kill();
+    if (this.system) this.system.kill();
+    if (this.office) this.office.kill();
     // Killed mid-drag, the mouse button would stay held down: let it go.
     if (wasDragging) this.helper.call("release").catch(() => {}).finally(() => this.helper.kill());
     this.acting = null;
@@ -224,7 +231,7 @@ class DesktopConnector {
   }
 
   /**
-   * Run one step. spec: { kind, input, target: async () => ({ win, label, near }),
+   * Run one step. spec: { kind, input, approve (changes something without input), target: async () => ({ win, label, near }),
    *   details: {...for describe/approval}, show: (t) => void, perform: async (t) => result, after: (t, r) => void }
    */
   step(spec) {
@@ -247,7 +254,7 @@ class DesktopConnector {
       const text = policy.describe(desc);
       // "Never ask" is the user's own choice: then nothing asks, not even the clipboard.
       const reason = this.rules.mode === "never" ? null
-        : spec.input || spec.ask ? (spec.ask || policy.approvalReason(this.rules, desc)) : null;
+        : spec.input || spec.approve || spec.ask ? (spec.ask || policy.approvalReason(this.rules, desc)) : null;
       if (reason) {
         this.waiting = text;
         this.emitState();
@@ -490,31 +497,43 @@ class DesktopConnector {
         const matches = (w) => w && w.handle && [w.title, w.appName, w.app]
           .some((s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "").includes(want.slice(0, 12)));
         let fg = null;
-        for (const until = Date.now() + OPEN_WAIT_MS; Date.now() < until;) {
+        for (const since = Date.now(); Date.now() - since < OPEN_WAIT_MS;) {
           await new Promise((res) => setTimeout(res, OPEN_POLL_MS));
           fg = await this._foreground().catch(() => null);
-          if (matches(fg) || (fg && fg.handle && fg.title && (!before || String(fg.handle) !== String(before.handle)))) break;
+          if (matches(fg)) break;
+          if (Date.now() - since < OTHER_WINDOW_MS) continue;
+          // Something else is in front (a screenshot overlay, a notification): the app's own window counts, wherever it is.
+          const own = (await this._h("windows")).find(matches);
+          if (own) {
+            await this._h("window", { handle: Number(own.handle), action: "focus" }).catch(() => {});
+            fg = own;
+            break;
+          }
+          if (fg && fg.handle && fg.title && (!before || String(fg.handle) !== String(before.handle))) break;
         }
         if (fg && fg.bounds) this.hud.effect({ type: "window", rect: fg.bounds, label: `Opened ${r.opened}` });
         return { ...r, window: fg && fg.handle ? { handle: fg.handle, app: fg.appName, title: fg.title } : null };
       },
     });
     // Its parts come back with it, so Helios can act at once without another round trip.
-    // A Store app shows its frame before its content (and before it's listed), so try
-    // again briefly until the parts are there.
-    if (opened.window) {
-      const until = Date.now() + OPEN_READ_MS;
-      for (;;) {
-        try {
-          opened.read = await this.read({ window_handle: String(opened.window.handle) });
-          opened.readError = null;
-          if (opened.read.elements.length >= OPEN_MIN_PARTS) break;
-        } catch (err) { opened.readError = err.message; }
-        if (Date.now() > until || !this.enabled || this.paused) break;
-        await new Promise((res) => setTimeout(res, OPEN_POLL_MS * 2));
-      }
+    return opened.window ? { ...opened, ...(await this.readSoon(opened.window.handle)) } : opened;
+  }
+
+  /** Read a window that is still opening. A Store app shows its frame before its content (and
+      before it's listed), so try again briefly until ready(read) says its parts are there. */
+  async readSoon(handle, ready = (r) => r.elements.length >= OPEN_MIN_PARTS) {
+    const until = Date.now() + OPEN_READ_MS;
+    let read = null, readError = null;
+    for (;;) {
+      try {
+        read = await this.read({ window_handle: String(handle) });
+        readError = null;
+        if (ready(read)) break;
+      } catch (err) { readError = err.message; }
+      if (Date.now() > until || !this.enabled || this.paused) break;
+      await new Promise((res) => setTimeout(res, OPEN_POLL_MS * 2));
     }
-    return opened;
+    return { read, readError };
   }
 
   /**
@@ -556,7 +575,11 @@ class DesktopConnector {
       case "open_app": return this.openApp(s).then((r) => ({ opened: r.opened, window: r.window && r.window.title }));
       case "read": return this.read(s).then((r) => `${r.elements.length} parts`);
       case "wait": return new Promise((res) => setTimeout(() => res("waited"), Math.max(0, Math.min(Number(s.ms) || 500, MAX_WAIT_MS))));
-      default: throw new Error("do is one of act, click, drag, scroll, type, key, window, open_app, read, wait.");
+      default: {
+        const r = this.quick && this.quick.runStep(s);
+        if (r) return r;
+        throw new Error("do is one of act, click, drag, scroll, type, key, window, open_app, read, wait, system, media, files, find_file, open_file, office.");
+      }
     }
   }
 
