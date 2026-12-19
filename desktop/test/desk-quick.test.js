@@ -107,6 +107,7 @@ test("whatsapp: the chat that was already open is never taken for the one asked 
   const draft = chatOpened("Hi");
   draft.before(read(box("Ann", "Hi")));
   assert.equal(draft.now(read(box("Ann", "Hi"))), false, "the same words were already there");
+  assert.equal(draft.same(), true);
 });
 
 test("desktop_run takes the quick tools as steps", async () => {

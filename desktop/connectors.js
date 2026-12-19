@@ -398,6 +398,7 @@ function createConnectors({ getWindow, send, dataDir, onStop, bar, service }) {
       case "whatsapp_chat": {
         const r = await quick.call(name, args);
         const head = r.ready ? `The chat is open${r.chat ? ` with ${r.chat}` : ""}${args.text ? ", the message filled in and not sent" : ""}.`
+          : r.same ? `WhatsApp shows the chat with ${r.chat}, which already had this same message in its box, not sent. Check that this is the right person before sending.`
           : `That chat did NOT open: the number may not be on WhatsApp, or WhatsApp is still loading.${r.chat ? ` It still shows ${r.chat}.` : ""} Don't type or send anything in it.`;
         return text(`${head}\n${r.read ? readText(r.read) : r.readError}`);
       }

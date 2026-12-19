@@ -20,6 +20,7 @@ const OFFICE_TIMEOUT_MS = 110000;     // a long deck with charts; the bridge wai
 const DOCKER_TIMEOUT_MS = 20000;
 const DOCKER_OUTPUT = 12000;
 const CHAT_WAIT_MS = 8000;
+const CHAT_SAME_MS = 2500;           // when a chat that looks the same as before is taken as it is
 const CHAT_READ_MS = 8000;           // for WhatsApp to leave the chat it was on
 const POLL_MS = 150;
 const MAX_LINK = 2000;                // Windows refuses much longer links
@@ -300,8 +301,10 @@ class QuickTools {
     });
     if (!win) throw new Error("WhatsApp didn't come to the front. Is WhatsApp Desktop installed and signed in?");
     let ready = false;
-    const { read, readError } = await this.desktop.readSoon(win.handle, (r) => (ready = opened.now(r)), CHAT_READ_MS);
-    return { window: win, read, readError, ready, chat: opened.chat() };
+    const since = Date.now();
+    const { read, readError } = await this.desktop.readSoon(win.handle,
+      (r) => (ready = opened.now(r)) || (opened.same() && Date.now() - since > CHAT_SAME_MS), CHAT_READ_MS);
+    return { window: win, read, readError, ready, same: !ready && opened.same(), chat: opened.chat() };
   }
 }
 
@@ -325,6 +328,8 @@ function chatOpened(message) {
       if (!last.chat || last.starting || (wanted && !last.filled)) return false;
       return started || last.chat !== before.chat || (!!wanted && !before.filled);
     },
+    // The same chat with the same words as before the link: asked twice, or another chat's draft.
+    same: () => !!last.chat && !last.starting && before.filled && last.filled && last.chat === before.chat,
     chat: () => (last.chat ? tidy(last.chat.replace(/^type a message( to)?/i, "")) : ""),
   };
 }
