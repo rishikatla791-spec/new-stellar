@@ -487,5 +487,59 @@ class WarmHelios(AgyCase):
         self.assertNotIn("volume 30", self.started[0].asked[2])
 
 
+class DesktopRoutes(AgyCase):
+    """/warm and /instant: only for the desktop app, and only in one's own chats."""
+
+    def setUp(self):
+        super().setUp()
+        with self.app.app_context():
+            db = A.get_db()
+            db.execute("INSERT INTO users(id,username,password_hash,is_approved) VALUES(2,'two@example.org','',1)")
+            db.execute("INSERT INTO chats(id,user_id,name) VALUES(2,2,'theirs')")
+            db.commit()
+        self.client = self.app.test_client()
+        with self.client.session_transaction() as s:
+            s["user_id"] = 1
+        self.busy = False
+        for patcher in (patch.dict(os.environ, {"VORMIR_DESKTOP": "1"}), patch.object(A, "chat_is_generating", lambda *a: self.busy)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def save(self, chat=1, **body):
+        return self.client.post(f"/api/chats/{chat}/instant", json={"text": "volume 30", "reply": "The volume is now 30%.", **body})
+
+    def test_what_the_app_did_is_kept_in_the_chat(self):
+        kept = self.save(ms=41)
+        self.assertEqual((kept.status_code, kept.json["took"]), (200, "0.04 s"))
+        with self.app.app_context():
+            rows = A.get_db().execute("SELECT message_type, message_content, route_tier, route_reason FROM messages WHERE chat_id = 1 ORDER BY id").fetchall()
+        self.assertEqual([tuple(r) for r in rows], [("user", "volume 30", None, None), ("stellar", "The volume is now 30%.", "instant", "0.04 s")])
+
+    def test_what_is_refused(self):
+        self.assertEqual(self.save(chat=2).status_code, 404)
+        self.assertEqual(self.save(text="  ").status_code, 400)
+        self.assertEqual(self.save(reply=["x"]).status_code, 400)
+        self.busy = True
+        self.assertEqual(self.save().status_code, 409)
+        self.busy = False
+        with patch.dict(os.environ, {"VORMIR_DESKTOP": ""}):
+            self.assertEqual(self.save().status_code, 404)
+
+    def test_warm_only_when_helios_is_chosen_and_the_chat_is_quiet(self):
+        with patch.object(A, "agy_warm_up", return_value=True) as start, patch.object(A, "agy_enabled_for", return_value=True):
+            warm = lambda chat=1: self.client.post(f"/api/chats/{chat}/warm", json={"mode": "nonsense"})
+            self.assertFalse(warm().json["warm"])
+            with self.app.app_context():
+                A.get_db().execute("UPDATE users SET preferred_provider = 'agy' WHERE id = 1")
+                A.get_db().commit()
+            self.busy = True
+            self.assertFalse(warm().json["warm"])
+            self.busy = False
+            self.assertEqual(warm(2).status_code, 404)
+            start.assert_not_called()
+            self.assertTrue(warm().json["warm"])
+            self.assertEqual(start.call_args.args[-1], "develop")
+
+
 if __name__ == "__main__":
     unittest.main()
