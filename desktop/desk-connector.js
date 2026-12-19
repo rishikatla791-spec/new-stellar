@@ -215,7 +215,8 @@ class DesktopConnector {
     const wasDragging = this.dragging;
     this.dragging = false;
     this.hud.cancelAsk();
-    const wasPainting = this.painter.kill();
+    const wasPainting = this.painter.busy;       // planning has no mouse button to let go of
+    this.painter.kill();
     this.helper.kill();
     if (this.system) this.system.kill();
     if (this.office) this.office.kill();
@@ -224,17 +225,18 @@ class DesktopConnector {
     this.waiting = null;
   }
 
-  // Stop a drawing but nothing else. Killed mid-stroke, it leaves the mouse button down: let it go.
+  // Stop a drawing, or planning one, but nothing else. Killed mid-stroke, a drawing leaves the mouse button down: let it go.
   _stopPainting() {
+    const wasPainting = this.painter.busy;
     if (!this.painter.kill()) return false;
-    this.helper.call("release").catch(() => {});
+    if (wasPainting) this.helper.call("release").catch(() => {});
     return true;
   }
 
   // The drawing moved on or ended.
   _painted() {
     if (!this.enabled) return;
-    if (!this.painter.busy) {
+    if (this.painter.hands && !this.painter.busy) {
       this.lastPointer = null;         // the drawing moved the mouse, not the user
       this.lastStepAt = Date.now();
       const how = this.painter.result || "";
@@ -690,8 +692,9 @@ class DesktopConnector {
   }
 
   /**
-   * Draw in Microsoft Paint from a plan of strokes (skills/paint-draw). windows, layout and check
-   * only look; marks and draw take the mouse and go on after this returns; status and stop are about that.
+   * Draw in Microsoft Paint (skills/paint-draw). windows, layout and check only look; plan and fix turn a
+   * picture into strokes; marks and draw take the mouse. Those four go on after this returns, and status
+   * and stop are about them. Returns what to say, and the picture a finished plan made, if any.
    */
   async paint(request = {}) {
     const { action } = request;
@@ -701,9 +704,10 @@ class DesktopConnector {
     }
     if (action === "status") {
       await this.painter.wait(PAINT_WAIT_MS);
-      return this.painter.report();
+      return this._paintReport();
     }
     const draws = action === "draw" || action === "marks";
+    const plans = action === "plan" || action === "fix";
     const about = request.hwnd === undefined || request.hwnd === null || request.hwnd === "" ? null : request.hwnd;
     const epoch = this.epoch;
     const said = await this.step({
@@ -714,8 +718,8 @@ class DesktopConnector {
         return { win, near: win.bounds ? center(win.bounds) : undefined };
       },
       perform: async (t) => {
-        if (!draws) return this.painter.look(request);
-        if (about !== null) {
+        if (!draws && !plans) return this.painter.look(request);
+        if (draws && about !== null) {
           await this._h("window", { handle: Number(t.win.handle), action: "focus" });
           await new Promise((r) => setTimeout(r, FOCUS_SETTLE_MS));
         }
@@ -723,9 +727,14 @@ class DesktopConnector {
         return null;
       },
     });
-    if (!draws) return said;
-    await this.painter.wait(PAINT_FIRST_MS);
-    return this.painter.report();
+    if (!draws && !plans) return said;
+    await this.painter.wait(plans ? PAINT_WAIT_MS : PAINT_FIRST_MS);
+    return this._paintReport();
+  }
+
+  _paintReport() {
+    const picture = this.painter.picture;
+    return picture ? { text: this.painter.report(), picture } : this.painter.report();
   }
 
   async clipboard({ action = "read", text = "" } = {}) {

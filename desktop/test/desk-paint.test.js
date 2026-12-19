@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { EventEmitter } = require("node:events");
-const { Painter, paintArgs, SCRIPT } = require("../desk-paint");
+const { Painter, paintArgs, pictureArgs, SCRIPT, PLANNER } = require("../desk-paint");
 const { DesktopConnector } = require("../desk-connector");
 
 const PLAN = path.resolve(os.tmpdir(), "plan.json");
@@ -30,6 +30,7 @@ function setup(t, answers = {}) {
     call: async (op, args) => { calls.push(op); const a = { windows: [paintWin, notepad], ...answers }[op]; return typeof a === "function" ? a(args) : a || {}; } };
   const hud = { show() {}, hide() {}, cancelAsk() {}, clearPath() {}, effect() {}, handles: () => new Set(), state() {}, ask: async () => false };
   const painter = new Painter({
+    workDir: path.join(dir, "work"),
     start: (file, args) => { const proc = fakeProc(); started.push({ file, args, proc }); return proc; },
     look: async (file, args) => { looked.push(args); return args.includes("-c") ? "C:\\py\\python.exe" : "42  Untitled - Paint"; },
   });
@@ -46,7 +47,7 @@ async function drawing(s, extra = {}) {
   return { proc: s.started[0].proc, args: s.started[0].args, reply };
 }
 
-test("the skill's script is where the painter looks for it", () => assert.ok(fs.existsSync(SCRIPT)));
+test("the skill's scripts are where the painter looks for them", () => assert.ok(fs.existsSync(SCRIPT) && fs.existsSync(PLANNER)));
 
 test("a draw request becomes paint.py's arguments, handing back a moved mouse", () => {
   assert.deepEqual(paintArgs({ action: "draw", hwnd: "42", plan: PLAN, at: "3, 34", from: 6, to: 9, verify: false }, () => true),
@@ -162,6 +163,59 @@ test("windows says which Python to plan with; a script that breaks says why", as
   proc.stderr.emit("data", "STOPPED: zoom is 50.0 %: set it to 100 %\n");
   proc.emit("close");
   assert.match(await reply, /^STOPPED: zoom is 50/);
+});
+
+test("a plan request becomes picture.py's arguments", () => {
+  const yes = () => true, img = path.resolve("cat.png");
+  assert.deepEqual(pictureArgs({ action: "plan", image: img, hwnd: "42", minutes: 8, focus: [[10, 20, 30.4, 40], [-5, 0, 9, 9]], crop: [0, 0, 5, 5], paper: true }, "W", yes),
+    ["plan", img, "W", "--hwnd", "42", "--minutes", "8", "--focus=10,20,30,40", "--focus=-5,0,9,9", "--crop=0,0,5,5", "--paper"]);
+  assert.deepEqual(pictureArgs({ action: "fix", hwnd: 42, focus: [1, 2, 3, 4] }, "W", yes), ["fix", "W", "--hwnd", "42", "--focus=1,2,3,4"]);
+  const no = (request, why, exists = yes, folder = "W") => assert.throws(() => pictureArgs(request, folder, exists), why);
+  no({ action: "plan", image: "cat.png", hwnd: 42 }, /full path/);
+  no({ action: "plan", image: img, hwnd: 42 }, /no picture at/, () => false);
+  no({ action: "plan", image: img }, /Give hwnd/);
+  no({ action: "plan", image: img, hwnd: 42, minutes: 500 }, /minutes/);
+  no({ action: "plan", image: img, hwnd: 42, focus: [[5, 5, 1, 1]] }, /Each focus box/);
+  no({ action: "plan", image: img, hwnd: 42, focus: "face" }, /focus is a list/);
+  no({ action: "fix", hwnd: 42 }, /Give folder/, yes, null);
+});
+
+test("a plan never goes into a folder that was asked for, so it overwrites nothing", async (t) => {
+  const s = setup(t);
+  const img = path.join(path.dirname(s.plan), "cat.png");
+  fs.writeFileSync(img, "x");
+  await s.painter.begin({ action: "plan", hwnd: 42, image: img, folder: path.dirname(s.plan) });
+  assert.equal(path.basename(path.dirname(s.started[0].args[4])), "work");
+});
+
+test("planning leaves the mouse free, shows its picture when done, and fix uses its folder", async (t) => {
+  const s = setup(t, { foreground: notepad });
+  const img = path.join(path.dirname(s.plan), "cat.png");
+  fs.writeFileSync(img, "x");
+  const reply = s.desk.paint({ action: "plan", hwnd: 42, image: img });
+  await until(() => s.started.length === 1);
+  const { proc, args } = s.started[0], folder = args[4];
+  assert.equal(args[1], PLANNER);
+  assert.ok(!args.includes("--hand-back"));
+  assert.ok(!s.calls.includes("window"));                    // Paint isn't brought forward for it
+  assert.match(s.painter.report(), /^STILL PLANNING/);
+  await s.desk.type({ text: "x" });                          // not refused
+  await assert.rejects(s.desk.paint({ action: "draw", hwnd: 42, plan: s.plan }), /Planning is already under way/);
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, "compare.jpg"), "j");
+  fs.writeFileSync(path.join(folder, "target.json"), "{}");
+  proc.say("coat 16 px: 20 s\nDONE plan.json: 100 groups\n"); proc.emit("close");
+  const r = await reply;
+  assert.match(r.text, /^DONE plan\.json/);
+  assert.ok(r.text.includes(`Folder: ${folder}`));
+  assert.equal(r.picture, path.join(folder, "compare.jpg"));
+  const fix = s.desk.paint({ action: "fix", hwnd: 42 });
+  await until(() => s.started.length === 2);
+  assert.deepEqual(s.started[1].args.slice(1, 4), [PLANNER, "fix", folder]);
+  s.desk.halt();
+  assert.equal(s.started[1].proc.killed, 1);
+  assert.ok(!s.calls.includes("release"));                   // it never held the mouse
+  assert.match(await fix, /^STOPPED/);
 });
 
 test("nothing is drawn with Desktop off", async (t) => {

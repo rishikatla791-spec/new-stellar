@@ -355,7 +355,7 @@ class HeliosSkills(unittest.TestCase):
 
     def test_the_paint_skill_is_whole_and_has_no_pictures(self):
         folder = A.SKILLS_DIR / "paint-draw"
-        for name in ("SKILL.md", "scripts/paint.py", "scripts/strokes.py", "examples/eyes/1_drawing.json.gz",
+        for name in ("SKILL.md", "scripts/paint.py", "scripts/picture.py", "scripts/strokes.py", "examples/eyes/1_drawing.json.gz",
                      "examples/eyes/2_finish.json.gz"):
             self.assertTrue((folder / name).is_file(), name)
         self.assertEqual([p.name for p in folder.rglob("*") if p.suffix.lower() in (".jpg", ".png")], [])
@@ -363,7 +363,7 @@ class HeliosSkills(unittest.TestCase):
     def test_the_code_in_the_skill_is_the_code_that_runs(self):
         folder = A.SKILLS_DIR / "paint-draw"
         text = (folder / "SKILL.md").read_text(encoding="utf-8")
-        for name in ("scripts/paint.py", "scripts/strokes.py"):
+        for name in ("scripts/paint.py", "scripts/picture.py", "scripts/strokes.py"):
             code = text.split(f"<!-- file: {name} -->\n~~~python\n", 1)[1].split("\n~~~", 1)[0]
             self.assertEqual(code.strip(), (folder / name).read_text(encoding="utf-8").strip(), name)
 

@@ -5,6 +5,7 @@
   py -3.12 paint.py check PLAN --hwnd H                  does the plan fit, how long will it take, layer by layer (no mouse)
   py -3.12 paint.py marks --hwnd H                       draw calibration marks (widths 1-16, greys, colours)
   py -3.12 paint.py draw PLAN --hwnd H [--at X,Y] [--from I] [--to J] [--pace .001] [--hand-back]
+  py -3.12 paint.py grab PLAN OUT.png --hwnd H [--at X,Y]   save the canvas where PLAN was drawn, pixel for pixel (no mouse)
 
 PLAN is .json or .json.gz: {"width", "height", "groups": [{"layer": name, "size": brush px, "color": "rrggbb",
 "strokes": [[[x, y], ...], ...]}, ...]} in picture pixels, or just the list of groups. --at is where the picture's top
@@ -37,7 +38,7 @@ TASKBAR = 48                                              # at 100 % scaling: it
 COST = dict(colour=1.14, size=.61, stroke=.0116, point=.00145)
 
 
-class Stop(Exception):
+class Stop(RuntimeError):
     pass
 
 
@@ -161,6 +162,23 @@ def layout(hwnd):
                 park=(bx + bw // 2, SCREEN[1] - round(28 * s)))
 
 
+def grab(hwnd, x, y, w, h):
+    """This part of the screen as the window itself shows it, even where another window or the taskbar lies over it."""
+    rect = W.RECT(); user32.GetWindowRect(hwnd, C.byref(rect)); fw, fh = rect.right - rect.left, rect.bottom - rect.top
+    for f in (gdi32.CreateCompatibleDC, gdi32.CreateCompatibleBitmap, gdi32.SelectObject): f.restype = C.c_void_p
+    mem = C.c_void_p(gdi32.CreateCompatibleDC(W.HDC(DC))); bmp = C.c_void_p(gdi32.CreateCompatibleBitmap(W.HDC(DC), fw, fh)); old = C.c_void_p(gdi32.SelectObject(mem, bmp))
+    try:
+        if not bmp.value or not user32.PrintWindow(W.HWND(hwnd), mem, 2):      # 2: also what the graphics card draws, as Paint's canvas
+            raise Stop("Windows could not picture the Paint window")
+        head = (C.c_uint32 * 10)(40, fw, C.c_uint32(-fh).value, 1 | 32 << 16); im = np.zeros((fh, fw, 4), np.uint8)
+        gdi32.GetDIBits(mem, bmp, 0, fh, im.ctypes.data_as(C.c_void_p), head, 0)
+    finally:
+        gdi32.SelectObject(mem, old); gdi32.DeleteObject(bmp); gdi32.DeleteDC(mem)
+    x, y = x - rect.left, y - rect.top
+    if x < 0 or y < 0 or x + w > fw or y + h > fh: raise Stop("the drawing isn't inside the Paint window now: is it minimised, or was it resized?")
+    return im[y:y + h, x:x + w, :3].copy()
+
+
 # ---------------------------------------------------------------- the hand
 class Hand:
     def __init__(self, hwnd, at=None, pace=.001, verify=True, takeover=None):
@@ -174,6 +192,7 @@ class Hand:
 
     def fit(self, plan, picture=None):
         """Refuses a plan that would draw outside the visible canvas: those clicks would land on Paint or the taskbar."""
+        if not any(g["strokes"] for g in plan): raise Stop("this plan has no strokes")
         pts = np.array([q for g in plan for s in g["strokes"] for q in s], float)
         (x0, y0), (x1, y1) = pts.min(0), pts.max(0); vw, vh = self.view
         if not self.origin:
@@ -332,7 +351,7 @@ def marks():
 
 
 if __name__ == "__main__":
-    a = argparse.ArgumentParser(); a.add_argument("do", choices=("windows", "layout", "check", "marks", "draw")); a.add_argument("plan", nargs="?")
+    a = argparse.ArgumentParser(); a.add_argument("do", choices=("windows", "layout", "check", "marks", "draw", "grab")); a.add_argument("plan", nargs="?"); a.add_argument("out", nargs="?")
     a.add_argument("--hwnd", type=int); a.add_argument("--at"); a.add_argument("--from", dest="first", type=int, default=0); a.add_argument("--to", type=int); a.add_argument("--pace", type=float, default=.001); a.add_argument("--no-verify", action="store_true"); a.add_argument("--hand-back", action="store_true")
     o = a.parse_args()
     if o.hand_back:
@@ -346,6 +365,9 @@ if __name__ == "__main__":
             print(json.dumps(layout(o.hwnd), indent=1)); sys.exit()
         plan, picture = (marks(), (520, 420)) if o.do == "marks" else load(o.plan)
         hand = Hand(o.hwnd, tuple(map(int, o.at.split(","))) if o.at else None, o.pace, not o.no_verify, Takeover() if o.hand_back else None); hand.fit(plan, picture)
+        if o.do == "grab":
+            if not picture: raise Stop("this plan doesn't say how big its picture is, so it can't be grabbed")
+            im = grab(o.hwnd, *hand.origin, *picture); cv2.imwrite(o.out, im); print(f"{o.out}: {im.shape[1]}x{im.shape[0]}"); sys.exit()
         print(f"{len(plan)} groups, {sum(len(g['strokes']) for g in plan)} strokes, about {seconds(plan[o.first:o.to]):.0f} s, picture corner at {hand.at} on the canvas", flush=True)
         if o.do == "check":
             for name, (n, t) in sorted(costs(plan[o.first:o.to]).items(), key=lambda c: -c[1][1]):

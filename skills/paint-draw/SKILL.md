@@ -1,19 +1,21 @@
 ---
 name: paint-draw
-description: Draws detailed, realistic artwork live in Microsoft Paint on Windows with thousands of real mouse strokes (pencil portraits, eyes, hair, hands, animals, objects, scenes, or a copy of a reference picture), planned and previewed offline first and then painted in front of the user. Use this skill whenever the user says "open Paint and draw", "draw it in MS Paint", "draw this picture/photo in Paint", "draw like you did with the eyes", asks to watch a drawing happen live, or wants a sketch, portrait or shading done by mouse in Paint, even if they only say "draw something". Not for generating image files, SVGs, diagrams or website graphics.
+description: Draws any image live in Microsoft Paint on Windows with thousands of real mouse strokes, fast and close to the original (photos, portraits, animals, landscapes, objects, pencil drawings, paintings, cartoons, logos). Give it a picture file and it plans the strokes by itself, previews them, draws them in about 5 minutes, then compares the canvas with the picture and repairs it. It can also draw by hand from imagination. Use this skill whenever the user says "open Paint and draw", "draw this picture/photo/image in Paint", "draw it in MS Paint", "copy this in Paint", "draw like you did with the eyes", gives an image and asks to see it drawn, asks to watch a drawing happen live, or wants a sketch, portrait or shading done by mouse in Paint, even if they only say "draw something". Not for generating image files, SVGs, diagrams or website graphics.
 ---
 
 # Drawing in Microsoft Paint
+
+**Give this skill any image and it draws that image in Paint**: a photo, a portrait, a pencil drawing, a painting, a cartoon, a logo. A planner turns the picture into thousands of brush strokes by itself, shows you the result before anything is drawn, draws it live in about 5 minutes, then compares the real canvas with the picture and repairs what is off. It can also draw things from imagination, by hand.
 
 You can't draw well by moving a mouse and hoping. What works is being the artist offline and the hand in Paint:
 
 1. **Work out the picture** as arrays and curves in Python, where you can measure, smooth and look.
 2. **Turn it into a plan**: an ordered list of brush strokes, each with a width and a colour.
 3. **Simulate the plan** into a PNG and look at it. Fix the plan until the preview is the drawing you want.
-4. **Replay the plan in Paint** with the real mouse. Paint's round brush at 100 % zoom matches the preview: on the eyes, a screenshot lined up to the pixel, about 7 grey levels of 255 apart on average.
-5. **Look at the canvas, plan a finishing pass on top of the preview, and draw that.**
+4. **Replay the plan in Paint** with the real mouse. The preview copies Paint's round brush: 94 % of the pixels of a real finished drawing come out exactly the same ([A12](#a12-paints-round-brush-pixel-for-pixel)).
+5. **Look at the real canvas, plan a second pass for what is still wrong, and draw that.**
 
-Nothing is ever pasted in. This skill was written from one real drawing, made on 19 December 2026: a pencil picture of two eyes over a ledge, with hair and fingers. 6,465 strokes, about 6 minutes of drawing, 22 minutes from the request to the finish.
+Nothing is ever pasted in; every mark is a mouse stroke. The method comes from one real drawing, made on 19 December 2026: a pencil picture of two eyes over a ledge, with hair and fingers. 6,465 strokes, about 6 minutes of drawing, 22 minutes from the request to the finish. The planner for any picture (`picture.py`) was built from that method afterwards and tested on seven very different pictures by computing what Paint would show; [Part F](#part-f-what-was-proven-and-what-wasnt) says what has and hasn't been seen in Paint.
 
 **The quality bar**, in [examples/eyes/result.jpg](examples/eyes/result.jpg), and in words if you can't open it: two calm, wet-looking eyes looking straight out over a thin ledge. Near-black pupils with one small white reflection each; irises with fine rays, pale at the bottom and shaded under the lid; long lashes that sweep up and out in uneven clumps. Skin in soft greys that fade into untouched white paper. Long dark locks made of separate strands with pale shine between them. Fingers curled over the ledge with clean outlines and rounded shading. From arm's length it passes for graphite; close up you see strokes, not pixels or filters.
 
@@ -21,7 +23,8 @@ Nothing is ever pasted in. This skill was written from one real drawing, made on
 
 This file is complete. It holds everything learned, and the working code is at the end, so it is enough by itself.
 
-- **Asked to draw something**: do [the workflow](#the-workflow), and read Part B and the matching section of Part C before planning.
+- **There is a picture to draw**: do [the workflow for any picture](#the-workflow-for-any-picture). You need nothing else from this file unless something goes wrong.
+- **No picture, or a part that should be drawn by hand**: do [the workflow by hand](#the-workflow-by-hand), and read Part B and the matching section of Part C before planning.
 - **Asked for these same eyes again**: go to [Part D](#part-d-this-exact-artwork).
 - **Something looks wrong in Paint**: [Part E](#part-e-what-failed-and-what-fixed-it).
 - `K` below is this skill's folder. Work in a scratch folder, not in `K`.
@@ -33,9 +36,10 @@ py -3.12 -c "import re,os,sys;s=open(sys.argv[1],encoding='utf8').read();[(os.ma
 
 | Part | Holds | Belongs to |
 | --- | --- | --- |
-| [The workflow](#the-workflow) | The six steps, with commands | Every drawing |
-| [A. Universal MS Paint techniques](#part-a-universal-ms-paint-techniques) | Tools, coordinates, mouse, size, colour, timing, guards | Every drawing |
-| [B. Reusable artistic principles](#part-b-reusable-artistic-principles) | Breaking down, tone, line, colour, order, variation, judging | Every drawing |
+| [The workflow for any picture](#the-workflow-for-any-picture) | Image in, drawing out: six steps, with commands, for Claude and Vormir | **Universal** |
+| [The workflow by hand](#the-workflow-by-hand) | Planning strokes yourself: from imagination, or extra work on a focal part | **Universal** |
+| [A. Universal MS Paint techniques](#part-a-universal-ms-paint-techniques) | Tools, coordinates, mouse, size, colour, timing, guards, how the planner and the brush work | **Universal** |
+| [B. Reusable artistic principles](#part-b-reusable-artistic-principles) | Breaking down, tone, line, colour, order, variation, judging | **Universal** |
 | [C. Subject-specific techniques](#part-c-subject-specific-techniques) | Eyes, lashes, brows, hair, fur, hands, skin, and new subjects | The subject |
 | [D. This exact artwork](#part-d-this-exact-artwork) | Every coordinate, colour, width, count and time | Only the eyes |
 | [E. What failed](#part-e-what-failed-and-what-fixed-it) | Every wrong turn, its cause and its fix | Every drawing |
@@ -52,13 +56,153 @@ Files beside this one, all optional: `scripts/` (the same code as in the appendi
 | You are in | See the screen | Bring Paint forward | Draw |
 | --- | --- | --- | --- |
 | **Claude**, with computer use | `screenshot`, `zoom` | `request_access(["Paint"])`, then `request_full_control` | `paint.py draw` from the shell |
-| **Vormir**, with Desktop on | `desktop_screenshot`, with `region` for a close-up | `desktop_window` | the `desktop_paint` tool, which runs `paint.py`; never the shell |
+| **Vormir**, with Desktop on | `desktop_screenshot`, with `region` for a close-up | `desktop_window` | the `desktop_paint` tool, which runs `picture.py` and `paint.py`; never the shell |
 
 - The user's go-ahead to take over the mouse. While it draws, they can't use the computer for anything else. Say how many minutes it will take, that **Esc** stops it, and that clicking another window pauses it. A direct request to draw in Paint is that go-ahead: tell them, don't ask again.
 
-## The workflow
+## The workflow for any picture
 
-### 1. Open a fresh Paint window
+`scripts/picture.py` does the planning, so the result does not depend on how well you can draw. Your part is to choose the picture and its important places, to look hard at the preview, and to run the steps in order. Each step is given for Claude's shell first; the Vormir call that does the same is in [the table below](#the-same-steps-in-vormir).
+
+### 1. The picture
+
+You need an image file.
+
+- **The user gave one**: use that file, unchanged. Don't redraw, "improve" or describe it into something else.
+- **The user only described something** ("draw a tiger"): use a picture if you can get one properly: ask the user for it, or make one with an image tool if you have one and they are happy with that. Otherwise make it yourself by [the workflow by hand](#the-workflow-by-hand), which needs no reference.
+- **These same eyes again**: [Part D](#part-d-this-exact-artwork) has the exact plan.
+
+Look at the picture and write down, in the picture's own pixels:
+1. **The boxes that matter most**: each face, and each pair of eyes inside it; an animal's eyes; lettering; a logo. They become `--focus`. The picture you see may have been scaled for you, so get its real size first:
+   ```bash
+   py -3.12 -c "import cv2,sys; print(cv2.imread(sys.argv[1]).shape[1::-1])" IMAGE
+   ```
+2. **Whether to crop.** The finest brush is 1 px with a hard edge, so a face less than about 150 px wide in Paint can't look finished. If the user wants the person and not the whole scene, crop to them with `--crop`.
+3. **Whether it is a pencil drawing on paper**, photographed or scanned. Then use `--paper`, which makes the paper white and spends no time on its stains.
+
+### 2. A fresh Paint window
+
+A Paint window that is already open may hold the user's unsaved work. Leave it alone and open another:
+
+```powershell
+Start-Process mspaint
+```
+
+```bash
+py -3.12 $K/scripts/paint.py windows              # the newest start time is yours; note its number H
+py -3.12 $K/scripts/paint.py layout --hwnd H      # finds brush, colours, canvas, zoom
+```
+
+Maximise it, with the ribbon open and zoom at 100 %. `layout` tells you if something is missing. In Claude, then ask for the screen (`request_full_control`), because dragging the mouse doesn't work in computer-use's background mode, and take one `screenshot` to check that Paint is in front and the canvas is empty.
+
+### 3. Plan, and look
+
+```bash
+py -3.12 $K/scripts/picture.py plan IMAGE WORKDIR --hwnd H --minutes 5 --focus 560,60,760,330 --focus 600,130,740,170
+```
+
+It takes 5 to 20 seconds and writes into WORKDIR:
+
+| File | What it is |
+| --- | --- |
+| `target.png` | The picture at drawing size, as big as the canvas in view allows |
+| `plan.json` | The strokes, for `paint.py draw` |
+| `preview.png` | What Paint will show |
+| `compare.jpg` | The target with your focus boxes in pink, the preview, and where they differ (bright is wrong) |
+
+**Open `compare.jpg` and judge it** before anything touches Paint:
+
+| You see | Do |
+| --- | --- |
+| A pink box beside the face instead of on it | You measured on a scaled picture. Work the box out again and plan again |
+| Bright spots on an eye, a mouth, lettering | Add a small `--focus` box there |
+| Broad flat patches where there was soft shading | More minutes |
+| The subject is small and rough | `--crop` closer |
+| Grey dirt where paper should be | `--paper` |
+| Good everywhere that matters | Draw it |
+
+**How many minutes?** Use 5 unless the user says otherwise. Means over seven very different pictures (three photos of people, a pencil drawing, a glowing stone, a black hole, a cartoon logo), computed, not drawn:
+
+| Minutes | Colour off by (2 can just be seen) | Structure the same | Use it for |
+| --- | --- | --- | --- |
+| 1 | 7.6 | 75 % | A quick sketch. Flat pictures and logos are already right |
+| 2 | 2.8 | 85 % | |
+| 3 | 2.1 | 88 % | Someone in a hurry |
+| **5** | **1.7** | **90 %** | Nearly everything |
+| 8 | 1.6 | 91 % | Hair, fur, pencil shading |
+| 12 | 1.5 | 92 % | The last bit; more than this is hardly worth watching |
+
+A logo reached 0.5, photos of people 1.5 to 1.7, the black hole 2.2, the stone 2.2, the pencil drawing 2.5. Promise "a close, painted copy", not a photograph.
+
+### 4. Draw
+
+Say how many minutes it will take, that Esc stops it, and that the mouse is taken meanwhile. Then:
+
+```bash
+py -3.12 $K/scripts/paint.py check WORKDIR/plan.json --hwnd H       # it fits, and how long it takes
+py -3.12 $K/scripts/paint.py marks --hwnd H                         # only the first time on a computer
+py -3.12 -u $K/scripts/paint.py draw WORKDIR/plan.json --hwnd H     # in the background, or with a long timeout
+```
+
+After `marks`, take a screenshot. You should see eight rows of ticks: widths 1, 2, 4, 8, 16, then red, teal and gold. If a row is missing or every row is black, stop and read [Part E](#part-e-what-failed-and-what-fixed-it). Clear the canvas with **Ctrl+A, Delete** (this leaves the selection tool active; `paint.py` picks the brush up again by itself).
+
+The order on screen is: one quick middle-coloured ground, coats with a 16, 8, 4 and 2 px brush, thin lines along hair and edges, and a last coat at 1 px. Early on it looks like a blurred poster. That is right: likeness comes in the second half.
+
+If it stops, it prints the group to carry on from: the same command with `--from N`. Drawing a group twice does no harm, the brush is opaque.
+
+### 5. Compare the canvas with the picture, and repair
+
+```bash
+py -3.12 $K/scripts/picture.py fix WORKDIR --hwnd H --minutes 1.5 --focus 560,60,760,330
+```
+
+`fix` reads the real canvas from Paint's window, without the mouse. It says how close the drawing really came ("The drawing in Paint now: ..."), and plans strokes only for what is still wrong: a group that was skipped, a colour that didn't arrive, a gap, and then more detail. Look at `compare.jpg` again: its second picture is now the canvas **after** the repair.
+
+- If "now" is close to what the plan promised (within about 1), the drawing worked. The repair is extra polish: draw it if the user still wants to watch, or for a face.
+- If "now" is much worse, something went wrong in Paint. Take a screenshot, find out what in [Part E](#part-e-what-failed-and-what-fixed-it), then draw the repair.
+
+```bash
+py -3.12 -u $K/scripts/paint.py draw WORKDIR/fix.json --hwnd H
+```
+
+Tested on canvases damaged on purpose (one group in ten missing, one in fifteen in bright green), about 75 seconds of repair brought the colour error from 3.9 to 1.7, 3.2 to 2.4 and 5.4 to 2.7, against 1.5, 2.2 and 2.5 for the undamaged plans.
+
+Take a screenshot, look at the whole and then close up at the focus. Once more `fix` is allowed; a third time gains nothing.
+
+Want something the planner can't know, such as livelier eyes or longer lashes? Add it by hand on top, with [the workflow by hand](#the-workflow-by-hand), step 5, starting from `Sketch(W, H, under="WORKDIR/fix.png")`, and Part C.
+
+### 6. Hand it back
+
+In Claude, call `release_full_control`. Tell the user what was drawn, how close it came, that it is unsaved, and what isn't perfect. Don't save, close or touch any other window unless they ask.
+
+### The same steps in Vormir
+
+Every command above is a `desktop_paint` call there. It is the same program, started by Vormir, so the Stop button, the panic key and a moved mouse all stop it. **Never run `draw` or `marks` from a shell in Vormir: nothing could stop it.**
+
+| Step | Call |
+| --- | --- |
+| Find your new window | `{"action": "windows"}`, then use the newest as `hwnd` |
+| Plan | `{"action": "plan", "image": full path, "hwnd": H, "minutes": 5, "focus": [[560,60,760,330]]}`, with `"crop": [..]` or `"paper": true` if needed |
+| Draw | `{"action": "draw", "plan": the plan.json that DONE named, "hwnd": H}` |
+| How far is it | `{"action": "status"}` |
+| Compare and repair | `{"action": "fix", "hwnd": H, "minutes": 1.5, "focus": [[...]]}`, then `draw` with the fix.json it named |
+| Stop | `{"action": "stop"}` |
+
+- A picture the user attached is in your working directory under `attachments/`. `image` wants the **full** path: your working directory plus that.
+- `plan`, `fix`, `draw` and `marks` go on in the background. Call `status` again and again until it says DONE or STOPPED, and only then go on. A finished `plan` or `fix` also shows you `compare.jpg`, so look at it there.
+- `plan` and `fix` don't use the mouse and don't need a shell, numpy or write access of your own.
+- `layout`, `check` (with `plan`) and `marks` exist too. `draw` also takes `from`, `to` and `at`.
+- If it stopped because the user moved the mouse or pressed Stop, tell them, and carry on with `from` only when they ask.
+- Clear the canvas with `desktop_key`: ctrl+a, then delete. For a close-up, take a `desktop_screenshot`, then another with `region` [x0, y0, x1, y1] in its pixels.
+- Open a fresh Paint with your normal way of opening apps, and maximise it with `desktop_window`.
+
+---
+
+## The workflow by hand
+
+This is how the eyes were made: you decide every curve, tone and hair, and `strokes.py` is your set of pencils. Use it when there is no picture to copy, when the user wants your own composition, or to add hand-made detail on top of an automatic drawing.
+
+### By hand 1. Open a fresh Paint window
 
 A Paint window that is already open may hold the user's unsaved work. Leave it alone and open another:
 
@@ -75,9 +219,9 @@ Maximise it, with the ribbon open and zoom at 100 %. `layout` tells you if somet
 
 In Claude, then ask for the screen (`request_full_control`): dragging the mouse doesn't work in computer-use's background mode. Take one `screenshot` to check that Paint is in front and the canvas is empty.
 
-In Vormir, every `paint.py` command below is a `desktop_paint` call instead: `{"action": "windows" | "layout" | "check" | "marks" | "draw" | "status", "plan": full path, "hwnd": H, "from": I, "to": J, "at": "X,Y"}`. It is the same program, started by Vormir, so the Stop button, the panic key and a moved mouse all stop it. Never run `draw` or `marks` from a shell there: nothing could stop it. `windows` also says which Python to plan with. A long drawing goes on in the background: call `desktop_paint` with `status` again and again until it says DONE or STOPPED, and only then look or go on. If it stopped because the user moved the mouse or pressed Stop, tell them, and carry on with `from` only when they ask. Clear the canvas with `desktop_key`: ctrl+a, then delete. Keep your plans in your own working folder and give full paths. For a close-up, take a `desktop_screenshot`, then another with `region` [x0, y0, x1, y1] in its pixels.
+In Vormir, every `paint.py` command below is a `desktop_paint` call instead (see [the same steps in Vormir](#the-same-steps-in-vormir)). It is the same program, started by Vormir, so the Stop button, the panic key and a moved mouse all stop it. Never run `draw` or `marks` from a shell there: nothing could stop it. `windows` also says which Python to plan with. A long drawing goes on in the background: call `desktop_paint` with `status` again and again until it says DONE or STOPPED, and only then look or go on. If it stopped because the user moved the mouse or pressed Stop, tell them, and carry on with `from` only when they ask. Clear the canvas with `desktop_key`: ctrl+a, then delete. Keep your plans in your own working folder and give full paths. For a close-up, take a `desktop_screenshot`, then another with `region` [x0, y0, x1, y1] in its pixels.
 
-### 2. Decide the picture
+### By hand 2. Decide the picture
 
 **With a reference** (the stronger route): crop to the subject, enlarge it to the drawing size, and get a copy with a grid to read coordinates from.
 
@@ -98,7 +242,7 @@ Look at `grid.png` and write down, in its pixels: the outline of every region th
 
 **Size.** On a 1920x1080 screen at 125 % scaling, the canvas in view is 1287 x 771 pixels. The eyes were 1280 x 701. Rows hidden by the taskbar can't be drawn. So: picture width + X at most 1287, height + Y at most 771.
 
-### 3. Plan the strokes and look at them
+### By hand 3. Plan the strokes and look at them
 
 ```python
 import sys; sys.path.insert(0, r"K/scripts")
@@ -131,7 +275,7 @@ This took the same picture from 68,731 strokes to 5,401, and it looked better.
 
 **Budget**: 5 to 10 minutes of drawing is good to watch. The eyes took 6. A fur-covered tiger needed 25,000 strokes, about 10 minutes, because short hairs can't be chained without showing. Beyond that, ask the user first. `paint.py check` lists the time for each layer, so you can see what to thin out. Striped or furry tone makes `shade` expensive: blur the tone map first, or use 9 levels instead of 13.
 
-### 4. Check, calibrate, draw
+### By hand 4. Check, calibrate, draw
 
 ```bash
 py -3.12 $K/scripts/paint.py check plan.json --hwnd H               # does it fit, how long, which layers cost most
@@ -151,7 +295,7 @@ py -3.12 -u $K/scripts/paint.py draw plan.json --hwnd H --from 6
 
 Run long ones in the background or with a long timeout. If one stops, it prints the group to carry on from. Drawing a group twice does no harm: the brush is opaque.
 
-### 5. Look, then finish
+### By hand 5. Look, then finish
 
 Take a screenshot, and `zoom` into the focal point and into the second most important area. List what is weaker than you want. On the eyes it was: lashes too even, irises flat, gaps in the finger outlines, visible steps in the shading.
 
@@ -166,7 +310,9 @@ s.save("finish.json", "finish.png")
 
 Look at `finish.png`, take out whatever makes it worse, and draw it. Look once more. One finishing pass was enough.
 
-### 6. Hand it back
+`picture.py fix` works here too, if you saved your tone or colour array as a picture: put it in a folder as `target.png`, with a `target.json` holding `{"scale": 1, "corner": [0, 0]}`.
+
+### By hand 6. Hand it back
 
 In Claude, call `release_full_control`. Tell the user what was drawn, that it is unsaved, and what isn't perfect. Don't save, close or touch any other window unless they ask.
 
@@ -180,6 +326,7 @@ In short:
 - **Layers are only the order you draw in.** Opaque paint covers what is under it, so draw from soft to crisp, pale to dark, back to front, with white highlights last.
 - **Zoom stays at 100 %**, so one picture pixel is one screen pixel.
 - **Width** is set through Windows UI Automation on the slider called "Size", in exact pixels. **Colour** is typed as hex into Edit colours.
+- **The seconds are known before you draw**, so the planner can spend them where they show most (A7, A11).
 - **Wait for proof, not for time.** Paint lags behind the mouse. Before typing a colour, the script waits until the dialog's blue OK button is really on screen. After it, with a brush of 4 px or more, it reads the canvas back to see that the colour arrived.
 
 Measured on Windows 11, the new Paint, 1920x1080 at 125 % scaling, window maximised, ribbon open. `paint.py layout` finds these again on another machine; the fixed numbers are here so you can check it, or do it by hand.
@@ -318,7 +465,7 @@ The code is in the appendix. This is what it computes, so you can change it know
 | Mouse position | `X = round((x + 0.5) * 65536 / screen width)`, the same for Y with the height. Sent as `SendInput` with flags `0x8001` (absolute move), plus 2 for button down or 4 for up |
 | Picture to screen | `screen = canvas corner + at + picture`. At 100 % zoom there is no scale factor. Centred: `at = (view - picture size) // 2` |
 | Points left out | Douglas-Peucker at 0.45 px. The line can't move by more than half a pixel |
-| Preview line | `cv2.polylines` with points x 16 and shift 4, so it is drawn to 1/16 px, anti-aliased, at the brush's width |
+| Preview line | The eyes: `cv2.polylines`, points x 16, shift 4, anti-aliased. Now: `brush()`, which copies Paint's own edge (A12) |
 | Time | `1.14 C + 0.61 S + 0.0116 N + 0.00145 P` seconds, for C colours, S width changes, N strokes, P points after thinning |
 | Paper and tone | `t = grey / paper * 1.02`, then `t = 1 - max(0, (1 - t) - 0.035) * 1.22`, kept in .05 to 1 |
 | Grey of a tone step | halfway between its level and the next one: `(T[k] + T[k+1]) / 2`, the last one with .16 |
@@ -334,6 +481,59 @@ The code is in the appendix. This is what it computes, so you can change it know
 | Lower lash | length = random(7 to 15) * (.75 + .5 o). lean = -.15 + .85 o + .2 sin(2.1 i). Root 5 px under the lid line |
 | Iris fibre | from the centre, at angle t: from a*r to b*r, with the outer end turned by up to .05 rad |
 | Light fibre's grey | `.60 + .24 sin(t) + noise(.07)`: y points down, so sin(t) = 1 is the bottom |
+
+## A11. How picture.py turns any picture into strokes
+
+It is the method of the eyes drawing (soft tones as zigzags, pale to dark, then lines along the grain), made automatic, with one idea added: **every candidate stroke has a price and a worth.** The price is its seconds in Paint (A7). The worth is how much nearer it brings the canvas to the picture, summed over its pixels. The best worth per second is taken until the minutes are used up. So time goes by itself to where the eye would miss something, and a plain sky costs almost nothing.
+
+| Step | What it does | Brush | Colours | Share of the time |
+| --- | --- | --- | --- | --- |
+| ground | One quick coat in the picture's middle colour under everything that isn't paper, so no white flecks show through | 16 px | 1 | 5 % |
+| coat | Picture blurred a little, reduced to a few colours, each patch filled | 16 px | 12 | 10 % |
+| coat | The same, sharper | 8 px | 18 | 14 % |
+| coat | | 4 px | 24 | 18 % |
+| coat | | 2 px | 28 | 22 % |
+| lines | Thin lines from the worst places on, along the grain while the colour holds | 2 px | 14 | 8 % |
+| lines | | 1 px | 18 | 12 % |
+| coat | The smallest patches | 1 px | 28 | 16 % |
+| again | 2 px coat, 1 px lines, 1 px coat, 1 px lines, with whatever time is left | | | |
+
+What a step doesn't use goes to the later ones. Under 5 minutes the number of colours falls with the time (`(minutes / 5) ** 0.8`), because changing colour costs 1.14 s.
+
+| Part | Calculation |
+| --- | --- |
+| Colour difference | Distance in CIE Lab (`cv2.COLOR_BGR2LAB` on floats). About 2 can just be seen, 10 is plain, 40 is another colour |
+| Worth of a pixel | `d ** 1.3 / 10 ** 0.3` before, minus the same after. The power makes one big mistake count for more than many small ones. Tried 1, 1.2, 1.5 and 2 |
+| Focus | Inside an ellipse a bit larger than the box, worth x 3, fading out over about 15 px |
+| Palette | k-means in Lab on the pixels that still need paint, weighted by how wrong they are. If one exact colour makes up over a quarter of a cluster, that colour is used as it is, so logos get their true colours |
+| A patch | Its outline first, with the brush inside the edge, then a zigzag over the middle that overlaps it by 0.6 brush |
+| Direction of the zigzag | The grain of the picture averaged over the patch (doubled angles, so opposite directions don't cancel). Where there is no clear grain, the eyes drawing's pencil slant, -58 degrees |
+| Edges between patches | A patch is spread a third of a brush under its darker neighbours, which are painted later, but never over a place that is already right |
+| Lines | Start where the canvas is most wrong, follow the structure tensor both ways in 1.5 px steps for up to 60, stop when the colour changes by 16 in Lab or a place is taken |
+| Whether a colour is used at all | Only if its strokes together are also worth the 1.14 s for changing to it |
+| Order | Inside each step from pale to dark |
+
+`fix` is the same engine started on the real canvas instead of white paper. There is no other trick in it: what is right already is worth nothing, so nothing is painted there.
+
+To change the balance, edit `STEPS` at the top of `picture.py`. Ten other splits were tried on seven pictures (more or fewer colours, more time for 2 px or 4 px, no lines, more lines, larger or smaller smallest patches, less of the coarse coats); none was clearly better. Leaving the lines out was one of the worst.
+
+## A12. Paint's round brush, pixel for pixel
+
+The preview is only worth something if it shows what Paint will do. So the finished eyes were read back from Paint's own window, all 1280 x 701 pixels, and compared with the same 6,465 strokes drawn in Python in many ways:
+
+| Simulated as | Pixels exactly right |
+| --- | --- |
+| Soft (anti-aliased) lines, which the eyes were planned with | 71 % |
+| Hard lines, points on whole pixels | 82 % |
+| **`brush()` in `strokes.py`** | **94 %** |
+
+What `brush()` does, and so what Paint does at 100 % opacity and 125 % scaling:
+- points land on whole pixels;
+- widths 1 to 5 have a **hard edge** and come out half a pixel wider than their number;
+- from 6 px on, the edge is blended;
+- lines of odd width sit half a pixel up and to the left.
+
+So at full strength thin lines are steppy, not smooth. Nothing can be drawn finer than one hard pixel, and the planner knows that. Widths 1 to 9 were in that drawing; 16 follows the same rule but was only seen in the test marks.
 
 ---
 
@@ -604,7 +804,7 @@ What was still weak, so start by improving it: the eyes looked a little human, t
 
 ## C8. Something nobody has drawn yet
 
-Apart from the animal, none of this was tried; it is how the same method would carry over.
+**If there is a picture of it, use [the workflow for any picture](#the-workflow-for-any-picture)**: it needs no recipe for the subject, and people, a stone, a black hole, a pencil drawing and a logo all came out close with the same settings. What follows is for drawing it by hand. Apart from the animal, none of it was tried; it is how the same method would carry over.
 
 1. Get a reference if you can, or ask the user for one. Crop it, enlarge it, put the grid on.
 2. Name the focal point. It gets hand-placed curves and its own code; everything else comes from the functions.
@@ -902,6 +1102,18 @@ Left as they were: a few soft tone steps, and a few broken outlines by the hair 
 
 **Thin teal rings on skin** in the first colour fill. Filling "this shade and everything darker" works for greys, but in colour it spreads teal under every darker skin tone. `flats()` fills each colour's own patches instead, spread a few pixels under the darker neighbours.
 
+**The preview was too kind.** It drew soft, smooth lines, while Paint's thin lines have hard, steppy edges. Nobody noticed until the finished canvas was read back and compared pixel by pixel: only 71 % were exactly right. With `brush()` it is 94 % (A12). The automatic plans look a little rougher in the new preview, and that is the truth.
+
+**While building `picture.py`**, each seen by looking at the preview next to the picture:
+
+| Seen | Cause | Fix |
+| --- | --- | --- |
+| White flecks between patches | Paper showing through small gaps | A ground coat first; patches spread under their darker neighbours |
+| A pale halo round hair and shoulders | A wide brush painting the blurred picture over its edge | A patch's worth is measured against the sharp picture, and it never spreads over what is already right |
+| A one-minute drawing was mostly white | Changing colours ate all the time | Fewer colours when there are fewer minutes |
+| Flat logo colours slightly off | k-means averages a flat colour with its edge pixels | A colour that makes up a quarter of a cluster is taken exactly |
+| Crash on a plain black picture | One last wrong pixel, which k-means read as three numbers | The pixel is given twice |
+
 ## E4. When a fresh agent used the skill on a tiger
 
 It had only these files. What it ran into, all fixed since:
@@ -973,11 +1185,14 @@ Of the 22 canvas looks, only 6 were at the good drawing: one after the tones, on
 
 | | |
 | --- | --- |
-| **Drawn in Paint** | Both plans in `examples/eyes/`, using `hand-original.py`; widths 1 to 16; greys; white over dark |
-| **Checked without drawing** | `paint.py` finds every control in a real Paint window within 1 px of where they were measured by hand, and predicts the time of the real run. `strokes.py` made a full preview of the same picture |
+| **Drawn in Paint** | Both plans in `examples/eyes/`, using `hand-original.py`; widths 1 to 9 in the drawing, 16 in the test marks; greys; white over dark |
+| **Measured on the real canvas** | The finished eyes, read back from Paint's window: `brush()` gives 94 % of the pixels exactly. `paint.py grab` and the canvas reading in `picture.py` work on a real window |
+| **Checked without drawing** | `paint.py` finds every control in a real Paint window within 1 px of where they were measured by hand, and predicts the time of the real run |
+| **Computed, not yet drawn** | Everything `picture.py` plans. Seven pictures (three photos of people, a pencil drawing, a glowing stone, a black hole, a cartoon logo) at 1 to 20 minutes, plus plain white, plain black, see-through, 16-bit and tiny files. Repairing was tested on canvases damaged on purpose. It uses the same brush, colours and timing as the real drawing, but no plan of its has been drawn in Paint yet |
 | **Not yet drawn with** | `paint.py draw` and `marks`. It is `hand-original.py` with control positions found instead of fixed, plus the colour check on the canvas, so run `marks` first. If that check stops a drawing whose colours look right, use `--no-verify`. If it misbehaves on a 1920x1080 screen at 125 %, `hand-original.py` is the version known to work |
-| **Simulated only** | Every non-grey colour: `flats()` and `examples/colour-eyes-unpainted/`. The tiger, and `growth`, `fur`, `ribbon` |
-| **Never tried** | Other scalings and screen sizes, a second monitor, dark drawings, and opacity below 100 % |
+| **Simulated only** | Every non-grey colour. The tiger, and `growth`, `fur`, `ribbon`, `flats` |
+| **Never tried** | Other scalings and screen sizes, a second monitor, opacity below 100 % |
+| **Does badly** | Fine noise and tiny busy texture (there isn't time for every speck), very small faces and lettering under about 10 px high, perfectly smooth gradients over large areas (they come out as soft steps) |
 
 When you use one of these for the first time and it works, or doesn't, tell the user. If they agree, update this table and Part E, so the next session starts from there.
 
@@ -990,7 +1205,8 @@ Complete and working, the same as the files beside this one. Read a function bef
 | File | What it is |
 | --- | --- |
 | `scripts/paint.py` | The hand: finds Paint's controls, sets width and colour, draws a plan |
-| `scripts/strokes.py` | The eye: tone, direction, fills, lines, hair, fur, lashes, irises, and the preview |
+| `scripts/picture.py` | The planner: turns any picture into strokes, and repairs the canvas afterwards |
+| `scripts/strokes.py` | The pencils: tone, direction, fills, lines, hair, fur, lashes, irises, and the preview |
 | `examples/eyes/1_drawing.py` | What really planned the main drawing, unchanged |
 | `examples/eyes/2_finish.py` | What really planned the finishing pass, unchanged |
 
@@ -1005,6 +1221,7 @@ Complete and working, the same as the files beside this one. Read a function bef
   py -3.12 paint.py check PLAN --hwnd H                  does the plan fit, how long will it take, layer by layer (no mouse)
   py -3.12 paint.py marks --hwnd H                       draw calibration marks (widths 1-16, greys, colours)
   py -3.12 paint.py draw PLAN --hwnd H [--at X,Y] [--from I] [--to J] [--pace .001] [--hand-back]
+  py -3.12 paint.py grab PLAN OUT.png --hwnd H [--at X,Y]   save the canvas where PLAN was drawn, pixel for pixel (no mouse)
 
 PLAN is .json or .json.gz: {"width", "height", "groups": [{"layer": name, "size": brush px, "color": "rrggbb",
 "strokes": [[[x, y], ...], ...]}, ...]} in picture pixels, or just the list of groups. --at is where the picture's top
@@ -1037,7 +1254,7 @@ TASKBAR = 48                                              # at 100 % scaling: it
 COST = dict(colour=1.14, size=.61, stroke=.0116, point=.00145)
 
 
-class Stop(Exception):
+class Stop(RuntimeError):
     pass
 
 
@@ -1161,6 +1378,23 @@ def layout(hwnd):
                 park=(bx + bw // 2, SCREEN[1] - round(28 * s)))
 
 
+def grab(hwnd, x, y, w, h):
+    """This part of the screen as the window itself shows it, even where another window or the taskbar lies over it."""
+    rect = W.RECT(); user32.GetWindowRect(hwnd, C.byref(rect)); fw, fh = rect.right - rect.left, rect.bottom - rect.top
+    for f in (gdi32.CreateCompatibleDC, gdi32.CreateCompatibleBitmap, gdi32.SelectObject): f.restype = C.c_void_p
+    mem = C.c_void_p(gdi32.CreateCompatibleDC(W.HDC(DC))); bmp = C.c_void_p(gdi32.CreateCompatibleBitmap(W.HDC(DC), fw, fh)); old = C.c_void_p(gdi32.SelectObject(mem, bmp))
+    try:
+        if not bmp.value or not user32.PrintWindow(W.HWND(hwnd), mem, 2):      # 2: also what the graphics card draws, as Paint's canvas
+            raise Stop("Windows could not picture the Paint window")
+        head = (C.c_uint32 * 10)(40, fw, C.c_uint32(-fh).value, 1 | 32 << 16); im = np.zeros((fh, fw, 4), np.uint8)
+        gdi32.GetDIBits(mem, bmp, 0, fh, im.ctypes.data_as(C.c_void_p), head, 0)
+    finally:
+        gdi32.SelectObject(mem, old); gdi32.DeleteObject(bmp); gdi32.DeleteDC(mem)
+    x, y = x - rect.left, y - rect.top
+    if x < 0 or y < 0 or x + w > fw or y + h > fh: raise Stop("the drawing isn't inside the Paint window now: is it minimised, or was it resized?")
+    return im[y:y + h, x:x + w, :3].copy()
+
+
 # ---------------------------------------------------------------- the hand
 class Hand:
     def __init__(self, hwnd, at=None, pace=.001, verify=True, takeover=None):
@@ -1174,6 +1408,7 @@ class Hand:
 
     def fit(self, plan, picture=None):
         """Refuses a plan that would draw outside the visible canvas: those clicks would land on Paint or the taskbar."""
+        if not any(g["strokes"] for g in plan): raise Stop("this plan has no strokes")
         pts = np.array([q for g in plan for s in g["strokes"] for q in s], float)
         (x0, y0), (x1, y1) = pts.min(0), pts.max(0); vw, vh = self.view
         if not self.origin:
@@ -1332,7 +1567,7 @@ def marks():
 
 
 if __name__ == "__main__":
-    a = argparse.ArgumentParser(); a.add_argument("do", choices=("windows", "layout", "check", "marks", "draw")); a.add_argument("plan", nargs="?")
+    a = argparse.ArgumentParser(); a.add_argument("do", choices=("windows", "layout", "check", "marks", "draw", "grab")); a.add_argument("plan", nargs="?"); a.add_argument("out", nargs="?")
     a.add_argument("--hwnd", type=int); a.add_argument("--at"); a.add_argument("--from", dest="first", type=int, default=0); a.add_argument("--to", type=int); a.add_argument("--pace", type=float, default=.001); a.add_argument("--no-verify", action="store_true"); a.add_argument("--hand-back", action="store_true")
     o = a.parse_args()
     if o.hand_back:
@@ -1346,6 +1581,9 @@ if __name__ == "__main__":
             print(json.dumps(layout(o.hwnd), indent=1)); sys.exit()
         plan, picture = (marks(), (520, 420)) if o.do == "marks" else load(o.plan)
         hand = Hand(o.hwnd, tuple(map(int, o.at.split(","))) if o.at else None, o.pace, not o.no_verify, Takeover() if o.hand_back else None); hand.fit(plan, picture)
+        if o.do == "grab":
+            if not picture: raise Stop("this plan doesn't say how big its picture is, so it can't be grabbed")
+            im = grab(o.hwnd, *hand.origin, *picture); cv2.imwrite(o.out, im); print(f"{o.out}: {im.shape[1]}x{im.shape[0]}"); sys.exit()
         print(f"{len(plan)} groups, {sum(len(g['strokes']) for g in plan)} strokes, about {seconds(plan[o.first:o.to]):.0f} s, picture corner at {hand.at} on the canvas", flush=True)
         if o.do == "check":
             for name, (n, t) in sorted(costs(plan[o.first:o.to]).items(), key=lambda c: -c[1][1]):
@@ -1354,6 +1592,244 @@ if __name__ == "__main__":
             sys.exit(0 if hand.draw(plan, o.first, o.to) else 1)
     except Stop as e:
         sys.exit(f"STOPPED: {e}")
+~~~
+
+## scripts/picture.py
+
+<!-- file: scripts/picture.py -->
+~~~python
+"""Turns any picture into a stroke plan for paint.py, by itself: photo, painting, drawing, logo, cartoon, screenshot.
+
+  py -3.12 picture.py plan IMAGE WORKDIR --hwnd H [--minutes 5] [--focus x0,y0,x1,y1]... [--crop x0,y0,x1,y1] [--paper]
+  py -3.12 picture.py fix WORKDIR --hwnd H [--minutes 1.5] [--focus ...]        after drawing: repairs what differs
+
+plan writes target.png (the picture at drawing size), plan.json (for paint.py draw), preview.png (what Paint will show) and
+compare.jpg (target, preview, and where they differ), and prints how close they are. fix looks at the real canvas instead of
+starting from white paper, says how close the drawing came, and writes fix.json, fix.png and compare.jpg. --hwnd is the
+Paint window: the picture is made as big as its canvas shows (--size WxH instead works without Paint). --focus, up to
+several times, gives a face, eyes or a sign three times the care. --focus and --crop are in the pixels of IMAGE. --paper
+is for a photo or scan of a pencil drawing: the paper becomes white and the lines grey.
+
+How: the picture is painted in coats, wide brush to fine. Each coat reduces it to a few colours, and every patch of one colour
+becomes a long zigzag along the grain of the picture, then its edge. Last come thin lines along hair, outlines and folds. Every candidate
+stroke is worth (how much nearer it brings the canvas to the picture) / (seconds it takes in Paint), and the best are
+taken until the time is used up. So the minutes always go where the eye would see the difference.
+"""
+import argparse, json, os, sys
+
+import cv2
+import numpy as np
+
+from strokes import Sketch, follow, grain, thin, tones, zigzag
+
+SIZE = 1280, 765                                          # fits the canvas in view on a 1920x1080 screen at 125 %
+COLOUR, WIDTH, STROKE, POINT = 1.14, .61, .0116, .00145   # seconds in Paint, measured (see paint.py)
+POWER = 1.3                                               # above 1: one big mistake counts for more than many small ones
+# what, brush, colours, share of the time; for a coat also the blur of the picture and the smallest patch in px
+STEPS = (("ground", 16, 1, .05, 3, 1500), ("coat", 16, 12, .10, 5, 250), ("coat", 8, 18, .14, 2.5, 60), ("coat", 4, 24, .18, 1.1, 14), ("coat", 2, 28, .22, .4, 4),
+         ("lines", 2, 14, .08), ("lines", 1, 18, .12), ("coat", 1, 28, .16, .01, 2))
+
+
+def lab(im):
+    return cv2.cvtColor(im.astype(np.float32) / 255, cv2.COLOR_BGR2LAB)
+
+def apart(a, b):
+    return np.sqrt(((a - b) ** 2).sum(-1))
+
+def wrong(off):
+    """How much a colour difference matters: a big one far more than many small ones, as to the eye."""
+    return off ** POWER / 10 ** (POWER - 1)
+
+def cost(p):
+    return STROKE + POINT * len(p)
+
+def load(path, crop=None, size=SIZE, white=255):
+    """The picture as BGR at drawing size, see-through parts on white paper; and its scale and corner."""
+    im = cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_UNCHANGED)
+    if im is None: sys.exit(f"STOPPED: {path} is not a picture OpenCV can read")
+    if im.dtype == np.uint16: im = (im / 257).astype(np.uint8)
+    if im.ndim == 2: im = cv2.cvtColor(im, cv2.COLOR_GRAY2BGR)
+    if im.shape[2] == 4:
+        a = im[..., 3:].astype(np.float32) / 255; im = (im[..., :3] * a + white * (1 - a)).round().astype(np.uint8)
+    x0, y0, x1, y1 = crop or (0, 0, im.shape[1], im.shape[0]); im = im[max(0, y0):y1, max(0, x0):x1]; h, w = im.shape[:2]
+    k = min(size[0] / w, size[1] / h); to = max(8, round(w * k)), max(8, round(h * k))
+    return cv2.resize(im, to, interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC), k, (max(0, x0), max(0, y0))
+
+
+class Painter:
+    def __init__(self, target, under=None, focus=(), seed=5):
+        self.t, (self.h, self.w) = target, target.shape[:2]
+        self.s = Sketch(self.w, self.h, under, seed); self.lab = lab(target)
+        g = cv2.cvtColor(target, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255; self.fine = grain(g, .8, 2.5)
+        c, s = grain(g, 1.5, 8); self.turn = np.stack([c * c - s * s, 2 * c * s], -1).astype(np.float32)     # doubled angle: can be averaged
+        self.weight = np.ones((self.h, self.w), np.float32)
+        for x0, y0, x1, y1 in focus:
+            cv2.ellipse(self.weight, (int((x0 + x1) / 2), int((y0 + y1) / 2)), (max(1, int((x1 - x0) * .6)), max(1, int((y1 - y0) * .6))), 0, 0, 360, 3.0, -1)
+        if focus: self.weight = cv2.GaussianBlur(self.weight, (0, 0), 15)
+        self.spent = 0.
+
+    def off(self, goal=None):
+        return apart(self.lab if goal is None else goal, lab(self.s.view))
+
+    def palette(self, px, n, weight=None):
+        """The n colours that stand for these pixels best, pale to dark, in Lab, and as hex."""
+        rng = self.s.rng; p = None if weight is None else weight / weight.sum(); cv2.setRNGSeed(3)
+        px, p = (px, p) if len(px) > 1 else (px.repeat(2, 0), None); pick = px[rng.choice(len(px), min(len(px), 30000), p=p)].astype(np.float32); n = min(n, len(np.unique(pick.round(1), axis=0)))
+        _, mine, cen = cv2.kmeans(pick, n, None, (3, 40, .2), 2, cv2.KMEANS_PP_CENTERS)
+        for k in range(n):                                 # a flat colour, as in a logo, is taken exactly and not as an average
+            own = pick[mine[:, 0] == k]; val, cnt = np.unique(own.round(1), axis=0, return_counts=True)
+            if len(own) and cnt.max() > .25 * len(own): cen[k] = val[cnt.argmax()]
+        cen = cen[np.argsort(-cen[:, 0])]
+        rgb = (cv2.cvtColor(cen[None], cv2.COLOR_LAB2RGB)[0].clip(0, 1) * 255).round().astype(np.uint8)
+        return lab(rgb[None, :, ::-1])[0], ["%02x%02x%02x" % tuple(c) for c in rgb]
+
+    def take(self, name, width, names, offers, share):
+        """offers: [(colour number, worth, seconds, strokes)]. Takes the best until the seconds are used; a colour only comes
+        in if its strokes also pay for changing to it. Pale to dark."""
+        left = share - WIDTH; best = {}
+        for o in offers: best.setdefault(o[0], []).append(o)
+        def pays(o): return o[1] / o[2]
+        rank = sorted(offers, key=pays, reverse=True); used, floor = 0, 0
+        seen = set()
+        for o in rank:                                     # the price of a second: what the last thing that fits is worth
+            used += o[2] + (COLOUR if o[0] not in seen else 0); seen.add(o[0])
+            if used > left: floor = pays(o); break
+        for k in sorted(best):
+            keep = [o for o in best[k] if pays(o) >= floor]; t = sum(o[2] for o in keep)
+            if not keep or sum(o[1] for o in keep) < floor * (t + COLOUR) or t + COLOUR > left * 1.05: continue
+            self.s.lay(f"{name} {k}", width, [(q, names[k]) for o in keep for q in o[3]]); left -= t + COLOUR; self.spent += t + COLOUR
+        self.spent += WIDTH
+
+    def patch(self, m, width, angle):
+        """One patch as strokes: round its edge with the brush inside it, then zigzags over the middle."""
+        core = cv2.erode(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (width, width))) if width > 1 else m; out = []
+        for c in cv2.findContours(core, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)[0]:
+            c = c[:, 0].astype(np.float32); out.append(thin(np.vstack([c, c[:1]])) if len(c) > 2 else np.vstack([c, c[-1:] + (1, 0)]))
+        r = max(1, round(width * .6)); mid = cv2.erode(core, np.ones((2 * r + 1,) * 2, np.uint8))
+        if mid.any(): out += [thin(q) for q in zigzag(mid, width, angle)]
+        return out
+
+    def ground(self, n, width, colours, share, blur, least):
+        """One quick coat in the picture's middle colour under everything that isn't paper, so no white flecks show through."""
+        goal = lab(cv2.GaussianBlur(self.t, (0, 0), blur)); m = ((apart(self.lab, lab(self.s.view)) > 6) & (apart(goal, lab(self.s.view)) > 6)).astype(np.uint8) * 255
+        m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)); cnt, labels, stat, _ = cv2.connectedComponentsWithStats(m)
+        m = np.isin(labels, [i for i in range(1, cnt) if stat[i, 4] >= least]).astype(np.uint8) * 255
+        if not m.any(): return
+        _, names = self.palette(np.median(self.lab[m > 0], 0)[None].repeat(9, 0), 1)
+        m = cv2.copyMakeBorder(m, 1, 1, 1, 1, cv2.BORDER_CONSTANT); st = [q - 1 for q in self.patch(m, width, -58)]; t = sum(map(cost, st))
+        if t < share: self.s.lay("ground", width, [(q, names[0]) for q in st]); self.spent += t + COLOUR + WIDTH
+
+    def coat(self, n, width, colours, share, blur, least):
+        goal = lab(cv2.GaussianBlur(self.t, (0, 0), blur)); off = self.off(goal); need = cv2.blur(off, (width, width)) > 2
+        if not need.any(): return
+        cen, names = self.palette(goal[need], colours, wrong(off * self.weight)[need]); d = np.stack([apart(goal, c) for c in cen]); near = d.argmin(0).astype(np.uint8)
+        if width > 2: near = cv2.medianBlur(near, min(15, width | 1))          # specks go to their neighbours, so no holes are left
+        # What a patch is worth is measured against the sharp picture, so a blurred edge can't smear over its neighbour.
+        gain = (wrong(self.off()) - wrong(apart(self.lab, cen[near]))) * self.weight; need &= cv2.blur(gain, (3, 3)) > .5; free = self.off() > 1.5; offers = []; spread = max(0, width // 3)
+        for k in range(len(names)):
+            m = ((near == k) & need).astype(np.uint8)
+            if width > 2: m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((width + 1,) * 2, np.uint8)) & (near == k) & free
+            cnt, labels, stat, _ = cv2.connectedComponentsWithStats(m, connectivity=4); worth = np.bincount(labels.ravel(), gain.ravel(), cnt)
+            for i in range(1, cnt):
+                x, y, w, h, area = stat[i]
+                if area >= least: offers.append((k, worth[i], STROKE * 1.5 + POINT * (8 + area / width / 12), i, labels, (x, y, w, h)))
+        offers.sort(key=lambda o: -o[1] / o[2]); made, t = [], 0
+        for k, worth, guess, i, labels, (x, y, w, h) in offers:
+            if t > share * 1.6: break
+            p = width + spread + 2; x0, y0, x1, y1 = max(0, x - p), max(0, y - p), min(self.w, x + w + p), min(self.h, y + h + p); cut = np.s_[y0:y1, x0:x1]
+            m = (labels[cut] == i).astype(np.uint8); ax, ay = self.turn[cut][m > 0].mean(0); angle = np.degrees(np.arctan2(ay, ax)) / 2 if np.hypot(ax, ay) > .25 else -58
+            if spread: m = cv2.dilate(m, np.ones((2 * spread + 1,) * 2, np.uint8)) & (near[cut] >= k) & free[cut]      # under its darker neighbours, never over what is right already
+            m = cv2.copyMakeBorder(m.astype(np.uint8) * 255, 1, 1, 1, 1, cv2.BORDER_CONSTANT)
+            st = [q + (x0 - 1, y0 - 1) for q in self.patch(m, width, angle)]
+            if st: c = sum(map(cost, st)); made.append((k, worth, c, st)); t += c
+        self.take(f"coat {n}", width, names, made, share)
+
+    def lines(self, n, width, colours, share, weakest=5):
+        """Thin lines where the canvas is still off, from the worst place on, each along the grain while the colour holds."""
+        off = self.off() * self.weight; soft = cv2.blur(off, (width, width)) if width > 1 else off; used = np.zeros((self.h, self.w), np.uint8); found, t = [], 0
+        peak = soft >= cv2.dilate(soft, np.ones((3, 3), np.uint8)) - .5; ys, xs = np.where(peak & (soft > weakest)); order = np.argsort(-soft[ys, xs]); L = self.lab
+        for i in order:
+            if t > share * 1.7: break
+            x, y = int(xs[i]), int(ys[i])
+            if used[y, x]: continue
+            c = L[y, x]; ok = lambda a, b: not used[int(b), int(a)] and soft[int(b), int(a)] > weakest * .7 and abs(L[int(b), int(a)] - c).sum() < 16
+            p = np.array(follow(x, y, self.fine, 1.5, 60, ok), np.float32)
+            if len(p) < 3: continue
+            cv2.polylines(used, [p.round().astype(np.int32)], False, 1, width); q = thin(p); ix = p[:, 1].astype(int), p[:, 0].astype(int)
+            found.append((q, L[ix].mean(0), ix)); t += cost(q)
+        if not found: return
+        cen, names = self.palette(np.array([f[1] for f in found]), colours); offers = []; raw = off
+        for q, c, ix in found:
+            k = int(apart(cen, c).argmin()); worth = float((wrong(raw[ix]) - wrong(apart(L[ix], cen[k]) * self.weight[ix])).sum()) * 1.5 * width
+            if worth > 0: offers.append((k, worth, cost(q), [q]))
+        self.take(f"lines {n}", width, names, offers, share)
+
+    def paint(self, seconds):
+        self.few = min(1, (seconds / 300) ** .8)           # in a short drawing, changing colours would eat all the time
+        for n, step in enumerate(STEPS):
+            self.step(n, step, (seconds - self.spent) * step[3] / sum(q[3] for q in STEPS[n:]))      # what an easy step leaves over goes to the rest
+        for n, step in enumerate((STEPS[4], STEPS[6], STEPS[7], STEPS[6]), len(STEPS)):             # and what is left at the end to more detail
+            self.step(n, step, seconds - self.spent)
+
+    def step(self, n, step, share):
+        what, width, colours, _, *more = step
+        if share < 4: return
+        getattr(self, what)(n, width, max(3, round(colours * self.few)), share, *more)
+        print(f"{what} {width} px: {self.spent:.0f} s, colour off by {self.off().mean():.2f}", flush=True)
+
+
+def likeness(a, b):
+    """(mean colour difference in Lab: 2 can just be seen, structure 0..1 where 1 is the same picture)"""
+    x, y = [cv2.cvtColor(i, cv2.COLOR_BGR2GRAY).astype(np.float32) for i in (a, b)]; g = lambda i: cv2.GaussianBlur(i, (0, 0), 1.5)
+    mx, my = g(x), g(y); sx, sy, sxy = g(x * x) - mx * mx, g(y * y) - my * my, g(x * y) - mx * my
+    return float(apart(lab(a), lab(b)).mean()), float(((2 * mx * my + 6.5) * (2 * sxy + 58.5) / ((mx * mx + my * my + 6.5) * (sx + sy + 58.5))).mean())
+
+def compare(path, target, view, focus=()):
+    """target with the focus boxes, view and the difference (bright is wrong) in one picture, small enough to look at."""
+    heat = cv2.applyColorMap((np.clip(cv2.blur(apart(lab(target), lab(view)), (5, 5)) / 40, 0, 1) * 255).astype(np.uint8), cv2.COLORMAP_INFERNO)
+    target = target.copy()
+    for b in focus: cv2.rectangle(target, (int(b[0]), int(b[1])), (int(b[2]), int(b[3])), (255, 0, 255), 2)
+    im = (np.hstack if target.shape[1] < target.shape[0] * 1.2 else np.vstack)([target, view, heat]); k = min(1, 1900 / max(im.shape))
+    cv2.imwrite(path, cv2.resize(im, None, fx=k, fy=k, interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 85])
+
+def close(target, view):
+    return "colour off by %.1f (2 can just be seen), structure %.0f %% the same" % (likeness(target, view)[0], likeness(target, view)[1] * 100)
+
+def canvas(hwnd, size=None):
+    """Without size: how big a picture the canvas in view has room for. With it: what the canvas shows where paint.py puts that picture."""
+    import paint
+    L = paint.layout(hwnd); x, y, w, h = L["canvas"]; h = L["bottom"] - y
+    if size is None: return w - 6, h - 6
+    if size[0] > w or size[1] > h: raise paint.Stop("the canvas in view is now smaller than the drawing: maximise Paint again")
+    return paint.grab(hwnd, x + (w - size[0]) // 2, y + (h - size[1]) // 2, *size)
+
+def main(o):
+    o.about = ""; os.makedirs(o.folder, exist_ok=True); where = f"{o.folder}/target.json"; under = None
+    if o.do == "plan":
+        target, k, corner = load(o.image, o.crop, o.size or (canvas(o.hwnd) if o.hwnd else SIZE))
+        o.about = f"One pixel of the picture is drawn as {k:.2f} px; focus and crop count in the picture's own pixels."
+        if o.paper: target = cv2.cvtColor((tones(target) * 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)
+        cv2.imwrite(f"{o.folder}/target.png", target); json.dump(dict(scale=k, corner=corner), open(where, "w"))
+    else:
+        if not os.path.exists(where): sys.exit(f"STOPPED: {o.folder} holds no plan made by picture.py plan")
+        target = cv2.imread(f"{o.folder}/target.png"); d = json.load(open(where)); k, corner = d["scale"], d["corner"]
+        under = cv2.imread(o.canvas) if o.canvas else canvas(o.hwnd, target.shape[1::-1]) if o.hwnd else None
+        if under is None or under.shape != target.shape: sys.exit("STOPPED: give --hwnd, or --canvas with a picture of the canvas exactly as big as target.png")
+        cv2.imwrite(f"{o.folder}/canvas.png", under); print("The drawing in Paint now:", close(target, under), flush=True)
+    focus = [((x0 - corner[0]) * k, (y0 - corner[1]) * k, (x1 - corner[0]) * k, (y1 - corner[1]) * k) for x0, y0, x1, y1 in o.focus]
+    p = Painter(target, under, focus); p.paint(o.minutes * 60); name, picture = ("plan", "preview") if o.do == "plan" else ("fix", "fix")
+    compare(f"{o.folder}/compare.jpg", target, p.s.view, focus)
+    if not p.s.plan: sys.exit("STOPPED: the picture is blank, so there is nothing to draw" if o.do == "plan" else "DONE nothing left to repair that is worth the time")
+    json.dump(dict(width=p.w, height=p.h, groups=p.s.plan), open(f"{o.folder}/{name}.json", "w")); cv2.imwrite(f"{o.folder}/{picture}.png", p.s.view)
+    print(f"DONE {os.path.abspath(o.folder)}{os.sep}{name}.json: {len(p.s.plan)} groups, {sum(len(g['strokes']) for g in p.s.plan)} strokes, about {p.spent:.0f} s to draw. It will be {close(target, p.s.view)}. " + o.about)
+
+if __name__ == "__main__":
+    a = argparse.ArgumentParser(); box = lambda s: tuple(int(float(v)) for v in s.split(",")); sub = a.add_subparsers(dest="do", required=True)
+    p = sub.add_parser("plan"); p.add_argument("image"); p.add_argument("folder"); p.add_argument("--crop", type=box); p.add_argument("--size", type=lambda s: tuple(map(int, s.lower().split("x")))); p.add_argument("--minutes", type=float, default=5); p.add_argument("--paper", action="store_true")
+    f = sub.add_parser("fix"); f.add_argument("folder"); f.add_argument("--canvas"); f.add_argument("--minutes", type=float, default=1.5)
+    for q in (p, f): q.add_argument("--focus", type=box, action="append", default=[]); q.add_argument("--hwnd", type=int)
+    try: main(a.parse_args())
+    except RuntimeError as e: sys.exit(f"STOPPED: {e}")
 ~~~
 
 ## scripts/strokes.py
@@ -1373,6 +1849,27 @@ import cv2
 import numpy as np
 from scipy.interpolate import CubicSpline
 
+
+def thin(p):
+    """Drops points that bend the line by less than half a pixel, as paint.py does before it draws."""
+    return cv2.approxPolyDP(np.asarray(p, np.float32)[:, None], .45, False)[:, 0]
+
+def brush(view, p, colour, width):
+    """Paints one stroke the way Paint's round brush does, into a BGR picture. Fitted to a real canvas of 6,465 strokes: 94 % of
+    its pixels come out exactly. Points land on whole pixels; up to 5 px the edge is hard and the line half a pixel wider than
+    its number; from 6 px the edge is blended; odd widths sit half a pixel up and left."""
+    hard = width < 6; q = np.floor(thin(p) + .5)
+    if len(q) == 1: q = np.vstack([q, q + (1, 0)])
+    pad = width // 2 + 2; h, w = view.shape[:2]; x0, y0 = q.min(0).astype(int) - pad; x1, y1 = q.max(0).astype(int) + pad + 1; S = 4
+    m = np.zeros(((y1 - y0) * S, (x1 - x0) * S), np.uint8); at_ = (q - (x0, y0) + (0 if width % 2 else .5)) * S - .5
+    cv2.polylines(m, [np.round(at_ * 16).astype(np.int32)], False, 255, width * S + (2 if hard else 0), cv2.LINE_8, 4)
+    a0, b0, a1, b1 = max(0, x0), max(0, y0), min(w, x1), min(h, y1)
+    if a1 <= a0 or b1 <= b0: return
+    cut, t = np.s_[b0 - y0:b1 - y0, a0 - x0:a1 - x0], view[b0:b1, a0:a1]
+    if hard: t[(m[2::S, 2::S] > 0)[cut]] = colour
+    else:
+        a = cv2.resize(m, (x1 - x0, y1 - y0), interpolation=cv2.INTER_AREA)[cut]; on = a > 0; k = a[on][:, None] / 255.
+        t[on] = np.round(t[on] * (1 - k) + np.array(colour) * k)
 
 class Sketch:
     def __init__(self, w, h, under=None, seed=5):
@@ -1402,7 +1899,7 @@ class Sketch:
         for c in order:
             bgr = tuple(int(c[i:i + 2], 16) for i in (4, 2, 0))
             for p in groups[c]:
-                cv2.polylines(self.view, [np.round(np.array(p, float) * 16).astype(np.int32)], False, bgr, width, cv2.LINE_AA, 4)
+                brush(self.view, p, bgr, int(width))
             self.plan.append(dict(layer=name, size=int(width), color=c, strokes=[[[round(float(x), 1), round(float(y), 1)] for x, y in p] for p in groups[c]]))
 
     def save(self, plan, preview):

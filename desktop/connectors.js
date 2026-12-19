@@ -299,9 +299,13 @@ const TOOLS = [
     inputSchema: obj({ steps: { type: "array", items: { type: "object" }, description: "e.g. [{\"do\":\"open_app\",\"name\":\"Notepad\"},{\"do\":\"type\",\"text\":\"Hello\"},{\"do\":\"key\",\"keys\":\"ctrl+s\"}]" }, read_after: { type: "boolean", description: "Read the window in front at the end; default true" } }, ["steps"]) },
   { name: "desktop_clipboard", connector: "desktop", description: "Read the clipboard's text (the user is asked first), or write text to it.",
     inputSchema: obj({ action: { type: "string", enum: ["read", "write"] }, text: { type: "string" } }, ["action"]) },
-  { name: "desktop_paint", connector: "desktop", description: "Draw a picture live in Microsoft Paint with thousands of real mouse strokes, from a plan made with your paint-draw skill: read that skill first. windows lists the open Paint windows and says which Python to plan with; layout shows where Paint's controls are; check says whether a plan fits and how long it takes; marks draws a small test; draw draws the plan, or only its groups from..to; status waits up to 45 s and says how far it is; stop ends it. A drawing goes on in the background: keep calling status until it says DONE or STOPPED.",
-    inputSchema: obj({ action: { type: "string", enum: ["windows", "layout", "check", "marks", "draw", "status", "stop"] }, hwnd: { type: "string", description: "The Paint window's number, from windows" },
-      plan: { type: "string", description: "Full path of the plan, .json or .json.gz" }, at: { type: "string", description: "X,Y of the picture's corner on the canvas; left out, it is centred" },
+  { name: "desktop_paint", connector: "desktop", description: "Draw any picture live in Microsoft Paint with thousands of real mouse strokes. Read your paint-draw skill first. In order: windows lists the open Paint windows; plan turns a picture file into strokes by itself in under a minute and shows you how it will look; draw draws a plan; status waits up to 45 s and says how far it is; fix compares the real canvas with the picture and plans the repairs, to be drawn with draw. Also: layout shows where Paint's controls are, check says how long a plan takes, marks draws a small test, stop ends it. plan, fix and draw go on in the background: keep calling status until it says DONE or STOPPED.",
+    inputSchema: obj({ action: { type: "string", enum: ["windows", "plan", "draw", "status", "fix", "stop", "layout", "check", "marks"] }, hwnd: { type: "string", description: "The Paint window's number, from windows" },
+      image: { type: "string", description: "plan: full path of the picture to draw" }, minutes: { type: "number", description: "plan, fix: drawing time to use. Default 5 for plan, 1.5 for fix" },
+      focus: { type: "array", items: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4 }, description: "plan, fix: boxes [left, top, right, bottom] in the picture's own pixels that matter most, such as each face and its eyes: they get three times the care" },
+      crop: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4, description: "plan: draw only this part, [left, top, right, bottom] in the picture's own pixels" }, paper: { type: "boolean", description: "plan: true for a photo or scan of a pencil drawing, so its paper becomes white" },
+      folder: { type: "string", description: "fix: the folder plan named. Left out, the latest plan's" },
+      plan: { type: "string", description: "draw, check: full path of the plan, .json or .json.gz" }, at: { type: "string", description: "X,Y of the picture's corner on the canvas; left out, it is centred" },
       from: { type: "number", description: "First group to draw, 0 first" }, to: { type: "number", description: "Stop before this group" }, pace: { type: "number", description: "Seconds between mouse moves, default 0.001" },
       verify: { type: "boolean", description: "false: don't check colours on the canvas" } }, ["action"]) },
   ...QUICK_TOOLS,
@@ -427,7 +431,12 @@ function createConnectors({ getWindow, send, dataDir, onStop, bar, service }) {
         else if (r.readError) lines.push(`Couldn't read the window in front: ${r.readError}`);
         return text(lines.join("\n"));
       }
-      case "desktop_paint": return text(await desktop.paint(args));
+      case "desktop_paint": {
+        const r = await desktop.paint(args);
+        if (!r.picture) return text(r);
+        return [image((await fs.promises.readFile(r.picture)).toString("base64"), "image/jpeg"),
+          ...text(`${r.text}\nThe picture shows, in order: the picture to draw, what Paint will show, and where they differ (bright is wrong).`)];
+      }
       case "desktop_clipboard": return text(await desktop.clipboard(args));
       case "whatsapp_chat": {
         const r = await quick.call(name, args);
