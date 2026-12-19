@@ -849,6 +849,11 @@ function appendMessage(msg, { markdown = false } = {}) {
     label.className = "task-label";
     label.textContent = `Scheduled task #${task.id}`;
     bubble.append(label, task.text);
+  } else if (msg.route_tier === "instant") {
+    // Done by the app itself (keepInstant): plain words and file names, so nothing in it is Markdown.
+    bubble.classList.add("is-plain");
+    bubble.textContent = bubble.dataset.raw = msg.message_content;
+    addReplyActions(bubble);
   } else if (markdown && msg.message_type === "stellar") {
     renderBubble(bubble, msg.message_content);
   } else {
@@ -2435,15 +2440,13 @@ async function keepInstant({ text, reply, ms }) {
   if (creating) await creating;
   if (state.chatId === null) await newChat();
   const chatId = state.chatId;
-  // The answer is plain words and file names, not Markdown.
-  const shown = reply.replace(/([\\`*_[\]<>#|~])/g, "\\$1").replace(/\n/g, "  \n");
   try {
-    const saved = await api(`/api/chats/${chatId}/instant`, { method: "POST", body: JSON.stringify({ text, reply: shown, ms }) });
+    const saved = await api(`/api/chats/${chatId}/instant`, { method: "POST", body: JSON.stringify({ text, reply, ms }) });
     const chat = state.chats.find((c) => c.id === chatId);
     if (chat && saved.title) { chat.name = saved.title; renderChatList(); updateTitle(); }
     if (state.chatId !== chatId) return;
     appendMessage({ id: saved.user_id, message_type: "user", message_content: text });
-    appendMessage({ id: saved.reply_id, message_type: "stellar", message_content: shown, route_tier: "instant", route_reason: saved.took }, { markdown: true });
+    appendMessage({ id: saved.reply_id, message_type: "stellar", message_content: reply, route_tier: "instant", route_reason: saved.took }, { markdown: true });
     maybeScroll();
   } catch (err) {
     toast(`${reply} (It isn't in this chat: ${err.message})`, { kind: "info", timeout: 6000 });

@@ -306,6 +306,7 @@ html.vx .copy-btn.copy-icon:hover { background: rgb(255 255 255 / .07); color: #
 html.vx .copy-btn.copy-icon.is-done { color: var(--vx-ok); }
 html.vx .route-tag { margin-left: 4px; padding: 0; border: 0; background: none; box-shadow: none; color: var(--vx-faint); font: 500 11px/1 var(--vx-font); }
 html.vx .route-tag::before { display: none; }
+html.vx .bubble.is-plain { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* a run of Helios's work: one row, as in the reference */
 html.vx .vx-run { margin-top: 6px; margin-bottom: 18px; }
