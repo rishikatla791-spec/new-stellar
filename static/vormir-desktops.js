@@ -49,7 +49,8 @@
   }
   let watched = null;                  // the turn being answered: { turn, text, error }
   let stopEarly = false;               // Stop was pressed before the reply began: stop it as it does
-  const report = (phase, text) => { if (enabled) desk.desktop.turn(phase, text).catch(() => {}); };
+  // Also with Desktop off: the end of a reply ends what it was still doing in the Browser panel.
+  const report = (phase, text) => { desk.desktop.turn(phase, text).catch(() => {}); };
 
   document.addEventListener("vormir:turn-event", (e) => {
     const { turn, ev } = e.detail;

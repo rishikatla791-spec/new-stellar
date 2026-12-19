@@ -666,7 +666,7 @@ class DesktopConnector {
    * in order, each with the same rules as on its own; stops at the first that fails.
    * Then reads the window in front, so Helios sees the result.
    */
-  async run({ steps = [], read_after: readAfter = true } = {}) {
+  async run({ steps = [], read_after: readAfter = true } = {}, signal) {
     if (!Array.isArray(steps) || !steps.length) throw new Error("Give steps: a list like [{\"do\": \"open_app\", \"name\": \"Notepad\"}, {\"do\": \"type\", \"text\": \"hi\"}].");
     if (steps.length > MAX_BATCH) throw new Error(`At most ${MAX_BATCH} steps at a time.`);
     const done = [];
@@ -674,6 +674,7 @@ class DesktopConnector {
     for (const [i, raw] of steps.entries()) {
       const s = raw && typeof raw === "object" ? raw : {};
       try {
+        if (signal && signal.aborted) throw new Error("Helios was stopped.");
         const r = await this._one(s);
         done.push(`${i + 1}. ${s.do}: ${short(r)}`);
       } catch (err) {

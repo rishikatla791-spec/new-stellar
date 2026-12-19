@@ -264,6 +264,7 @@ async function askHelios(text) {
 function turnChanged(phase, text) {
   if (!TURN_PHASES.includes(phase)) return;
   clearTimeout(askTimer);
+  if (phase !== "thinking") connectors.endTurn();
   keepAwake(phase === "thinking" && connectors.desktop.enabled);
   connectors.desktop.turn(phase, text);
 }
@@ -271,6 +272,7 @@ function turnChanged(phase, text) {
 function haltDesktop() {
   halts += 1;
   clearTimeout(askTimer);
+  connectors.endTurn();
   connectors.desktop.halt();
   send("desktop:halt");
 }
