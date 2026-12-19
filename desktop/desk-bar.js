@@ -17,16 +17,16 @@ const path = require("node:path");
 const { BrowserWindow, screen, ipcMain } = require("electron");
 const { FILES, LABELS } = require("./desk-stone");
 
-const SIZE = Object.freeze({ width: 660, height: 150 });
+const SIZE = Object.freeze({ width: 620, height: 112 });
 // Where things are in the window: the same numbers as in bar-stage.js.
-const FLOAT_Y = 56, REACH = 38;      // the floating stone's middle, and how far from it counts as on it
-const EDGE = 14, BAR_Y = 64, BAR_H = 56;
+const FLOAT_Y = 34, REACH = 24;      // the floating stone's middle, and how far from it counts as on it
+const EDGE = 14, BAR_Y = 42, BAR_H = 48;
 const NEAR_MS = 40, FAR_MS = 150;    // how often the pointer is looked at: close by, and elsewhere
 const CLOSE_BY = 160;
 const LINGER_MS = 450;               // how long the bar stays once the pointer has left
 const MARGIN = 10;                   // this close to the bar still counts as on it
 const CLEAR_MS = 1500;               // how long clicks go through after Helios clicks under it
-const GOODBYE_MS = 1500;             // the red stone, before it goes (bar-stage.js)
+const GOODBYE_MS = 2400;             // the red stone, before it goes (bar-stage.js)
 const MAX_ASK = 8000;
 
 /** Is this point of the window on the stone, or on the open bar? */

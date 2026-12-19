@@ -8,8 +8,7 @@
      reality  Terminated   just stopped
 
    The stones are drawn live, in 3D (gem.js). assets/helios/stones says which state each
-   stands for, and has a picture sheet of each (9 to a row, 8 rows): its first picture is
-   shown on a PC whose graphics can't draw them.
+   stands for, and has a picture of each, shown on a PC whose graphics can't draw them.
    Pure functions only: easy to test. */
 "use strict";
 

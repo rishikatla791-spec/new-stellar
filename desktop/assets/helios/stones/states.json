@@ -1,9 +1,9 @@
 {
-  "ready": "space.webp",
-  "thinking": "mind.webp",
-  "acting": "soul.webp",
-  "paused": "power.webp",
-  "completed": "time.webp",
-  "terminated": "reality.webp",
+  "ready": "space.png",
+  "thinking": "mind.png",
+  "acting": "soul.png",
+  "paused": "power.png",
+  "completed": "time.png",
+  "terminated": "reality.png",
   "off": null
 }

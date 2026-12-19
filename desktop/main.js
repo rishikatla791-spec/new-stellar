@@ -418,7 +418,7 @@ function watchSource() {
   };
   watch(path.join(ROOT, "static"), () => "page");
   watch(path.join(ROOT, "templates"), () => "page");       // serve.py turns template caching off
-  watch(__dirname, (f) => (/^(main|preload|connectors|hud-preload|bar-preload|desk-[a-z]+)\.js$|^desk-native\.cs$|^desk-helper\.ps1$|^(overlay|approval|bar|bar-stage|gem|gem-view)\.(html|css|js)$/.test(f) ? "shell"
+  watch(__dirname, (f) => (/^(main|preload|connectors|hud-preload|bar-preload|desk-[a-z]+)\.js$|^desk-native\.cs$|^desk-helper\.ps1$|^(overlay|approval|bar|bar-stage|gem|gem-skins|gem-view)\.(html|css|js)$/.test(f) ? "shell"
     : f === "serve.py" ? "server" : null));
   fs.watch(ROOT, (event, file) => { if (file === "app.py") mark("server"); });
 }

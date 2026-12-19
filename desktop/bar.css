@@ -20,33 +20,32 @@ body[data-state="terminated"] { --gem: 255 92 92; }
 
 /* The stone's place: 0 x 0, moved to wherever the stone is. */
 .seat { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
-.seat canvas { position: absolute; left: -75px; top: -75px; width: 150px; height: 150px; pointer-events: none; }
-.seat canvas.flat { left: -32px; top: -32px; width: 64px; height: 64px; background-size: 900% 800%; }
-.seat button { position: absolute; left: -38px; top: -38px; width: 76px; height: 76px; padding: 0; border: 0; outline: 0; border-radius: 50%; background: none; cursor: pointer; }
-.seat.down button { left: -26px; top: -26px; width: 52px; height: 52px; }
+.seat canvas { position: absolute; left: -52px; top: -52px; width: 104px; height: 104px; pointer-events: none; }
+.seat canvas.flat { left: -20px; top: -20px; width: 40px; height: 40px; background-size: contain; }
+.seat button { position: absolute; left: -24px; top: -24px; width: 48px; height: 48px; padding: 0; border: 0; outline: 0; border-radius: 50%; background: none; cursor: pointer; }
 .seat button:focus-visible { outline: 2px solid rgb(var(--gem)); }
 
 /* The light that runs out from where the stone lands. */
 .ring {
-  position: absolute; left: 50%; width: 120px; height: 34px; margin: 0 0 0 -60px; border-radius: 50%; opacity: 0; pointer-events: none;
+  position: absolute; left: 50%; width: 96px; height: 26px; margin: 0 0 0 -48px; border-radius: 50%; opacity: 0; pointer-events: none;
   border: 1.5px solid rgb(var(--gem)); box-shadow: 0 0 14px rgb(var(--gem) / .8), inset 0 0 12px rgb(var(--gem) / .5);
 }
 
 .pill {
-  position: absolute; left: 0; top: 0; height: 56px; overflow: hidden; border-radius: 28px; color: var(--ink); opacity: 0; will-change: transform, width;
-  background: radial-gradient(190px 90px at 28px 50%, rgb(var(--gem) / .38), transparent 78%), var(--night);
+  position: absolute; left: 0; top: 0; height: 48px; overflow: hidden; border-radius: 24px; color: var(--ink); opacity: 0; will-change: transform, width;
+  background: radial-gradient(150px 80px at 24px 50%, rgb(var(--gem) / .26), transparent 78%), var(--night);
   box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 rgb(255 255 255 / .08), 0 2px 10px rgb(0 0 0 / .45);
 }
 .pill:focus-within { box-shadow: inset 0 0 0 1px rgb(var(--gem) / .5), 0 2px 10px rgb(0 0 0 / .45); }
 .row {
-  position: absolute; left: 0; top: 0; height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 64px;
+  position: absolute; left: 0; top: 0; height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 9px 0 56px;
   opacity: 0; filter: blur(4px); transition: opacity .11s ease, filter .11s ease;
 }
 .row.shown { opacity: 1; filter: none; transition: opacity .22s ease, filter .22s ease; }
 
 .row button { display: grid; place-items: center; flex: none; padding: 0; border: 0; color: inherit; background: none; cursor: pointer; }
 .row button:focus-visible { outline: 2px solid rgb(var(--gem)); outline-offset: 1px; }
-.word { flex: none; min-width: 74px; font-size: 13px; font-weight: 600; color: rgb(var(--gem)); transition: color .3s; }
+.word { flex: none; min-width: 70px; font-size: 13px; font-weight: 600; color: rgb(var(--gem)); transition: color .3s; }
 .row input {
   flex: 1; min-width: 0; height: 40px; padding: 0; border: 0; outline: 0; background: none; color: var(--ink); caret-color: rgb(var(--gem));
   font-family: inherit; font-size: 14.5px; user-select: text; text-overflow: ellipsis;
@@ -54,7 +53,7 @@ body[data-state="terminated"] { --gem: 255 92 92; }
 .row input::placeholder { color: var(--dim); opacity: 1; }
 .row.says input::placeholder { color: var(--ink); }
 
-.row .btn { width: 32px; height: 32px; border-radius: 50%; transition: background-color .15s, transform .15s; }
+.row .btn { width: 30px; height: 30px; border-radius: 50%; transition: background-color .15s, transform .15s; }
 .row .btn:active { transform: scale(.95); }
 .row .send { color: var(--night); background: var(--ink); }
 .row .halt { color: var(--night); background: rgb(255 92 92); }
