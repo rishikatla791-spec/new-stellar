@@ -1,4 +1,4 @@
-/* The frame's only channel to Stellar: postMessage, with a fixed set of
+/* The frame's only channel to Vormir: postMessage, with a fixed set of
  * message types. The frame is sandboxed (opaque origin, no network), so
  * this is everything a generated interface can do outside itself:
  *
@@ -8,7 +8,7 @@
  *   finish   - the answer, when the model is waiting for one
  *   display  - ask to be shown wider (inline / expanded)
  *   reveal   - a dialog opened here; scroll it into view
- *   command  - a known Stellar command (approve or revise a plan)
+ *   command  - a known Vormir command (approve or revise a plan)
  *
  * The page matches messages to frames by event.source and treats every
  * payload as untrusted data.
@@ -41,7 +41,7 @@ export const bridge = {
 
   finish(data) { post({ type: "finish", data: data ?? {} }); },
 
-  /* A Stellar command from a card Stellar drew itself (Approve & build on
+  /* A Vormir command from a card Vormir drew itself (Approve & build on
      a plan). The page runs only the commands it knows, for the user. */
   command(name, data) { post({ type: "command", name: String(name).slice(0, 40), data: data ?? null }); },
 

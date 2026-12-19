@@ -1,8 +1,8 @@
 {
-  "name": "stellar-genui",
+  "name": "vormir-genui",
   "private": true,
   "version": "0.1.0",
-  "description": "Stellar's Generative UI runtime: built once into static/genui/, loaded into sandboxed widget frames.",
+  "description": "Vormir's Generative UI runtime: built once into static/genui/, loaded into sandboxed widget frames.",
   "type": "module",
   "scripts": {
     "build": "node build.mjs"

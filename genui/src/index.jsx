@@ -76,9 +76,9 @@ const actions = {
       if (ask) finish({ event: String(action.emit), data, state: publicState(store.get().state) });
       else {
         bridge.event(action.emit, data);
-        // In a live interface an emit is only recorded for Stellar's next
+        // In a live interface an emit is only recorded for Vormir's next
         // turn; say so, so a click never looks like it did nothing.
-        if (!action.quiet) toast({ title: "Noted", description: "Stellar will see this with your next message." });
+        if (!action.quiet) toast({ title: "Noted", description: "Vormir will see this with your next message." });
       }
     }
     if (action.notify) bridge.event("notify", val(action.data ?? null), { notify: true, text: val(action.notify) });

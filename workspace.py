@@ -1,4 +1,4 @@
-"""Stellar's workspace (2026-12-11): projects and sessions around the folder agent, like Claude's desktop app.
+"""Vormir's workspace (2026-12-11): projects and sessions around the folder agent, like Claude's desktop app.
 
 Rishi: "i want to look like the claude ... separate browser, and chat while processing ... left side those projects,
 sessions". The engine (Gemini CLI in a folder, with a browser) is folder_agent.py; this module is what a workspace

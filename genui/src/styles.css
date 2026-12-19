@@ -1,4 +1,4 @@
-/* Stellar's Generative UI runtime: design tokens and Tailwind.
+/* Vormir's Generative UI runtime: design tokens and Tailwind.
  *
  * Compiled by build.mjs into static/genui/runtime.css. Tailwind scans
  * only this folder, so the classes the components use are all there is:
@@ -52,7 +52,7 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-/* Light. Neutral, slightly cool; the accent is Stellar's indigo. */
+/* Light. Neutral, slightly cool; the accent is Vormir's indigo. */
 :root {
   --radius: 0.75rem;
   --background: oklch(0.99 0.002 260);
@@ -84,7 +84,7 @@
   --shadow-color: 230 25% 30%;
 }
 
-/* Dark, matched to Stellar's night sky: deep blue-black, not grey. */
+/* Dark, matched to Vormir's night sky: deep blue-black, not grey. */
 .dark {
   --background: oklch(0.16 0.015 265);
   --foreground: oklch(0.95 0.008 265);
