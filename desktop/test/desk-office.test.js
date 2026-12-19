@@ -21,6 +21,23 @@ test("charts need a number for every label", () => {
   assert.throws(() => chart({ labels: ["a"], values: [null] }), /numbers/);
 });
 
+test("designed slides: known layouts only, text that fits, and pictures through the file rules", () => {
+  const one = (s) => plan("slides", { slides: [{ title: "T", ...s }] }, (f) => `C:\\ok\\${f}`).slides[0];
+  assert.equal(one({ layout: "cover", image: "x.png" }).image, "C:\\ok\\x.png");
+  assert.deepEqual(one({ layout: "close", images: ["a.png", "b.png"] }).images, ["C:\\ok\\a.png", "C:\\ok\\b.png"]);
+  assert.deepEqual(one({ layout: "words", items: ["Excel", { name: "Mail", lit: false }] }).items.map((i) => i.lit), [true, false]);
+  assert.equal(one({ layout: "number", number: 91, moments: [{ name: "A", at: 0 }, { name: "B", at: 3 }] }).number, "91");
+  for (const layout of ["constructor", "__proto__", "poster"]) assert.throws(() => one({ layout }), /layout is one of/);
+  assert.throws(() => one({ layout: "cover", title: "x".repeat(41) }), /holds 40 letters/);
+  assert.throws(() => one({ layout: "steps", items: Array(5).fill({ name: "a" }) }), /At most 4/);
+  assert.throws(() => one({ layout: "number" }), /needs number/);
+  assert.throws(() => one({ layout: "words", items: Array(20).fill("PowerPoint") }), /Too many words/);
+  assert.throws(() => one({ layout: "graph" }), /needs chart/);
+  assert.throws(() => one({ layout: "number", number: 1, moments: [{ name: "A", at: 5 }, { name: "B", at: 3 }] }), /in order/);
+  assert.throws(() => one({ layout: "number", number: 1, moments: [{ name: "A" }] }), /in order/);
+  assert.throws(() => plan("slides", { slides: [{ layout: "cover", title: "T", image: "keys.env" }] }, () => { throw new Error("never opens"); }), /never opens/);
+});
+
 test("plans are cleaned, and pictures go through the file rules", () => {
   const p = plan("slides", { accent: "#b9a5ff", slides: [{ title: "Hi", image: "x.png" }] }, (f) => `C:\\ok\\${f}`);
   assert.equal(p.accent, "B9A5FF");

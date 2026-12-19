@@ -14,6 +14,18 @@ const CHARTS = ["bar", "column", "line", "pie", "doughnut", "area"];
 const BLOCKS = ["title", "heading", "subheading", "text", "bullet", "table"];
 const KINDS = { slides: { ext: "pptx", app: "PowerPoint" }, workbook: { ext: "xlsx", app: "Excel" }, document: { ext: "docx", app: "Word" } };
 const APPS = { pptx: "PowerPoint", ppt: "PowerPoint", xlsx: "Excel", xls: "Excel", csv: "Excel", docx: "Word", doc: "Word", rtf: "Word" };
+// The designed layouts (desk-deck.ps1): how many items each holds, and the letters that fit at their size.
+const LAYOUTS = {
+  cover: { title: 40, text: 0 }, statement: { title: 160, text: 100 }, number: { title: 40, text: 160 }, graph: { title: 30, text: 150 },
+  steps: { title: 46, items: 4, name: 14, line: 85 }, gallery: { title: 30, items: 6, name: 11, line: 40 },
+  points: { title: 45, items: 5, name: 26, line: 80 }, words: { title: 60, text: 150, items: 24, name: 24, line: 0 },
+  flow: { title: 46, items: 5, name: 11, line: 60 }, close: { title: 28, text: 60 },
+};
+const MAX_WALL = 170;                                            // letters on a words slide, counting the gaps
+const WALL_GAP = 3;
+const MAX_NUMBER = 4;
+const MAX_RING = 8;
+const MAX_MOMENTS = 8;
 const DEFAULT_ACCENT = "B9A5FF";
 // Only these functions may run in a cell: none of them reaches outside the workbook.
 const FORMULA_FUNCTIONS = new Set(("SUM SUMIF SUMIFS SUMPRODUCT AVERAGE AVERAGEIF AVERAGEIFS MEDIAN MIN MAX COUNT COUNTA COUNTIF COUNTIFS IF IFS IFERROR AND OR NOT "
@@ -68,10 +80,35 @@ function chart(c) {
       ...labels.map((l, i) => ({ cells: [`'${words(l, 60)}`, ...series.map((s) => Number(s.values[i]))] }))] };
 }
 
+/** A designed slide. Too much for one slide is refused, never shrunk until nobody can read it. */
+function designed(s, image) {
+  const layout = String(s.layout);
+  if (!Object.hasOwn(LAYOUTS, layout)) throw new Error(`layout is one of ${Object.keys(LAYOUTS).join(", ")}.`);
+  const room = LAYOUTS[layout];
+  const fit = (v, max, what) => {
+    const text = words(v).trim();
+    if (text.length > max) throw new Error(`"${text.slice(0, 40)}" is too long: ${what} on a ${layout} slide holds ${max} letters. Say it shorter, or split it.`);
+    return text;
+  };
+  const items = room.items ? list(s.items, `items on a ${layout} slide`, room.items).map((i) => ({
+    name: fit(typeof i === "string" ? i : i.name, room.name, "an item's name"), text: fit(i.text, room.line, "an item's text"), image: i.image ? image(i.image) : null, lit: i.lit !== false })) : [];
+  const wall = items.reduce((sum, i) => sum + i.name.length + WALL_GAP, 0);
+  if (layout === "words" && wall > MAX_WALL) throw new Error("Too many words for one slide: leave some out, or split it.");
+  const moments = s.moments ? list(s.moments, "moments", MAX_MOMENTS).map((m) => ({ name: fit(m.name, 28, "a moment's name"), at: Number(m.at == null ? NaN : m.at) })) : null;
+  if (moments && moments.some((m, i) => !(m.at >= 0) || !Number.isFinite(m.at) || (i && m.at < moments[i - 1].at))) throw new Error("Each moment needs at: its seconds, in order.");
+  if (!words(s.title).trim()) throw new Error("Every slide needs a title.");
+  if (layout === "number" && !s.number) throw new Error("A number slide needs number.");
+  if (layout === "graph" && !s.chart) throw new Error("A graph slide needs chart.");
+  return { layout, title: fit(s.title, room.title, "the title"), subtitle: fit(s.subtitle, 60, "the subtitle"), text: fit(s.text, room.text || 0, "text"), number: fit(s.number, MAX_NUMBER, "the number"), notes: words(s.notes),
+    alt: words(s.alt, 160), bleed: s.bleed === true, lit: Number.isInteger(s.lit) ? s.lit : -1, items, moments, chart: chart(s.chart),
+    image: s.image ? image(s.image) : null, images: [].concat(s.images || []).slice(0, MAX_RING).map((p) => image(p)) };
+}
+
 function slides(a, image) {
   const accent = String(a.accent || "").replace("#", "").toUpperCase();
   return { theme: a.theme === "light" ? "light" : "dark", accent: /^[0-9A-F]{6}$/.test(accent) ? accent : DEFAULT_ACCENT,
     slides: list(a.slides, "slides", MAX_SLIDES).map((s) => {
+      if (s.layout) return designed(s, image);
       const bullets = [].concat(s.bullets || []);
       if (bullets.length > MAX_BULLETS) throw new Error(`At most ${MAX_BULLETS} bullets on a slide: split it into two.`);
       return { title: words(s.title, 160), subtitle: words(s.subtitle, 240), bullets: bullets.map((b) => words(b, 400).replace(/\s+/g, " ")), notes: words(s.notes),

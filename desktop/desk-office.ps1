@@ -11,10 +11,13 @@ $CHART_TYPES = @{ bar = 57; column = 51; line = 65; pie = 5; doughnut = -4120; a
 $LAYOUT_NUMBERS = @{ title = 1; content = 2; two = 4; only = 6 }
 $AUTOMATION_NO_MACROS = 3
 $CHART_WAIT_MS = 15000
+# Office's own cloud fonts: Microsoft 365 fetches them by itself on any PC.
+$DECK_FONTS = @{ display = 'Neue Haas Grotesk Text Pro'; text = 'Neue Haas Grotesk Text Pro' }
 $THEMES = @{
-    dark  = @{ back = '0B0B10'; text = 'F4F4F6'; soft = 'A5A5B2'; panel = '1A1A22' }
-    light = @{ back = 'FFFFFF'; text = '14141A'; soft = '5C5C69'; panel = 'F1F1F5' }
+    dark  = @{ back = '08070B'; text = 'F5F3F7'; soft = 'ABA6B6'; panel = '1A1A22'; line = '35313F'; dim = '716B80' }
+    light = @{ back = 'FFFFFF'; text = '14141A'; soft = '5C5C69'; panel = 'F1F1F5'; line = 'D5D3DD'; dim = 'A3A0AE' }
 }
+. (Join-Path $PSScriptRoot 'desk-deck.ps1')
 
 # Office wants colours as blue-green-red numbers.
 function Get-Color([string]$hex) { [Convert]::ToInt32($hex.Substring(4, 2) + $hex.Substring(2, 2) + $hex.Substring(0, 2), 16) }
@@ -41,8 +44,8 @@ function Set-Theme($master, $theme, [string]$accent) {
     $colors = $master.Theme.ThemeColorScheme
     $map = @{ 1 = $theme.text; 2 = $theme.back; 3 = $theme.soft; 4 = $theme.panel; 5 = $accent; 6 = '6FD6C2'; 7 = 'F2B880'; 8 = 'E58FB1'; 9 = '8FB8F2'; 10 = 'C7D97A' }
     foreach ($k in $map.Keys) { $colors.Colors($k).RGB = (Get-Color $map[$k]) }
-    $master.Theme.ThemeFontScheme.MajorFont(1).Name = 'Segoe UI Semibold'
-    $master.Theme.ThemeFontScheme.MinorFont(1).Name = 'Segoe UI'
+    $master.Theme.ThemeFontScheme.MajorFont(1).Name = $DECK_FONTS.display
+    $master.Theme.ThemeFontScheme.MinorFont(1).Name = $DECK_FONTS.text
     $master.Background.Fill.Solid()
     $master.Background.Fill.ForeColor.RGB = (Get-Color $theme.back)
 }
@@ -127,7 +130,8 @@ function Add-Chart($slide, $chart, $theme, $x, $y, $w, $h) {
     if (-not $round) {
         foreach ($i in 1, 2) {
             $axis = $c.Axes($i)
-            $axis.TickLabels.Font.Size = 14
+            $axis.TickLabels.Font.Size = $(if ($w -gt 600) { 16 } else { 14 })
+            $axis.Format.Line.ForeColor.RGB = (Get-Color $theme.line)
             $axis.TickLabels.Font.Color = (Get-Color $theme.soft)
         }
         if ($c.Axes(2).HasMajorGridlines) { $c.Axes(2).MajorGridlines.Format.Line.ForeColor.RGB = (Get-Color $theme.panel) }
@@ -138,7 +142,7 @@ function Add-Chart($slide, $chart, $theme, $x, $y, $w, $h) {
         $series = $c.SeriesCollection(1)
         $series.HasDataLabels = $true
         $labels = $series.DataLabels()
-        $labels.Font.Size = 14
+        $labels.Font.Size = $(if ($w -gt 600) { 16 } else { 14 })
         $labels.Font.Color = (Get-Color $(if ($round) { '14141A' } else { $theme.text }))
         if ($chart.kind -eq 'bar' -or $chart.kind -eq 'column') {          # the bars say their values: no scale needed
             $c.Axes(2).HasMajorGridlines = $false
@@ -210,13 +214,20 @@ function New-Deck($a) {
 function Write-Deck($deck, $a) {
     $deck.PageSetup.SlideWidth = 960
     $deck.PageSetup.SlideHeight = 540
-    $theme = $THEMES["$($a.theme)"]
+    $theme = $THEMES["$($a.theme)"].Clone()
+    $theme.accent = $a.accent
     $master = $deck.SlideMaster
     Set-Theme $master $theme $a.accent
     $view = $deck.Windows.Item(1).View
     $n = 0
     foreach ($s in @($a.slides)) {
         $n++
+        if ($s.layout) {
+            $slide = Write-Design $deck $n $s $theme
+            if ($s.notes) { $slide.NotesPage.Shapes.Placeholders.Item(2).TextFrame.TextRange.Text = "$($s.notes)" }
+            $view.GotoSlide($n)
+            continue
+        }
         $aside = [bool]($s.chart -or $s.table -or $s.image)
         $bullets = @($s.bullets | Where-Object { $_ })
         $layout = if ($n -eq 1 -and -not $aside -and -not $bullets.Count) { 'title' } elseif ($bullets.Count -and $aside) { 'two' } elseif ($bullets.Count) { 'content' } else { 'only' }
