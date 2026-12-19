@@ -5,6 +5,8 @@ subprocess that replays scripted NDJSON, so no process is spawned, AGY is never
 called, and nothing leaves the machine.
 """
 import json
+import os
+import queue
 import subprocess
 import sys
 import tempfile
@@ -16,6 +18,7 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import app as A  # noqa: E402
+import helios_session  # noqa: E402
 
 
 class FakePopen:
@@ -80,7 +83,7 @@ def result(cid, status="SUCCESS", response="", usage=None, error=None):
     return _line({"event": "result", "result": r})
 
 
-class AgyProvider(unittest.TestCase):
+class AgyCase(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -101,6 +104,8 @@ class AgyProvider(unittest.TestCase):
             db.execute("INSERT INTO chats(id,user_id,name) VALUES(1,1,'AGY')")
             db.commit()
 
+
+class AgyProvider(AgyCase):
     def run_turn(self, lines, stderr=(), args=None, models=("gemini-4-hydrogen-high",)):
         """Run one AGY turn with the scripted stdout; return (events, captured)."""
         captured = {}
@@ -341,6 +346,145 @@ class AgyGating(unittest.TestCase):
         self.assertEqual(A._agy_mode_for("chat"), "auto")
         self.assertEqual(A._agy_mode_for("develop"), "auto")
         self.assertEqual(A._agy_mode_for(None), "auto")
+
+
+class FakeSession:
+    """An `agy --input-format stream-json`: answers each message written to its
+    stdin with the next script, and stays open until it is closed or killed."""
+
+    def __init__(self, scripts):
+        self.scripts, self.asked, self.code = list(scripts), [], None
+        self.out, self.err = queue.Queue(), queue.Queue()
+        self.stdout, self.stderr = iter(self.out.get, None), iter(self.err.get, None)
+        self.stdin, self.pid = self, 4242
+
+    def write(self, line):
+        if self.code is not None:
+            raise OSError("closed")
+        self.asked.append(json.loads(line)["message"]["content"])
+        for out in self.scripts.pop(0) if self.scripts else []:
+            self.out.put(out + "\n")
+
+    def flush(self):
+        pass
+
+    def close(self):
+        self.code = 0
+        self.out.put(None)
+        self.err.put(None)
+
+    def poll(self):
+        return self.code
+
+    def wait(self, timeout=None):
+        return self.code
+
+
+class WarmHelios(AgyCase):
+    """In the desktop app the session stays open between messages."""
+
+    def setUp(self):
+        super().setUp()
+        spare = helios_session.Spare(lambda proc: proc.close())
+        for patcher in (patch.dict(os.environ, {"VORMIR_DESKTOP": "1"}), patch.object(A, "_HELIOS_SPARE", spare),
+                        patch.object(A, "_agy_kill_tree", lambda proc: proc.close())):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.spare, self.started = spare, []
+        self.addCleanup(lambda: spare.take((), None))
+
+    def ask(self, message, *scripts, cancelled=False, **args):
+        """One turn; a process that has to be started for it answers with `scripts`."""
+        def popen(cmd, **kw):
+            proc = FakeSession(scripts)
+            proc.cmd = list(cmd)
+            self.started.append(proc)
+            return proc
+        stop = threading.Event()
+        if cancelled:
+            stop.set()
+        patches = {"register_generation": stop, "is_stopped": False, "release_generation": None, "notify_user": None,
+                   "_redis_client": MagicMock(), "agy_binary": "/fake/agy", "agy_models": ["gemini-4-hydrogen-high"]}
+        with self.app.app_context(), ExitStack() as stack:
+            for name, value in patches.items():
+                stack.enter_context(patch.object(A, name, return_value=value))
+            stack.enter_context(patch.object(subprocess, "Popen", side_effect=popen))
+            return list(A.agy_producer(MagicMock(), {"chat_id": 1, "user_id": 1, "message": message, "mode": "develop",
+                                                     "_query_id": "q", "_redis_url": "redis://x/0", **args}))
+
+    @staticmethod
+    def answer(text, cid="conv-1", status="SUCCESS"):
+        return [init(cid), delta(cid, 1, text), result(cid, status=status, response=text, error=None if status == "SUCCESS" else "no")]
+
+    @staticmethod
+    def said(events):
+        return [e["text"] for e in events if e["type"] == "message"]
+
+    def test_the_second_message_goes_to_the_open_session(self):
+        self.assertEqual(self.said(self.ask("one", self.answer("first"), self.answer("second"))), ["first"])
+        self.assertEqual(self.said(self.ask("two")), ["second"])
+        self.assertEqual(len(self.started), 1)
+        self.assertIn("--input-format", self.started[0].cmd)
+        self.assertNotIn("--print-timeout", self.started[0].cmd)     # it would end the session, not the turn
+        self.assertTrue(self.started[0].asked[1].endswith("two"))
+        self.assertIn("You are Vormir", self.started[0].asked[1])
+
+    def test_another_mode_gets_its_own_session_in_the_same_conversation(self):
+        self.ask("one", self.answer("first"))
+        self.ask("two", self.answer("plan"), mode="plan")
+        self.assertEqual(len(self.started), 2)
+        self.assertEqual(self.started[1].cmd[-2:], ["--conversation", "conv-1"])
+
+    def test_a_conversation_that_changed_is_not_continued_in_the_old_session(self):
+        self.ask("one", self.answer("first"))
+        with self.app.app_context():
+            A.get_db().execute("UPDATE chats SET agy_conversation_id = NULL WHERE id = 1")
+            A.get_db().commit()
+        self.ask("two", self.answer("fresh", cid="conv-2"))
+        self.assertEqual(len(self.started), 2)
+        self.assertNotIn("--conversation", self.started[1].cmd)
+
+    def test_a_session_that_died_while_waiting_is_replaced(self):
+        self.ask("one", self.answer("first"))
+        self.started[0].close()
+        self.assertEqual(self.said(self.ask("two", self.answer("second"))), ["second"])
+        self.assertEqual(len(self.started), 2)
+
+    def test_stop_and_failure_end_the_session(self):
+        self.ask("one", self.answer("first"), cancelled=True)
+        self.assertEqual(self.started[0].code, 0)
+        self.ask("two", self.answer("", status="ERROR"))
+        self.assertEqual(self.started[1].code, 0)
+        self.assertFalse(self.spare.has(self.spare_key(), "conv-1"))
+
+    def spare_key(self):
+        with self.app.app_context():
+            return A._agy_session_key(1, "gemini-4-hydrogen-high", "auto", A._agy_workspace(1, 1))
+
+    def test_an_unused_session_is_closed(self):
+        closed = threading.Event()
+        spare = helios_session.Spare(lambda proc: None, idle_s=0.05)
+        proc = FakeSession([])
+        proc.wait = lambda timeout=None: closed.set()
+        spare.keep(helios_session.Session(proc, ("k",), None))
+        self.assertTrue(closed.wait(5))
+        self.assertFalse(spare.has(("k",), None))
+
+    def test_helios_is_told_what_the_app_did_by_itself(self):
+        self.ask("one", self.answer("first"), self.answer("second"), self.answer("third"))
+        with self.app.app_context():
+            db = A.get_db()
+            A._insert_message(db, 1, "user", "volume 30")
+            rid = A._insert_message(db, 1, "stellar", "The volume is now 30%.")
+            db.execute("UPDATE messages SET route_tier = 'instant' WHERE id = ?", (rid,))
+            db.commit()
+        self.ask("two", done_note="opened Notepad, then typing failed")
+        told = self.started[0].asked[1]
+        self.assertIn("asked: volume 30", told)
+        self.assertIn("The volume is now 30%.", told)
+        self.assertIn("opened Notepad, then typing failed", told)
+        self.ask("three")                                            # once is enough
+        self.assertNotIn("volume 30", self.started[0].asked[2])
 
 
 if __name__ == "__main__":

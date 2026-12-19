@@ -35,6 +35,7 @@ from urllib.parse import urljoin, quote
 import click
 from flask.cli import with_appcontext
 from dotenv import load_dotenv
+import helios_session
 from flask import (
     Blueprint,
     Flask,
@@ -18078,8 +18079,8 @@ def _route_turn(database, keys: list[str], chat_id: int, message: str, attached,
         return Route("manual", "the model chosen in Settings", [chosen], "LOW")
     prev = database.execute(
         "SELECT route_tier FROM messages WHERE chat_id = ? AND message_type = 'stellar'"
-        " AND route_tier IS NOT NULL ORDER BY position DESC, id DESC LIMIT 1",
-        (chat_id,)).fetchone()
+        " AND route_tier IS NOT NULL AND route_tier != ? ORDER BY position DESC, id DESC LIMIT 1",
+        (chat_id, INSTANT_TIER)).fetchone()
     kinds = [Path(a["original_name"] or "").suffix.lower().lstrip(".") for a in attached or []]
     available = available_models()
     candidates = {m for ms in TIER_MODELS.values() for m in ms} & available
@@ -18451,6 +18452,91 @@ def _agy_kill_tree(proc) -> None:
             pass
 
 
+_HELIOS_SPARE = helios_session.Spare(_agy_kill_tree)
+
+
+def agy_warm() -> bool:
+    """Whether Helios stays running between messages. Only in the desktop app,
+    which has one user: a shared server would hold a process for every chat."""
+    return os.environ.get("VORMIR_DESKTOP") == "1" and \
+        _setting("AGY_WARM", "VORMIR_AGY_WARM", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _agy_session_key(chat_id, model: str, agy_mode: str, workspace: Path) -> tuple:
+    return int(chat_id), model, agy_mode, str(workspace)
+
+
+def _agy_start(binary: str, chat_id, model: str, agy_mode: str, workspace: Path,
+               conversation_id: str | None, prompt: str | None = None) -> helios_session.Session:
+    """Start agy for one turn, the prompt given; or without one, for as many as
+    are asked of the session."""
+    import subprocess as _sp
+    cmd = [binary, f"--print={prompt or ''}"]
+    if prompt is None:
+        cmd += ["--input-format", "stream-json"]
+    cmd += ["--output-format", "stream-json",
+            "--model", model, "--effort", _agy_effort_for(model), "--mode", agy_mode]
+    if prompt is not None:
+        cmd += ["--print-timeout", f"{AGY_TURN_TIMEOUT_S}s"]
+    if conversation_id:
+        cmd += ["--conversation", conversation_id]
+    proc = _sp.Popen(
+        cmd, cwd=str(workspace), stdout=_sp.PIPE, stderr=_sp.PIPE,
+        stdin=_sp.PIPE if prompt is None else _sp.DEVNULL,
+        text=True, encoding="utf-8", errors="replace", bufsize=1, env=dict(os.environ),
+        creationflags=(_sp.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0))
+    return helios_session.Session(proc, _agy_session_key(chat_id, model, agy_mode, workspace),
+                                  conversation_id)
+
+
+def _agy_model_for(database, user_id) -> str:
+    """The user's model choice if it names an AGY model, else AGY's default."""
+    row = database.execute("SELECT preferred_model FROM users WHERE id = ?", (user_id,)).fetchone()
+    preferred = row["preferred_model"] if row else None
+    return preferred if preferred in agy_models() else AGY_DEFAULT_MODEL
+
+
+def agy_warm_up(database, user_id, chat_id, mode: str) -> bool:
+    """Open a chat's Helios session before its next message. True when one is ready or starting."""
+    row = database.execute("SELECT agy_conversation_id, folder FROM chats WHERE id = ?", (chat_id,)).fetchone()
+    binary = agy_binary()
+    if not (agy_warm() and binary and row):
+        return False
+    model, agy_mode = _agy_model_for(database, user_id), _agy_mode_for(mode)
+    workspace = _agy_workspace(user_id, chat_id, row["folder"])
+    with _HELIOS_WARMING:
+        if not _HELIOS_SPARE.has(_agy_session_key(chat_id, model, agy_mode, workspace), row["agy_conversation_id"]):
+            _HELIOS_SPARE.keep(_agy_start(binary, chat_id, model, agy_mode, workspace, row["agy_conversation_id"]))
+    return True
+
+
+_HELIOS_WARMING = threading.Lock()
+# What the desktop app did by itself (desktop/desk-instant.js), marked so on its replies.
+INSTANT_TIER = "instant"
+INSTANT_NOTES = 6
+
+
+def _instant_note(database, chat_id, also: str | None = None) -> str:
+    """What the app did by itself in this chat since Helios last answered: agy keeps its own
+    record of the conversation, so it hasn't seen those messages. `also` is what the app
+    did of the very message Helios is getting."""
+    rows = database.execute(
+        "SELECT message_type, message_content, route_tier FROM messages WHERE chat_id = ? AND hidden = 0"
+        " ORDER BY position DESC, id DESC LIMIT ?", (chat_id, 2 * INSTANT_NOTES + 1)).fetchall()
+    done = []
+    for reply, asked in zip(rows[1::2], rows[2::2]):        # rows[0] is the message being answered
+        if reply["route_tier"] != INSTANT_TIER or asked["message_type"] != "user":
+            break
+        done.append(f"- asked: {asked['message_content'][:200]}\n  done: {reply['message_content'][:300]}")
+    note = ""
+    if done:
+        note += ("Since your last reply the app itself did these for the user, so don't do them again:\n"
+                 + "\n".join(reversed(done)) + "\n\n")
+    if also:
+        note += f"The app already tried the message below by itself. What happened: {also[:600]}\n\n"
+    return note
+
+
 def _generate_turn_agy(r: redis.Redis, args: dict):
     """One chat turn answered by the Antigravity CLI.
 
@@ -18459,7 +18545,6 @@ def _generate_turn_agy(r: redis.Redis, args: dict):
     the retries and the model fallback itself - Vormir only starts the
     subprocess, relays its events, and stops it on cancel.
     """
-    import subprocess as _sp
     import queue as _queue
 
     chat_id = args["chat_id"]
@@ -18513,11 +18598,7 @@ def _generate_turn_agy(r: redis.Redis, args: dict):
                "message": f"The {AGY_LABEL} backend (agy) is not installed on the server."}
         return
 
-    # The user's model choice if it names an AGY model, else AGY's default.
-    preferred = database.execute("SELECT preferred_model FROM users WHERE id = ?",
-                                 (user_id,)).fetchone()
-    preferred = preferred["preferred_model"] if preferred else None
-    model = preferred if preferred in agy_models() else AGY_DEFAULT_MODEL
+    model = _agy_model_for(database, user_id)
 
     conv_row = database.execute(
         "SELECT agy_conversation_id, folder FROM chats WHERE id = ?", (chat_id,)).fetchone()
@@ -18525,19 +18606,15 @@ def _generate_turn_agy(r: redis.Redis, args: dict):
 
     # In the desktop app a chat can work in a folder of the user's own; else its own folder.
     workspace = _agy_workspace(user_id, chat_id, conv_row["folder"] if conv_row else None)
+    agy_mode = _agy_mode_for(args.get("mode", "develop"))
     # The identity preamble and the attachment note go only to AGY; the
     # stored/echoed user message (above) stays the user's own words. Copies of
     # this turn's attachments are staged in the chat's own folder (never in the
     # user's project folder) so AGY can read them.
     attach_note = _agy_attachment_preamble(attached, _agy_workspace(user_id, chat_id))
     connector_note = AGY_CONNECTOR_NOTE if os.environ.get("VORMIR_MCP_URL", "").strip() else ""
-    cmd = [binary, f"--print={AGY_IDENTITY}{connector_note}{attach_note}{message}",
-           "--output-format", "stream-json",
-           "--model", model, "--effort", _agy_effort_for(model),
-           "--mode", _agy_mode_for(args.get("mode", "develop")),
-           "--print-timeout", f"{AGY_TURN_TIMEOUT_S}s"]
-    if conversation_id:
-        cmd += ["--conversation", conversation_id]
+    prompt = (f"{AGY_IDENTITY}{connector_note}{attach_note}"
+              f"{_instant_note(database, chat_id, args.get('done_note'))}{message}")
 
     yield {"type": "route", "tier": "agy", "label": AGY_LABEL,
            "model": model, "reason": "answered by the agentic backend"}
@@ -18545,32 +18622,34 @@ def _generate_turn_agy(r: redis.Redis, args: dict):
     logger.info("Chat %s answered by AGY (%s), conversation %s", chat_id, model,
                 conversation_id or "new")
 
+    # In the desktop app the session that answered this chat last is still open
+    # (helios_session.py); anywhere else a process runs for this one turn.
+    session = None
     try:
-        proc = _sp.Popen(
-            cmd, cwd=str(workspace), stdout=_sp.PIPE, stderr=_sp.PIPE,
-            stdin=_sp.DEVNULL, text=True, encoding="utf-8", errors="replace",
-            bufsize=1, env=dict(os.environ),
-            creationflags=(_sp.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0))
+        if agy_warm():
+            session = _HELIOS_SPARE.take(
+                _agy_session_key(chat_id, model, agy_mode, workspace), conversation_id)
+            if session:
+                try:
+                    session.ask(prompt)
+                except OSError:
+                    _HELIOS_SPARE.end(session)      # it closed while it waited: start again
+                    session = None
+            if session is None:
+                session = _agy_start(binary, chat_id, model, agy_mode, workspace, conversation_id)
+                session.ask(prompt)
+        else:
+            session = _agy_start(binary, chat_id, model, agy_mode, workspace, conversation_id, prompt)
     except Exception as exc:
         logger.exception("Could not start AGY")
+        if session:
+            _agy_kill_tree(session.proc)
         yield {"type": "error",
                "message": f"Could not start the {AGY_LABEL} backend: {exc}"}
         return
-
-    # readline() blocks, which would make cancellation unresponsive, so each
-    # stream is drained by its own thread onto a queue the loop polls.
-    lines: _queue.Queue = _queue.Queue()
-    sentinel = object()
-
-    def _reader(stream, tag):
-        try:
-            for line in stream:
-                lines.put((tag, line))
-        finally:
-            lines.put((tag, sentinel))
-
-    threading.Thread(target=_reader, args=(proc.stdout, "out"), daemon=True).start()
-    threading.Thread(target=_reader, args=(proc.stderr, "err"), daemon=True).start()
+    # Reading blocks, which would make cancellation unresponsive, so the session
+    # drains both streams on threads of its own, onto a queue this loop polls.
+    proc, lines = session.proc, session.lines
 
     reply_parts: list[str] = []
     new_conversation_id = conversation_id
@@ -18595,7 +18674,7 @@ def _generate_turn_agy(r: redis.Redis, args: dict):
                 tag, item = lines.get(timeout=0.5)
             except _queue.Empty:
                 continue
-            if item is sentinel:
+            if item is helios_session.END:
                 closed += 1
                 continue
             if tag == "err":
@@ -18651,8 +18730,16 @@ def _generate_turn_agy(r: redis.Redis, args: dict):
                 # streamed (e.g. a turn that was all tool calls then a flush).
                 if not reply_parts and res.get("response"):
                     reply_parts.append(res["response"])
+                if agy_warm():
+                    break                           # an open session doesn't end by itself
     finally:
-        _agy_kill_tree(proc)
+        # Only a session whose turn ended well is worth another: a stopped or
+        # failed one may still be busy with it.
+        if agy_warm() and result_status == "SUCCESS" and not cancelled_turn and proc.poll() is None:
+            session.conversation_id = new_conversation_id
+            _HELIOS_SPARE.keep(session)
+        else:
+            _agy_kill_tree(proc)
 
     # The conversation id is stored even on cancel: the AGY side kept the
     # partial turn, and the next message should continue the same thread.
@@ -21166,6 +21253,45 @@ def key_status():
     })
 
 
+@chat_bp.post("/chats/<int:chat_id>/warm")
+@require_approval
+def warm_chat(chat_id: int):
+    """The desktop app opened this chat: have Helios ready for its next message."""
+    _owned_chat(chat_id)
+    mode = (request.get_json(silent=True) or {}).get("mode")
+    chosen = get_db().execute("SELECT preferred_provider FROM users WHERE id = ?", (g.user["id"],)).fetchone()
+    if not (agy_warm() and chosen["preferred_provider"] == "agy" and agy_enabled_for(bool(g.user["is_admin"]))) \
+            or chat_is_generating(current_app.config["REDIS_URL"], chat_id):
+        return jsonify(warm=False)
+    try:
+        return jsonify(warm=agy_warm_up(get_db(), g.user["id"], chat_id, mode if mode in MODES else "develop"))
+    except OSError as exc:                  # the message itself will say what is wrong
+        logger.warning("Could not warm Helios up: %s", exc)
+        return jsonify(warm=False)
+
+
+@chat_bp.post("/chats/<int:chat_id>/instant")
+@require_approval
+def save_instant(chat_id: int):
+    """Something the desktop app did by itself, without a model: kept in the chat like any exchange."""
+    _owned_chat(chat_id)
+    if os.environ.get("VORMIR_DESKTOP") != "1":
+        abort(404)
+    body = request.get_json(silent=True) or {}
+    text, reply = body.get("text"), body.get("reply")
+    if not (isinstance(text, str) and text.strip() and isinstance(reply, str) and reply.strip()):
+        return jsonify(error="text and reply are required"), 400
+    if chat_is_generating(current_app.config["REDIS_URL"], chat_id):
+        return jsonify(error="That chat is busy."), 409
+    database, text, reply = get_db(), text.strip()[:4000], reply.strip()[:8000]
+    asked_id = _insert_message(database, chat_id, "user", text)
+    reply_id = _insert_message(database, chat_id, "stellar", reply)
+    database.execute("UPDATE messages SET route_tier = ? WHERE id = ?", (INSTANT_TIER, reply_id))
+    title = _touch_chat(database, chat_id, text)
+    database.commit()
+    return jsonify(user_id=asked_id, reply_id=reply_id, title=title)
+
+
 @chat_bp.post("/chats/<int:chat_id>/query")
 @require_approval
 def register_chat_query(chat_id: int):
@@ -21209,6 +21335,8 @@ def register_chat_query(chat_id: int):
     # The mode (the composer's switch) and a work command (/review ...).
     mode = body.get("mode") if body.get("mode") in MODES else None
     command = body.get("command") if body.get("command") in WORK_COMMANDS else None
+    # What the desktop app did of this message before handing it over (desk-instant.js).
+    done_note = str(body.get("done_note") or "")[:600] if os.environ.get("VORMIR_DESKTOP") == "1" else ""
     if mode:
         db_m = get_db()
         db_m.execute("UPDATE chats SET mode = ? WHERE id = ?", (mode, chat_id))
@@ -21263,6 +21391,7 @@ def register_chat_query(chat_id: int):
                 "background": background,
                 "mode": mode,
                 "command": command,
+                "done_note": done_note,
             },
         )
         return jsonify({"query_id": qid}), 202
