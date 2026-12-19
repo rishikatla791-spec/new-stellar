@@ -44,6 +44,9 @@ public static class VxDesk
     [DllImport("user32.dll")] static extern short VkKeyScanW(char c);
     [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint code, uint type);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, EnumProc f, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+    [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr process, int what, [Out] IntPtr[] info, int size, out int got);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
@@ -787,6 +790,43 @@ public static class VxDesk
         catch (Exception) { return null; }
     }
 
+    static string ClassOf(IntPtr h) { var s = new StringBuilder(128); GetClassNameW(h, s, s.Capacity); return s.ToString(); }
+
+    static uint ParentOf(uint pid)
+    {
+        IntPtr h = OpenProcess(0x1000, false, pid);                       // query limited information
+        if (h == IntPtr.Zero) return 0;
+        try
+        {
+            var info = new IntPtr[6]; int got;                            // PROCESS_BASIC_INFORMATION; the last field is the parent
+            return NtQueryInformationProcess(h, 0, info, IntPtr.Size * 6, out got) == 0 ? (uint)info[5].ToInt64() : 0;
+        }
+        finally { CloseHandle(h); }
+    }
+
+    // Some apps (WhatsApp) draw a web view into their window, whose parts Windows lists only under a
+    // see-through window of the web view's own process. That window, or zero.
+    static IntPtr WebContentOf(IntPtr h)
+    {
+        bool hosts = false;
+        EnumChildWindows(h, (c, l) => { hosts = ClassOf(c) == "Chrome_WidgetWin_0"; return !hosts; }, IntPtr.Zero);
+        if (!hosts || IsIconic(h)) return IntPtr.Zero;
+        uint app; GetWindowThreadProcessId(h, out app);
+        var area = Bounds(h);
+        IntPtr best = IntPtr.Zero; long most = 0;
+        EnumWindows((c, l) =>
+        {
+            if (!IsWindowVisible(c) || ClassOf(c) != "Chrome_WidgetWin_1") return true;
+            uint pid; GetWindowThreadProcessId(c, out pid);
+            if (pid == app || AppOf(pid)[0] != "msedgewebview2.exe" || ParentOf(pid) != app) return true;
+            RECT r; GetWindowRect(c, out r);
+            long w = Math.Min(r.R, area.R) - Math.Max(r.L, area.L), t = Math.Min(r.B, area.B) - Math.Max(r.T, area.T);
+            if (w > 0 && t > 0 && w * t > most) { most = w * t; best = c; }
+            return true;
+        }, IntPtr.Zero);
+        return best;
+    }
+
     static object UiRead(D a)
     {
         long handle = Long(a, "handle");
@@ -805,15 +845,17 @@ public static class VxDesk
         var cr = new CacheRequest { AutomationElementMode = AutomationElementMode.Full, TreeFilter = Automation.ControlViewCondition };
         foreach (var p in props) cr.Add(p);
 
-        AutomationElementCollection found = null;
-        AutomationElement root = null;
+        List<AutomationElement> found = null;
+        var content = WebContentOf(h);
         bool done = Within(15000, () =>
         {
-            root = AutomationElement.FromHandle(h);
-            using (cr.Activate())
-                found = root.FindAll(TreeScope.Descendants, new AndCondition(
-                    new PropertyCondition(AutomationElement.IsControlElementProperty, true),
-                    new PropertyCondition(AutomationElement.IsOffscreenProperty, false)));
+            var all = new List<AutomationElement>();
+            foreach (var part in content == IntPtr.Zero ? new[] { h } : new[] { h, content })
+                using (cr.Activate())
+                    all.AddRange(AutomationElement.FromHandle(part).FindAll(TreeScope.Descendants, new AndCondition(
+                        new PropertyCondition(AutomationElement.IsControlElementProperty, true),
+                        new PropertyCondition(AutomationElement.IsOffscreenProperty, false))).Cast<AutomationElement>());
+            found = all;
         });
         if (!done || found == null) throw new TimeoutException("That window took too long to describe itself. Use a screenshot instead.");
 
