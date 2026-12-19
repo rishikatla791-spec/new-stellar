@@ -760,14 +760,16 @@ function addReplyActions(bubble) {
     const model = wrap.dataset.routeModel;
     const named = model && window.vormirModelName ? window.vormirModelName(model) : model;
     tag.textContent = model ? `${wrap.dataset.routeLabel} · ${named}` : wrap.dataset.routeLabel;
-    const why = wrap.dataset.routeReason ? `Routed here for ${wrap.dataset.routeReason}` : "";
+    const instant = wrap.dataset.routeTier === "instant";
+    if (instant && wrap.dataset.routeReason) tag.textContent += ` · ${wrap.dataset.routeReason}`;
+    const why = instant ? "Done by Vormir itself, without a model" : wrap.dataset.routeReason ? `Routed here for ${wrap.dataset.routeReason}` : "";
     tag.title = [model, why].filter(Boolean).join(" · ");
     bar.appendChild(tag);
   }
   wrap.appendChild(bar);
 }
 
-const ROUTE_LABELS = { swift: "Swift", core: "Core", obsidian: "Obsidian", lunarity: "Lunarity", manual: "Manual", backup: "Backup", agy: "Helios" };
+const ROUTE_LABELS = { swift: "Swift", core: "Core", obsidian: "Obsidian", lunarity: "Lunarity", manual: "Manual", backup: "Backup", agy: "Helios", instant: "Instant" };
 
 /* Puts a turn's routing on a reply's row, for addReplyActions to show. */
 function stampRoute(wrap, route) {
@@ -1528,7 +1530,7 @@ async function sendMessage(text, files, opts = {}) {
       method: "POST",
       body: JSON.stringify({
         message: text, attachment_ids: files.map((f) => f.id), background,
-        mode: opts.mode || state.mode, command: opts.command || null,
+        mode: opts.mode || state.mode, command: opts.command || null, done_note: opts.note || undefined,
       }),
     }));
     if (background) {
@@ -2388,7 +2390,15 @@ el.composer.addEventListener("submit", async (e) => {
   if (!text && !files.length) return;
   submitting = true;
   el.send.disabled = true;
-  try { await sendMessage(text, files); } finally {
+  try {
+    // In the desktop app, what a ready-made function can do is done at once, without a model.
+    const quick = !files.length && window.vormirInstant ? await window.vormirInstant(text) : { handled: false };
+    if (quick.handled) {
+      el.input.value = "";
+      autosize();
+      await keepInstant({ text, reply: quick.reply, ms: quick.ms });
+    } else await sendMessage(text, files, { note: quick.note });
+  } finally {
     submitting = false;
     el.send.disabled = attach.pending.some((p) => p.uploading);
   }
@@ -2416,17 +2426,38 @@ window.vormirChats = {
   select: selectChat,
   create: newChat,
   ask: askFromBar,
+  did: keepInstant,
+  warm: (chatId) => api(`/api/chats/${chatId}/warm`, { method: "POST", body: JSON.stringify({ mode: state.mode }) }).catch(() => { /* the message starts it then */ }),
   stop: stopGeneration,
 };
+/* Something the desktop app did by itself (desktop/desk-instant.js), kept in the chat like any exchange. */
+async function keepInstant({ text, reply, ms }) {
+  if (creating) await creating;
+  if (state.chatId === null) await newChat();
+  const chatId = state.chatId;
+  // The answer is plain words and file names, not Markdown.
+  const shown = reply.replace(/([\\`*_[\]<>#|~])/g, "\\$1").replace(/\n/g, "  \n");
+  try {
+    const saved = await api(`/api/chats/${chatId}/instant`, { method: "POST", body: JSON.stringify({ text, reply: shown, ms }) });
+    const chat = state.chats.find((c) => c.id === chatId);
+    if (chat && saved.title) { chat.name = saved.title; renderChatList(); updateTitle(); }
+    if (state.chatId !== chatId) return;
+    appendMessage({ id: saved.user_id, message_type: "user", message_content: text });
+    appendMessage({ id: saved.reply_id, message_type: "stellar", message_content: shown, route_tier: "instant", route_reason: saved.took }, { markdown: true });
+    maybeScroll();
+  } catch (err) {
+    toast(`${reply} (It isn't in this chat: ${err.message})`, { kind: "info", timeout: 6000 });
+  }
+}
 /* A message from the desktop app's bar (vormir-desktops.js): into the running reply, or
    as a new one. What is half-written in this page's own box stays there. */
-async function askFromBar(text) {
+async function askFromBar(text, note = "") {
   if (submitting) return false;
   submitting = true;
   const draft = el.input.value;
   try {
     if (state.turn && state.turn.chatId === state.chatId) return await sendFollowUp(text);
-    return await sendMessage(text, []);
+    return await sendMessage(text, [], { note });
   } finally {
     submitting = false;
     if (draft && el.input.value !== draft) { el.input.value = draft; autosize(); }

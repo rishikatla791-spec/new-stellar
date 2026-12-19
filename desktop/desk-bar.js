@@ -36,7 +36,7 @@ function touches(p, open, width, margin = 0) {
 }
 
 class DeskBar {
-  constructor({ protect, onAsk, onHalt, onResume, onClose, onOpenApp, onLeave }) {
+  constructor({ protect, onAsk, onHalt, onResume, onClose, onOpenApp, onLeave, onWriting = () => {} }) {
     this.protect = protect;
     this.onLeave = onLeave;
     this.win = null;
@@ -64,7 +64,7 @@ class DeskBar {
     on("bar:close", () => onClose());
     on("bar:open-app", () => onOpenApp());
     on("bar:leave", () => this._leave());
-    on("bar:writing", (yes) => { this.writing = yes === true; });
+    on("bar:writing", (yes) => { this.writing = yes === true; if (this.writing) onWriting(); });
     screen.on("display-metrics-changed", () => this._place());
     screen.on("display-removed", () => this._place());
   }

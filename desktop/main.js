@@ -243,14 +243,22 @@ function leaveBar() {
 }
 async function askHelios(text) {
   const before = halts;
+  const busy = connectors.desktop.thinking;      // then it belongs to the reply under way
   connectors.desktop.asked();
   clearTimeout(askTimer);
   await leaveBar();
   if (!connectors.desktop.enabled) return;
+  // What a ready-made function does (desk-instant.js) is over before Helios would have read it.
+  const quick = busy || halts !== before ? { handled: false } : await connectors.instant.handle(text, { from: "bar" });
   if (halts !== before) { connectors.desktop.turn("idle"); return; }
+  if (quick.handled) {
+    turnChanged("done", quick.reply);
+    send("desktop:did", { text, reply: quick.reply, ms: quick.ms });
+    return;
+  }
   keepAwake(true);
   askTimer = setTimeout(() => turnChanged("failed", "Vormir's chat isn't ready. Open Vormir and try again."), ASK_TIMEOUT_MS);
-  send("desktop:ask", text);
+  send("desktop:ask", { text, note: quick.note || "" });
 }
 function turnChanged(phase, text) {
   if (!TURN_PHASES.includes(phase)) return;
@@ -307,6 +315,8 @@ function wireIpc() {
     return state;
   });
   on("desktop:state", () => connectors.desktop.snapshot());
+  on("desktop:instant", (text) => (connectors.desktop.enabled && !connectors.desktop.thinking
+    ? connectors.instant.handle(String(text), { from: "chat" }) : { handled: false }));
   on("desktop:asked", () => connectors.desktop.asked({ thinking: false }));
   on("desktop:turn", (phase, text) => turnChanged(String(phase), String(text || "")));
   on("connectors:state", () => connectors.enabled());
@@ -434,7 +444,7 @@ function watchSource() {
   watch(path.join(ROOT, "templates"), () => "page");       // serve.py turns template caching off
   watch(__dirname, (f) => (/^(main|preload|connectors|hud-preload|bar-preload|desk-[a-z]+)\.js$|^desk-native\.cs$|^desk-[a-z]+\.ps1$|^(overlay|approval|bar|bar-stage|gem|gem-skins|gem-view)\.(html|css|js)$/.test(f) ? "shell"
     : f === "serve.py" ? "server" : null));
-  fs.watch(ROOT, (event, file) => { if (/^(app|service_tools|service_connectors)\.py$/.test(file || "")) mark("server"); });
+  fs.watch(ROOT, (event, file) => { if (/^(app|helios_session|service_tools|service_connectors)\.py$/.test(file || "")) mark("server"); });
 }
 
 async function start() {
@@ -442,10 +452,11 @@ async function start() {
   fs.mkdirSync(dataDir, { recursive: true });
 
   connectors = createConnectors({ getWindow: () => win, send, dataDir: () => dataDir, onStop: (why) => stopDesktop(why), service: callService,
-    bar: { onAsk: askHelios, onHalt: haltDesktop, onClose: () => setDesktop(false), onOpenApp: openVormir,
+    bar: { onAsk: askHelios, onWriting: () => send("desktop:writing"), onHalt: haltDesktop, onClose: () => setDesktop(false), onOpenApp: openVormir,
       onLeave: leaveBar, onResume: () => leaveBar().then(() => connectors.desktop.resume()) } });
   wireIpc();
   createWindow();
+  connectors.reminders.start();
 
   const mcp = await connectors.startServer();
   writeConnection(mcp);

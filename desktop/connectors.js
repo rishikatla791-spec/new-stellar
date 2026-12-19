@@ -8,19 +8,24 @@
    Services  Spotify and npm through their own APIs (desk-quick.js, service_tools.py).
 
    Helios (the AGY CLI, run by app.py for each turn) reaches them through an MCP
-   server on 127.0.0.1 that only answers with this launch's bearer token. A tool
-   whose connector is off is not listed, and is refused if called anyway. */
+   server on 127.0.0.1 that only answers with this launch's bearer token. Every tool
+   is listed, as Helios asks for the list once and stays open between messages; one
+   whose connector is off is refused when called. */
 "use strict";
 
 const http = require("node:http");
 const crypto = require("node:crypto");
+const fs = require("node:fs");
 const path = require("node:path");
-const { WebContentsView, app, shell } = require("electron");
+const { execFile } = require("node:child_process");
+const { WebContentsView, Notification, app, shell } = require("electron");
 const { DeskHelper } = require("./desk-helper");
 const { Hud } = require("./desk-overlay");
 const { DesktopConnector } = require("./desk-connector");
 const { Files } = require("./desk-files");
 const { QuickTools, QUICK_TOOLS } = require("./desk-quick");
+const { Instant } = require("./desk-instant");
+const { Reminders } = require("./desk-reminders");
 
 const MAX_BODY = 1024 * 1024;
 const PAGE_TEXT_LIMIT = 15000;
@@ -294,6 +299,8 @@ const TOOLS = [
   { name: "desktop_clipboard", connector: "desktop", description: "Read the clipboard's text (the user is asked first), or write text to it.",
     inputSchema: obj({ action: { type: "string", enum: ["read", "write"] }, text: { type: "string" } }, ["action"]) },
   ...QUICK_TOOLS,
+  { name: "desktop_instant", connector: "desktop", description: "Do a common thing from one plain sentence, in a fraction of a second: \"remind me in 20 minutes to call Dad\", \"set a timer for 5 minutes\", \"show my reminders\", \"weather in Delhi\", \"play Believer on YouTube\", \"search GitHub for flask\", \"open gmail\", \"open display settings\", \"take a screenshot\", \"put Chrome on the left and Notepad on the right\", \"close Notepad\". Several can be joined with \"and\". It says so when it doesn't know one; then use the other tools.",
+    inputSchema: obj({ request: { type: "string" } }, ["request"]) },
 ];
 
 const text = (value) => [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 1) }];
@@ -340,6 +347,24 @@ function createFiles(dataDir, system) {
     trash: (p) => shell.trashItem(p), search: (args) => system.call("search", args) });
 }
 
+const runProgram = (file, args) => new Promise((resolve, reject) => {
+  execFile(file, args, { windowsHide: true, timeout: 10000 }, (err) => (err ? reject(err) : resolve()));
+});
+
+/** Keep a screenshot where Windows keeps its own; answers the path. */
+async function saveShot(shot) {
+  const dir = path.join(app.getPath("pictures"), "Screenshots");
+  await fs.promises.mkdir(dir, { recursive: true });
+  const at = new Date(), two = (n) => String(n).padStart(2, "0");
+  const name = `Vormir ${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}${two(at.getMinutes())}${two(at.getSeconds())}.${/png/.test(shot.mime) ? "png" : "jpg"}`;
+  await fs.promises.writeFile(path.join(dir, name), Buffer.from(shot.image, "base64"));
+  return path.join(dir, name);
+}
+
+function showReminder({ text: what, late }) {
+  new Notification({ title: late ? "Vormir: you missed this while Vormir was closed" : "Vormir", body: what, urgency: "critical" }).show();
+}
+
 /** service(name, args): has Vormir's server call a connected service (main.js). */
 function createConnectors({ getWindow, send, dataDir, onStop, bar, service }) {
   const browser = new BrowserConnector({
@@ -356,6 +381,8 @@ function createConnectors({ getWindow, send, dataDir, onStop, bar, service }) {
   const quick = new QuickTools({ desktop, system, office, service, files: createFiles(dataDir, system),
     open: (p) => shell.openPath(p), openLink: (url) => shell.openExternal(url) });
   desktop.quick = quick;
+  const reminders = new Reminders({ file: () => path.join(dataDir(), "reminders.json"), show: showReminder });
+  const instant = new Instant({ desktop, quick, reminders, region: app.getLocaleCountryCode(), save: saveShot, run: runProgram });
   const enabled = () => ({ browser: true, services: true, desktop: desktop.enabled });
 
   async function call(name, args) {
@@ -403,6 +430,11 @@ function createConnectors({ getWindow, send, dataDir, onStop, bar, service }) {
         const extra = r.extra ? "\nThe box ALSO holds text that was there before, so the whole of it would be sent. Set the box to exactly this message with desktop_act set_value and read it again before sending." : "";
         return text(`${head}${extra}\n${r.read ? readText(r.read) : r.readError}`);
       }
+      case "desktop_instant": {
+        const r = await instant.handle(String(args.request || ""), { from: "bar" });
+        if (!r.handled) throw new Error(r.note || "That isn't one of the instant ones. Use the other tools.");
+        return text(r.reply);
+      }
       default: return text(await quick.call(name, args));
     }
   }
@@ -417,10 +449,7 @@ function createConnectors({ getWindow, send, dataDir, onStop, bar, service }) {
         return ok({ protocolVersion: typeof params.protocolVersion === "string" ? params.protocolVersion : "2025-06-18",
           capabilities: { tools: { listChanged: false } }, serverInfo: { name: "vormir", version: "0.2.0" } });
       case "ping": return ok({});
-      case "tools/list": {
-        const on = enabled();
-        return ok({ tools: TOOLS.filter((t) => on[t.connector]).map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
-      }
+      case "tools/list": return ok({ tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
       case "tools/call":
         try { return ok({ content: await call(String(params.name || ""), params.arguments || {}) }); }
         catch (err) { return ok({ content: text(String((err && err.message) || err)), isError: true }); }
@@ -456,7 +485,7 @@ function createConnectors({ getWindow, send, dataDir, onStop, bar, service }) {
     });
   }
 
-  return { browser, desktop, helper, system, office, hud, enabled, startServer, normaliseUrl };
+  return { browser, desktop, instant, reminders, helper, system, office, hud, enabled, startServer, normaliseUrl };
 }
 
 module.exports = { createConnectors, normaliseUrl, TOOLS };

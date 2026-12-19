@@ -86,15 +86,35 @@
     if (enabled) desk.desktop.asked().catch(() => {});
   }, { capture: true });
 
-  desk.desktop.onAsk(async (text) => {
+  desk.desktop.onAsk(async ({ text, note }) => {
     stopEarly = false;
     report("thinking");
-    const sent = await window.vormirChats.ask(String(text)).catch(() => false);
+    const sent = await window.vormirChats.ask(String(text), String(note || "")).catch(() => false);
     if (!sent) report("failed", "That wasn't sent. Open Vormir and try again.");
   });
   desk.desktop.onHalt(() => {
     if (watched) window.vormirChats.stop(); else stopEarly = true;
   });
+
+  /* --- at once, without Helios (desktop/desk-instant.js) ------------------------------ */
+  // Done from the bar: the chat keeps it.
+  desk.desktop.onDid((did) => window.vormirChats.did(did));
+  // From Vormir's own box (main.js asks before it sends): does the app know how to do this itself?
+  window.vormirInstant = (text) => (enabled ? desk.desktop.instant(text).catch(() => ({ handled: false })) : { handled: false });
+
+  /* --- Helios ready before the message ------------------------------------------------ */
+  // Starting it takes about 15 seconds: do that while the user reads or types (helios_session.py).
+  const WARM_AFTER_MS = 1200, WARM_AGAIN_MS = 5 * 60 * 1000;
+  let warmTimer = null, warmed = { chat: null, at: 0 };
+  function warm() {
+    const chat = window.vormirChats.current();
+    if (!chat || (warmed.chat === chat && Date.now() - warmed.at < WARM_AGAIN_MS)) return;
+    warmed = { chat, at: Date.now() };
+    window.vormirChats.warm(chat);
+  }
+  document.addEventListener("vormir:chat", () => { clearTimeout(warmTimer); warmTimer = setTimeout(warm, WARM_AFTER_MS); });
+  input.addEventListener("input", warm);
+  desk.desktop.onWriting(warm);
 
   report("idle");
 })();

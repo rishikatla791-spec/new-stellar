@@ -18193,7 +18193,8 @@ AGY_CONNECTOR_NOTE = (
     "spotify, npm, desktop_system (volume, brightness, Wi-Fi, Bluetooth, theme, battery, "
     "processes), desktop_media (what is playing), desktop_find_file, desktop_files, "
     "desktop_open_file, desktop_office (a whole PowerPoint, Excel or Word file in one "
-    "call), desktop_docker, whatsapp_chat. Never open Settings, File Explorer "
+    "call), desktop_docker, whatsapp_chat, desktop_instant (reminders, timers, weather, web "
+    "searches, sites, settings pages, arranging windows). Never open Settings, File Explorer "
     "or an app's window for something these can do. 2: the window's parts, with "
     "desktop_open_app, desktop_read and desktop_act, and keyboard shortcuts you are sure "
     "of. 3: desktop_screenshot, only when the parts can't show what you need. "
@@ -21286,10 +21287,12 @@ def save_instant(chat_id: int):
     database, text, reply = get_db(), text.strip()[:4000], reply.strip()[:8000]
     asked_id = _insert_message(database, chat_id, "user", text)
     reply_id = _insert_message(database, chat_id, "stellar", reply)
-    database.execute("UPDATE messages SET route_tier = ? WHERE id = ?", (INSTANT_TIER, reply_id))
+    ms = body.get("ms")
+    took = f"{max(ms, 10) / 1000:.2f} s" if isinstance(ms, (int, float)) and 0 <= ms < 1e6 else None
+    database.execute("UPDATE messages SET route_tier = ?, route_reason = ? WHERE id = ?", (INSTANT_TIER, took, reply_id))
     title = _touch_chat(database, chat_id, text)
     database.commit()
-    return jsonify(user_id=asked_id, reply_id=reply_id, title=title)
+    return jsonify(user_id=asked_id, reply_id=reply_id, title=title, took=took)
 
 
 @chat_bp.post("/chats/<int:chat_id>/query")
