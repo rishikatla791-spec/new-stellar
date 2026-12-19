@@ -357,8 +357,8 @@ function createFiles(dataDir, system) {
     trash: (p) => shell.trashItem(p), search: (args) => system.call("search", args) });
 }
 
-const runProgram = (file, args) => new Promise((resolve, reject) => {
-  execFile(file, args, { windowsHide: true, timeout: 10000 }, (err) => (err ? reject(err) : resolve()));
+const runProgram = (file, args, { timeout = 10000 } = {}) => new Promise((resolve, reject) => {
+  execFile(file, args, { windowsHide: true, timeout, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => (err ? reject(err.code === "ENOENT" ? err : Object.assign(err, { stdout })) : resolve(stdout)));
 });
 
 /** Keep a screenshot where Windows keeps its own; answers the path. */
@@ -392,7 +392,7 @@ function createConnectors({ getWindow, send, dataDir, onStop, bar, service }) {
     open: (p) => shell.openPath(p), openLink: (url) => shell.openExternal(url) });
   desktop.quick = quick;
   const reminders = new Reminders({ file: () => path.join(dataDir(), "reminders.json"), show: showReminder });
-  const instant = new Instant({ desktop, quick, reminders, region: app.getLocaleCountryCode(), save: saveShot, run: runProgram });
+  const instant = new Instant({ desktop, quick, reminders, region: app.getLocaleCountryCode(), save: saveShot, run: runProgram, notify: (what) => showReminder({ text: what }) });
   const enabled = () => ({ browser: true, services: true, desktop: desktop.enabled });
 
   async function call(name, args) {

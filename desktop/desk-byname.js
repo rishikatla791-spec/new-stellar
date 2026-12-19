@@ -69,7 +69,8 @@ class ByName {
     if (!tidy(name)) throw new Error("Give name: what the button, link or item is called.");
     const how = ["click", "double_click", "right_click"].includes(action) ? action : "click";
     const { part, read } = await this._find(app, (parts) => pressable(parts, { name, role }), limit(wait, WAIT_MS));
-    await this.desktop.act({ element_id: part.id, action: how });
+    // acted: it was found and pressed, so whatever went wrong came after that.
+    try { await this.desktop.act({ element_id: part.id, action: how }); } catch (err) { err.acted = true; throw err; }
     return { pressed: part.name, role: part.role, app: read.window.appName };
   }
 

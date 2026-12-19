@@ -11,6 +11,7 @@
 
 const { parse, findWindows } = require("./desk-phrases");
 const { SITES } = require("./desk-names");
+const { MORE, SENDS } = require("./desk-instant-more");
 
 const PLAN_MS = 2500;
 const OPEN_SHOWN_MS = 900;             // how long the last "open" waits to say the window is there
@@ -36,9 +37,10 @@ const top = (lines) => { const all = lines.split("\n"); return all.length > TOP 
 
 class Instant {
   /** desktop, quick, reminders: the connector, its direct tools and desk-reminders.js; region: the PC's country;
-      save(shot) keeps a screenshot and answers its path; run(file, args) starts a Windows program. */
-  constructor({ desktop, quick, reminders, region = "", save, run, fetch: get = fetch, now = () => new Date() }) {
-    Object.assign(this, { desktop, quick, reminders, region, save, run, get, now, last: Promise.resolve(), running: 0 });
+      save(shot) keeps a screenshot and answers its path; run(file, args, { timeout }) runs a program
+      and answers what it wrote; notify(text) tells the user something later. */
+  constructor({ desktop, quick, reminders, region = "", save, run, notify = () => {}, fetch: get = fetch, now = () => new Date() }) {
+    Object.assign(this, { desktop, quick, reminders, region, save, run, notify, get, now, last: Promise.resolve(), running: 0 });
   }
 
   /** The steps a request means, or null. Apps and windows are looked up only when it needs them. */
@@ -70,7 +72,7 @@ class Instant {
       try { done.push(await this.DO[step.do].call(this, step, { last: i === steps.length - 1, before: steps.slice(0, i).reverse().find((s) => s.opens) })); } catch (err) {
         const why = String((err && err.message) || err);
         // After something was sent, or may have been, Helios must not get the request: it could send it again.
-        const sent = err.sent || steps.slice(0, i).some((s) => s.do === "whatsapp" && s.text);
+        const sent = err.sent || steps.slice(0, i).some((s) => (s.do === "whatsapp" && s.text) || (s.do === "press" && SENDS.test(s.name)));
         const ended = STOPPED.test(why) ? "Stopped." : PLAIN.test(why) || sent ? why : null;
         if (!ended) return { handled: false, note: `${done.length ? `Already done: ${done.join(" ")} ` : ""}This part didn't work (${step.do}): ${why}` };
         done.push(ended);
@@ -149,7 +151,7 @@ Instant.prototype.DO = {
 
   info({ about }) {
     return this.quick._step("system", "Check this PC", async () => {
-      const all = await this.quick._sys("info");
+      const all = await this.quick._sys("info", about ? { want: about } : {});
       if (!about) return ["battery", "memory", "disks", "internet", "volume", "brightness"].filter((k) => all[k]).map((k) => `${title(k)}: ${[].concat(all[k]).join("; ")}`).join("\n");
       if (!all[about]) throw new Error(about === "brightness" ? "This display doesn't say its brightness." : `Windows doesn't say the ${about}.`);
       return `${title(about === "disks" ? "disk space" : about)}: ${[].concat(all[about]).join("; ")}.`;
@@ -259,5 +261,6 @@ Instant.prototype.DO = {
   async key({ keys }, { before }) { const win = await this._ready(before); await this.desktop.key({ keys }); return `Pressed ${keys.split("+").map(title).join("+")} in ${win.appName || "the window in front"}.`; },
   async scroll({ direction, amount }, { before }) { await this._ready(before); await this.desktop.scroll({ direction, amount }); return `Scrolled ${direction}.`; },
 };
+Object.assign(Instant.prototype.DO, MORE);
 
 module.exports = { Instant };

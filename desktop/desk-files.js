@@ -23,6 +23,7 @@ const MAX_WRITE = 2 * 1024 * 1024;
 const MAX_LIST = 300;
 const WALK_MS = 2500;
 const WALK_DEPTH = 7;
+const FOLDER_DEPTH = 4;
 const DEFAULT_FOUND = 25;
 
 const SECRET_DIRS = new Set([".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".gemini", ".vormir", ".claude", ".codex", ".config", ".password-store", "appdata"]);
@@ -295,6 +296,28 @@ class Files {
       await this._walk(folder ? [root] : this._userFolders(), q, found);
     }
     return { via, files: [...found.values()].sort((a, b) => b.modified - a.modified).slice(0, q.limit) };
+  }
+
+  /** Every folder with exactly this name among the user's own, the nearest ones only: [path]. */
+  async foldersNamed(name) {
+    const want = String(name).trim().toLowerCase(), until = Date.now() + WALK_MS;
+    let level = [this.places.home, ...this._userFolders()];
+    const seen = new Set(), hits = [];
+    for (let depth = 0; depth < FOLDER_DEPTH && level.length && !hits.length; depth += 1) {
+      const next = [];
+      for (const dir of level) {
+        if (seen.has(dir.toLowerCase())) continue;
+        seen.add(dir.toLowerCase());
+        if (Date.now() > until) throw new Error("There are too many folders to look through quickly.");
+        for (const e of await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+          const p = path.win32.join(dir, e.name);
+          if (!e.isDirectory() || SKIP_DIRS.has(e.name.toLowerCase()) || this._secret(p)) continue;
+          if (e.name.toLowerCase() === want) hits.push(p); else next.push(p);
+        }
+      }
+      level = next;
+    }
+    return [...new Set(hits)];
   }
 
   _userFolders() {

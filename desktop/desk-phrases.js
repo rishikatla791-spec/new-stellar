@@ -7,10 +7,11 @@
      apps     names of the installed apps       windows  [{ handle, app, appName, title, front }], open ones
      region   the PC's country, like "IN"       front    may the request act on the window in front?
 
-   The tables of sites, settings pages, folders and shortcuts are in desk-names.js. */
+   More rules are in desk-phrases-more.js. The tables of sites, settings pages, folders and shortcuts are in desk-names.js. */
 "use strict";
 
 const { SITES, SITE_NAMES, SETTINGS, PLACES, APPS, BROWSERS, BROWSER_KEYS, KEYS, KEY_NAMES, FILE_TYPES } = require("./desk-names");
+const { moreRules } = require("./desk-phrases-more");
 
 const MAX_REQUEST = 400;
 const MAX_STEPS = 8;
@@ -321,7 +322,10 @@ const KEYBOARD = [
   (b) => { const m = /^scroll (up|down)( a lot| more)?$/.exec(b); return m ? { do: "scroll", direction: m[1], amount: m[2] ? 15 : 6, front: true } : null; },
 ];
 
-const RULES = [...SOUND, ...ASKING, ...MUSIC, ...WEB, ...MESSAGES, ...REMINDERS, ...FILES, ...WINDOWS, ...OPENING, ...KEYBOARD];
+const RULES = [...SOUND, ...ASKING, ...MUSIC, ...WEB, ...MESSAGES, ...REMINDERS, ...FILES, ...WINDOWS, ...OPENING, ...KEYBOARD,
+  ...moreRules({ exactText, unquote, findApp, findWindows, moment, WHEN, CONDITION, VERB, POINTS, DAY })];
+// These look for their part by its name, in whatever the step before brought up.
+const BY_NAME = new Set(["press", "fill", "check"]);
 
 const LEAD = /^(?:(?:hey |hi |ok |okay )?(?:vormir|helios)[,:! ]+|(?:please|pls|plz|kindly|just|now|can you|could you|would you|will you|i want you to|i want to|let's)[, ]+)/i;
 const TAIL = /(?:[, ]+(?:please|pls|plz|for me|right now|now|thanks|thank you))*[.!? ]*$/i;
@@ -364,6 +368,8 @@ function sequence(said, ctx, verb = "", depth = 0) {
 function knownFront(steps, front) {
   return steps.reduce((known, s) => {
     if (s.do === "open_app" || (s.do === "window" && (s.action === "focus" || (s.front && s.action === "maximize"))) || (s.do === "whatsapp" && s.opens) || s.do === "snap") return true;
+    // What a press opens may take the focus.
+    if (s.do === "press") return false;
     // A page or folder is still loading, and a closed or minimised window leaves another in front.
     return s.opens || ["window", "show_desktop", "play", "search", "mail_draft", "whatsapp", "lock", "open_folder", "find_file"].includes(s.do) ? false : known;
   }, front);
@@ -379,10 +385,12 @@ function joined(steps, front) {
       if (last.do === "open_url" && last.site) { out = [...out.slice(0, -1), { ...step, site: last.site }]; continue; }
       if (!(last.do === "open_app" && A_BROWSER.test(last.name))) return null;
       out = [...out.slice(0, -1), step];
+    } else if (step.do === "key" && step.keys === "enter" && last && last.do === "fill") {
+      out = [...out.slice(0, -1), { ...last, submit: true }];
     } else if (step.do === "play" && !step.on && last && /^(?:spotify|youtube)$/i.test(last.name || "")) {
       out = [...out.slice(0, -1), { ...step, on: low(last.name) }];
     } else {
-      if (step.front && !knownFront(out, front)) return null;
+      if (step.front && !knownFront(BY_NAME.has(step.do) ? out.filter((s) => s.do !== "press") : out, front)) return null;
       out = [...out, step];
     }
   }
@@ -394,6 +402,9 @@ function parse(text, ctx = {}) {
   if (!said || said.length > MAX_REQUEST || /[\r\n]/.test(said)) return null;
   said = said.replace(/[ \t\u00a0]+/g, " ");
   while (LEAD.test(said)) said = said.replace(LEAD, "");
+  // After "note:" every word is the note.
+  const note = /^(?:(?:take|make|add|save|write)(?: a)? )?note ?: ?(.+)$/i.exec(said);
+  if (note) return [{ do: "note", text: note[1] }];
   const steps = sequence(said, ctx);
   return steps && joined(steps, ctx.front === true);
 }
