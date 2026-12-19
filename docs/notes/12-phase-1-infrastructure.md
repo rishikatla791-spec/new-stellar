@@ -34,7 +34,7 @@ files under 500 KB into SQLite: no binaries, no history, no rollback.
   container's PID 1 is a small boot script (`PROJECT_BOOT`) that runs `start.sh` in its own
   session, then idles. So starting the container is all it takes to bring the server back.
 - **Restart policy `unless-stopped`.** Docker restarts running apps after a daemon or host
-  restart; an app Stellar stopped on purpose (sleep, or the user) stays stopped.
+  restart; an app Vormir stopped on purpose (sleep, or the user) stays stopped.
 - **The 90-hour lifecycle.** Visits through the proxy are recorded in Redis (at most every
   30 s per app per worker, so a page with forty assets is not forty writes). The reaper
   copies the time into `last_active_at` and puts a project to sleep after 90 hours with
@@ -108,7 +108,7 @@ removes container, files and history, and retires the address so nobody else can
 
 ## Upgrading the live server
 
-`git pull` and restart Stellar. The schema upgrades itself (version 16: three columns on
+`git pull` and restart Vormir. The schema upgrades itself (version 16: three columns on
 `messages`, three on `repo_history`, a new `project_jobs` table). Existing app containers
 keep running as they are; each is replaced by the new kind (boot script, restart policy)
 the next time it is restarted, woken or redeployed. Their files are kept.

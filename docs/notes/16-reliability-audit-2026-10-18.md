@@ -2,7 +2,7 @@
 
 ## Scope and baseline
 
-This contribution is based on `rishikatla791-spec/new-stellar` at
+This contribution is based on `rishikatla791-spec/vormir` at
 `328c0cf`. The existing checkout contained substantial uncommitted work;
 it was preserved, and these fixes were made on `codex/reliability-audit`
 in a separate managed checkout. Nothing has been merged or deployed by
@@ -65,7 +65,7 @@ Useful commands from the repository root, with a disposable Redis configured:
 ```sh
 python tests/test_reliability.py
 node tests/frontend_reliability.cjs
-STELLAR_REQUIRE_DOCKER=1 python smoke_test.py
+VORMIR_REQUIRE_DOCKER=1 python smoke_test.py
 cd genui
 npm ci
 npm audit --audit-level=high
@@ -87,7 +87,7 @@ as the same Flask application as the child deployment.
 The child `https://new-stellar.stellarai.site/`, including `/healthz`,
 `/readyz` and `/auth/register`, returned HTTP 503 with:
 
-> Application 'new-stellar' is stopped or unavailable. Start it in Repo Control.
+> Application 'vormir' is stopped or unavailable. Start it in Repo Control.
 
 This response is from the parent deployment router, before the child login
 page is available. An account email does not provide server access or fix
@@ -95,7 +95,7 @@ that state. No production login, restart or deployment was performed.
 
 Operator recovery steps:
 
-1. Open the parent Stellar instance's Repo Control and locate `new-stellar`.
+1. Open the parent Vormir instance's Repo Control and locate `vormir`.
 2. Inspect container state and logs. Restart the deployment if stopped;
    inspect the application's startup command if the container starts but
    its HTTP server does not. Restarting a container alone may not launch

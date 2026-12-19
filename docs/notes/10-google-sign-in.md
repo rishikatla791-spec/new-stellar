@@ -6,13 +6,13 @@ appears only when the Firebase settings are in `keys.env`.
 ## Who does what
 
 ```
-browser                         Google / Firebase                Stellar server
+browser                         Google / Firebase                Vormir server
 -------                         -----------------                --------------
 click the button  ───────────▶  account picker popup
                   ◀───────────  ID token (a JWT Google signed)
 POST /auth/google {id_token} ─────────────────────────────────▶  check signature,
                                                                  audience, issuer
-                  ◀─────────────────────────────────────────────  Stellar session cookie
+                  ◀─────────────────────────────────────────────  Vormir session cookie
 ```
 
 The **ID token** is a JWT: three base64 parts, header.claims.signature.
@@ -20,7 +20,7 @@ The claims say who this is (`email`, `email_verified`, `name`), how they
 signed in (`firebase.sign_in_provider`), and for which project (`aud`,
 `iss`). Google signs it with a private key and publishes the matching
 public keys. `google.oauth2.id_token.verify_firebase_token` downloads those
-and checks the signature, the expiry and the audience. Stellar adds a check
+and checks the signature, the expiry and the audience. Vormir adds a check
 on the issuer.
 
 This is why the server needs **no Google secret**. It only needs to know
@@ -28,9 +28,9 @@ which project to expect tokens for. Everything the browser needs (apiKey,
 authDomain, projectId, appId) is public by design. Google's docs say
 outright that the web apiKey is not a secret.
 
-After the check, the token is discarded and Stellar's own session cookie
+After the check, the token is discarded and Vormir's own session cookie
 takes over, exactly as after a password login. The page also signs out of
-Firebase, so logging out of Stellar leaves nothing behind.
+Firebase, so logging out of Vormir leaves nothing behind.
 
 ## The decisions
 

@@ -1,4 +1,4 @@
-# Stellar (N1kky) vs new-stellar: a deep comparison, and the plan to pass it
+# Stellar (N1kky) vs vormir: a deep comparison, and the plan to pass it
 
 Written 2026-10-07. Compared from a fresh read-only clone of `github.com/N1kky-wed/Stellar`
 (HEAD `8472ce3`, last push 2026-07-31) and this repo at `832b3b5`. File and line references:
@@ -6,7 +6,7 @@ theirs are in the reference repo, ours in this one.
 
 ## 1. At a glance
 
-|                     | Stellar (N1kky)                                   | new-stellar (ours)                                   |
+|                     | Stellar (N1kky)                                   | vormir (ours)                                   |
 |---------------------|---------------------------------------------------|------------------------------------------------------|
 | Size                | ~29k lines Python; `app.py` 8,561; `main.js` 7,733; `main.css` 6,333 | `app.py` 10,807; `main.js` 2,572; smoke suite 3,947 |
 | History             | 774 commits, Jan–Jul 2026, most of June written by its own agents | 83 commits, Sep–Oct 2026, built phase by phase      |
@@ -14,13 +14,13 @@ theirs are in the reference repo, ours in this one.
 | Tests               | 30 pytest files, 411 tests, mocked Docker/Redis   | one script, ~547 checks, real Redis + Docker, CI    |
 | Users               | Google sign-in only, waitlist                      | password + Google, approval, admin                   |
 
-**One-line verdict.** Stellar has *more features* (about 15 that we lack). new-stellar has the
+**One-line verdict.** Stellar has *more features* (about 15 that we lack). vormir has the
 *better foundation*: security, correctness, resilience and isolation are clearly ahead. Getting
 to "Stellar or better" means adding its features onto our base, not copying its base.
 
 ## 2. Tech stack
 
-| Layer          | Stellar                                                         | new-stellar                                               | Better |
+| Layer          | Stellar                                                         | vormir                                               | Better |
 |----------------|-----------------------------------------------------------------|-----------------------------------------------------------|--------|
 | Web            | Flask 3.1, Flask-Session (sessions in Redis db1)                | Flask 3.1, signed-cookie sessions with epoch revoke       | tie |
 | Server         | Gunicorn gthread 4×25, unix socket, nginx                       | same                                                      | tie |
@@ -38,7 +38,7 @@ to "Stellar or better" means adding its features onto our base, not copying its 
 **Both** use the same two-step reply: register a query, then open an SSE stream that a
 background thread feeds through Redis, so a dropped connection resumes.
 
-| Concern               | Stellar                                                     | new-stellar |
+| Concern               | Stellar                                                     | vormir |
 |-----------------------|-------------------------------------------------------------|-------------|
 | Stream transport      | Redis list history + pub/sub push (low latency)             | Redis list, polled every 50 ms (simpler; costs a thread per stream) |
 | Resume                | replay history then subscribe                               | `Last-Event-ID` resume, orphan salvage after 75 s, one-time finalise |
@@ -51,7 +51,7 @@ background thread feeds through Redis, so a dropped connection resumes.
 
 ## 4. Models and keys
 
-| | Stellar | new-stellar |
+| | Stellar | vormir |
 |---|---|---|
 | Provider | Gemini only (orchestrator also drives an external CLI) | Gemini only |
 | Personas | 4 (Obsidian, Crimson, Lunarity, Emerald) mapped to models, tools gated by model | one Stellar, model picker in Settings and the composer |
@@ -62,7 +62,7 @@ background thread feeds through Redis, so a dropped connection resumes.
 
 ## 5. Tools, side by side
 
-| Capability | Stellar tool | new-stellar tool | Gap |
+| Capability | Stellar tool | vormir tool | Gap |
 |---|---|---|---|
 | Web search | `web_search` (Tavily search + extract + crawl + map, image URL checks) | `web_search` (Tavily search) + `fetch_url` (SSRF-safe reader) | theirs has crawl/map/extract |
 | Run code | `lab_execute` (persistent root container, no limits) | `lab_execute` (persistent, capped, dropped caps, quota) | ours safer |
@@ -84,11 +84,11 @@ background thread feeds through Redis, so a dropped connection resumes.
 | Time | – | `get_current_time` | ours |
 | Chess | – | `chess_play`, `chess_move` (engine, clock, grading) | ours |
 
-Count: Stellar 16 model tools + run_code + visualize; new-stellar 17 model tools.
+Count: Stellar 16 model tools + run_code + visualize; vormir 17 model tools.
 
 ## 6. Features outside the chat
 
-| Feature | Stellar | new-stellar |
+| Feature | Stellar | vormir |
 |---|---|---|
 | Sign-in | Google (Firebase) only; first user becomes admin | password + Google; admin only by config or CLI |
 | Admin | approve/revoke, key dashboard (live SSE), **impersonate any user**, orchestrator hub | approve/revoke/verify/delete, end sessions, key health, audit log |
@@ -105,7 +105,7 @@ Count: Stellar 16 model tools + run_code + visualize; new-stellar 17 model tools
 
 ## 7. Security and reliability (where we are clearly ahead)
 
-| | Stellar | new-stellar |
+| | Stellar | vormir |
 |---|---|---|
 | CSRF | **none** on any POST, including admin and impersonate | Origin + Sec-Fetch-Site + token on every non-GET |
 | CSP | none site-wide | strict `script-src 'self'` on the app; sandbox CSP on files and widgets |

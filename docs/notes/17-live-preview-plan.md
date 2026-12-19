@@ -12,8 +12,8 @@
    dependency is unavailable.
 3. Proxy streaming HTTP and WebSocket traffic with bounded concurrency,
    body size, connection and idle timeouts. Strip gateway credentials and
-   hop-by-hop headers. Never forward the Stellar login cookie. Set framing
-   policy to the exact configured Stellar origin.
+   hop-by-hop headers. Never forward the Vormir login cookie. Set framing
+   policy to the exact configured Vormir origin.
 4. Add a responsive preview pane beside chat with project selection, reload,
    external-open and close controls. Display launch/configuration errors;
    discard stale asynchronous launches. Opening a preview never wakes or
@@ -57,7 +57,7 @@ of defects; the final report must state exactly what was exercised.
 - Real Chromium fixtures pass for desktop/mobile interaction, deliberate
   assertion failure, console failure, HTTP failure, blocked external fetch,
   external HTTPS redirect and metadata-IP redirect, followed by leak checks.
-- The actual Stellar page passes desktop/mobile preview controls, separate
+- The actual Vormir page passes desktop/mobile preview controls, separate
   tabs with no opener, evidence rendering, gateway errors and stale launch
   cancellation. Screenshots are generated for inspection and uploaded by CI.
 - A combined HTTPS test uses the actual Flask API, real Redis, gateway and

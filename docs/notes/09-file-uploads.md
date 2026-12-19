@@ -37,7 +37,7 @@ The model sees them, and so does the sandbox.
 Gemini has a Files API: upload once, then refer to the file by a handle.
 N1kky's Stellar uses it. Two properties make it awkward here:
 
-- a file belongs to **the API key that uploaded it**. Stellar rotates
+- a file belongs to **the API key that uploaded it**. Vormir rotates
   across a pool of keys when one hits its quota, so every key switch
   means uploading the file again. N1kky's code re-uploads on rotation.
 - it **expires after 48 hours**, so returning to a chat from last week means
@@ -68,8 +68,8 @@ sandbox copy.
 
 ## Serving files back safely
 
-A user's upload is served from Stellar's own domain, so an uploaded
-`page.html` containing `<script>` would run *as Stellar* if it were served
+A user's upload is served from Vormir's own domain, so an uploaded
+`page.html` containing `<script>` would run *as Vormir* if it were served
 as a page. It could read the chat or make requests with your session.
 So:
 

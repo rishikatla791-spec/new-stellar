@@ -1,13 +1,13 @@
 # Reach and beyond (Phases E and F)
 
-Built 2026-10-08. Rishi asked to make new-stellar match and beat main Stellar; for this round
+Built 2026-10-08. Rishi asked to make vormir match and beat main Stellar; for this round
 he chose **Reach + beyond** only, with all server code kept in `app.py`. Every phase was tested
 in `smoke_test.py` and checked on new-stellar.stellarai.site with free calls only. No new
 Python dependency anywhere.
 
-| Phase | What | Main Stellar | new-stellar now |
+| Phase | What | Main Stellar | vormir now |
 |---|---|---|---|
-| E1 | Install + notifications | PWA, VAPID push via a library | PWA (manifest, maskable icons), Web Push built on the standards (VAPID RFC 8292, aes128gcm RFC 8291) with `cryptography`; endpoints limited to real push services; quiet when a Stellar window is in front |
+| E1 | Install + notifications | PWA, VAPID push via a library | PWA (manifest, maskable icons), Web Push built on the standards (VAPID RFC 8292, aes128gcm RFC 8291) with `cryptography`; endpoints limited to real push services; quiet when a Vormir window is in front |
 | E2 | Multi-device sync | SSE user events (one held connection per tab) | a Redis change counter per user, read every 3 s by visible tabs: no thread held, changes in ~3 s, interface state included |
 | E3 | Bring your own key | Fernet-encrypted per-user key | the same, plus a free validity check before saving, last-4 hint only, used first for that user's turns and tools |
 | F1 | Backup provider | none (a diagnostic report when every key fails) | OpenRouter's free tool-capable models answer a turn Gemini cannot; same prompt, history and tools; key rotation, model fallback; free models only |
@@ -24,7 +24,7 @@ Python dependency anywhere.
 - **E2.** `_bump_sync(user)` runs on every message saved, chat made/renamed/deleted, reply
   start/end, interface state/event/update. `GET /api/sync` → `{v}`. The page refetches the chat
   list, the open chat and interface states when it moves, and once more 2 s later.
-- **E3.** `users.gemini_key_enc` (Fernet, key in `STELLAR_ENCRYPTION_KEY` or `encryption.key`),
+- **E3.** `users.gemini_key_enc` (Fernet, key in `VORMIR_ENCRYPTION_KEY` or `encryption.key`),
   `gemini_key_hint`. `gemini_keys()` puts the user's key first inside their turn; the model
   listing and the admin key board stay on `shared_gemini_keys()`.
 - **F1.** `_openrouter_turn` runs when a turn produced nothing and the error is quota,

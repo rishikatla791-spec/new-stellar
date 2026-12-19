@@ -52,7 +52,7 @@ because the password is not how you prove who you are. Instead:
 
 1. You run `ssh anything@host -p 2222`.
 2. The gateway prints a one-time code and a link.
-3. You open the link while logged in to Stellar and press Approve.
+3. You open the link while logged in to Vormir and press Approve.
 4. The gateway attaches your SSH session to a shell in the sandbox of your
    most recent chat.
 
@@ -81,7 +81,7 @@ than one of something.
   code can be decided once; and Deny works.
 - **Codes were four hex characters**, 65,536 possibilities. Now eight.
 - **The gateway listened on every network interface** by default. Now
-  loopback, unless `STELLAR_SSH_HOST` says otherwise.
+  loopback, unless `VORMIR_SSH_HOST` says otherwise.
 - **Characters came out garbled in the browser.** `atob()` produces one
   character per byte, so every multi-byte character was mangled. The
   bytes are now handed to xterm as bytes.

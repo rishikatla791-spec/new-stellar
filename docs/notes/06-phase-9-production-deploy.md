@@ -1,6 +1,6 @@
 # Phase 9: Production Deployment & Dynamic App Hosting (repo_control)
 
-Phase 9 turns Stellar into a production-grade platform that can both handle
+Phase 9 turns Vormir into a production-grade platform that can both handle
 live, multi-user web traffic securely and allow the AI to provision, manage,
 and host running web applications on dedicated subdomains.
 
@@ -26,14 +26,14 @@ ignore:
   - proxy_buffering off; (Instant SSE delivery)
   - WebSocket / Upgrade headers
             │
-            ▼  (UNIX Socket: stellar.sock)
+            ▼  (UNIX Socket: vormir.sock)
   Gunicorn Application Server
   - Worker class: gthread
   - 4 workers x 25 threads (100 concurrent slots)
   - 3600s timeout for long generations
             │
             ▼
-  Stellar Flask App (app.py)
+  Vormir Flask App (app.py)
   - intercept_subdomains() detects subdomain requests
   - If main domain -> Serves chat UI, auth, and API
   - If subdomain -> Proxies directly to the deployed Docker container
@@ -46,10 +46,10 @@ ignore:
 
 ## 2. Server Configuration Files
 
-- `deploy/nginx_stellar.conf`: Configures Nginx with wildcard domain support
+- `deploy/nginx_vormir.conf`: Configures Nginx with wildcard domain support
   (`*.example.com`), routes root requests to the Gunicorn UNIX socket,
   and disables proxy buffering (`proxy_buffering off;`).
-- `deploy/gunicorn_stellar.service`: Systemd service running Gunicorn with 4
+- `deploy/gunicorn_vormir.service`: Systemd service running Gunicorn with 4
   workers and 25 threads per worker, 3600-second timeouts, and automatic restart.
 - `deploy/deploy_guide.md`: Administrator setup instructions for wildcard DNS,
   Certbot SSL generation, and systemd service management.
@@ -77,7 +77,7 @@ isolated web applications.
 
 ## 4. Security & Isolation
 
-- **Cookie Sandboxing:** `intercept_subdomains()` strips primary Stellar session
+- **Cookie Sandboxing:** `intercept_subdomains()` strips primary Vormir session
   cookies (`session` and `stellar_session_main`) before forwarding requests to
   the guest container. This guarantees guest web apps cannot hijack user sessions.
 - **Resource Limits:** Deployed containers run on isolated per-user bridge

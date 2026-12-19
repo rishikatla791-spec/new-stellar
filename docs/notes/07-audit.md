@@ -106,7 +106,7 @@ against the starting line-up, so a promoted pawn read as captured while the
 extra queen was clamped away: the tray showed a pawn nobody took and the
 balance was out by nine. Captures are now counted from the move history.
 
-**Stellar could not lose on time.** Its clock was charged but never
+**Vormir could not lose on time.** Its clock was charged but never
 checked, so it played on from a displayed zero while the user's flag still
 forfeited normally. Either side can now flag.
 
@@ -154,9 +154,9 @@ now:
   claim itself stricter (renewed and released only by its owner, in one
   atomic step) and added four-worker checks in deploy/four_worker_test.sh.
 - **Guest apps share a domain with the app - partly addressed, still open.**
-  Stellar's own forms and API now require a CSRF token, a deployed app's
+  Vormir's own forms and API now require a CSRF token, a deployed app's
   cookies are stripped of any Domain attribute so it cannot set one for the
-  main site, the production cookie is `__Host-` prefixed, and Stellar's
+  main site, the production cookie is `__Host-` prefixed, and Vormir's
   pages refuse to be framed. A separate domain for guest apps remains the
   complete fix and was out of scope; host only apps you would run yourself.
 - **Sandbox containers reach host loopback - fixed.** Redis has a password

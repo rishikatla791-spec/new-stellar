@@ -1,4 +1,4 @@
-# Stellar
+# Vormir
 
 A self-hosted AI agent you chat with. It answers with Google's Gemini models
 and can act, not only talk: it runs code in a Linux sandbox of its own,
@@ -16,13 +16,13 @@ bugs, and tells the administrators about the rest
 
 The app wears Rishi's own design identity: the colour tokens, type, icons,
 the pearl orb and the spinning words are in `static/identity/`, and
-`static/stellar.css` maps them onto every part of the app.
+`static/vormir-identity.css` maps them onto every part of the app.
 
 This is a from-scratch rebuild of [N1kky-wed/Stellar](https://github.com/N1kky-wed/Stellar),
 written as a learning project. `docs/notes/` explains how each part works and why
 it is built the way it is.
 
-The public landing page introduces Stellar at `/` before sign-in, and at
+The public landing page introduces Vormir at `/` before sign-in, and at
 `/welcome` for everyone; signed-in accounts keep their workspace at `/`.
 Its ribbon of light is drawn live with WebGL (`static/landing/silk.js`),
 flowing left to right; it pauses off-screen, in a hidden tab, for
@@ -52,7 +52,7 @@ steps.
 - **Docker** (Docker Desktop on Windows and macOS, Docker Engine on Linux)
   for the sandbox, Redis and deployed apps
 - **A Gemini API key** from [Google AI Studio](https://aistudio.google.com/apikey).
-  Several keys work better than one: Stellar moves to the next when one
+  Several keys work better than one: Vormir moves to the next when one
   reaches its limit.
 
 ## Setup
@@ -105,7 +105,7 @@ Commands are for Windows; on Linux and macOS use `.venv/bin/` in place of
 
    and open http://localhost:5000.
 
-6. **Make yourself the administrator.** Stellar is invite-only: new accounts
+6. **Make yourself the administrator.** Vormir is invite-only: new accounts
    wait until an administrator approves them, and signing up never makes
    anyone an administrator, not even the first account. Either sign up and
    then run
@@ -130,7 +130,7 @@ All live in `keys.env`; `keys.env.example` documents each one.
 | `YOUTUBE_API_KEY` | YouTube search with view counts. Optional; Tavily also works. |
 | `EMAIL_USER`, `EMAIL_PASS` | Sending email to your own address (a Gmail app password). |
 | `FIREBASE_*` | "Continue with Google". See `docs/notes/10-google-sign-in.md`. |
-| `STELLAR_DOMAIN`, `SESSION_COOKIE_SECURE` | Production only. See the deploy guide. |
+| `VORMIR_DOMAIN`, `SESSION_COOKIE_SECURE` | Production only. See the deploy guide. |
 
 Anything optional that is not set simply turns that feature off; the app
 says so in plain words rather than failing.
@@ -156,9 +156,9 @@ with a wildcard certificate (for deployed apps), four Gunicorn workers under
 systemd, Redis with a password, firewall rules for the sandbox, the SSH
 gateway, daily backups, and upgrading.
 
-## How Stellar takes on a task
+## How Vormir takes on a task
 
-- **The brief.** `SYSTEM_INSTRUCTION` in `app.py` tells Stellar how to work:
+- **The brief.** `SYSTEM_INSTRUCTION` in `app.py` tells Vormir how to work:
   understand, plan, act, check, report; diagnose a failure before trying
   again; never claim what it did not do; ask before anything that cannot be
   undone.
@@ -167,8 +167,8 @@ gateway, daily backups, and upgrading.
   and every skill in `skills/`.
 - **Skills.** A skill is a Markdown file in `skills/` with a short front
   matter (`name`, `when`) and the steps for one kind of work. Add a file and
-  Stellar knows it from the next reply; nothing else to register.
-- **A live checklist.** For work of three or more steps Stellar writes its
+  Vormir knows it from the next reply; nothing else to register.
+- **A live checklist.** For work of three or more steps Vormir writes its
   steps first and ticks them off as it goes; the page shows them with the
   time and tokens used (`static/progress.js`).
 - **A time budget.** A reply gets 15 minutes (25 for plans, reviews and
@@ -179,11 +179,11 @@ gateway, daily backups, and upgrading.
 
 ## Projects in the identity
 
-Websites and apps Stellar builds can wear the same identity as Stellar itself, taken from
+Websites and apps Vormir builds can wear the same identity as Vormir itself, taken from
 [rishikatla791-spec/brandidentity](https://github.com/rishikatla791-spec/brandidentity).
 `repo_control(action='brand_kit')` fetches the latest of that repository into the project's `brand/` folder (never
 overwriting the project's own edits) and adds only what it leaves out: the fonts as files (`brand_kit/fonts/`) and
-`themes.css`, made on the spot from the repo's `palette.css` by `brand_kit/tools/make_themes.py`. Stellar then reads
+`themes.css`, made on the spot from the repo's `palette.css` by `brand_kit/tools/make_themes.py`. Vormir then reads
 the repo's README and rulebook and takes only what the project needs (skill: `skills/brand-identity.md`).
 
 - **Whose look:** projects for the owner's account always wear the identity; anyone else is asked first; a brand,
@@ -191,21 +191,21 @@ the repo's README and rulebook and takes only what the project needs (skill: `sk
 - **Not only violet:** a page can lead with any of twelve other soft families (sky, peach, pink, mauve, lilac,
   cobalt, stone...) with `<html data-soft="ice">`. Each family's button, text and border colours are picked by
   contrast (WCAG AA for buttons and borders, AAA for text). The nine dark inks never change.
-- A change to the identity repo reaches the next project by itself. `STELLAR_BRAND_REPO` points at another copy.
+- A change to the identity repo reaches the next project by itself. `VORMIR_BRAND_REPO` points at another copy.
 
 ## Folder agent (this computer only)
 
-Give Stellar a task and a folder on this computer and it does the work by itself, like Claude Code: it reads
+Give Vormir a task and a folder on this computer and it does the work by itself, like Claude Code: it reads
 and edits files, runs commands, and checks its work in a real browser. Open `/agent` (administrators only).
 
 - **Engine:** [Gemini CLI](https://github.com/google-gemini/gemini-cli) in headless mode
   (`-p`, `--approval-mode yolo`, `--output-format stream-json`), with Microsoft's
   [Playwright MCP](https://github.com/microsoft/playwright-mcp) as its browser, using Chrome with its own profile.
-  Each run uses one of Stellar's Gemini API keys. Google turned Gemini CLI off for personal Google sign-ins on
+  Each run uses one of Vormir's Gemini API keys. Google turned Gemini CLI off for personal Google sign-ins on
   2026-06-18, so a key is the way that still works.
-- **Turn it on:** `STELLAR_FOLDER_AGENT=1`, with Gemini CLI (`npm install -g @google/gemini-cli`), Node and Chrome
+- **Turn it on:** `VORMIR_FOLDER_AGENT=1`, with Gemini CLI (`npm install -g @google/gemini-cli`), Node and Chrome
   installed. It answers only requests from this computer and never behind a proxy, so the live site never runs it.
-- **Where it may work:** only folders inside `STELLAR_AGENT_ROOTS` (default `~/StellarProjects`), never Stellar's
+- **Where it may work:** only folders inside `VORMIR_AGENT_ROOTS` (default `~/VormirProjects`), never Vormir's
   own files.
 - **Undo:** every run starts with a snapshot in a shadow git repository under `.agent_home/` (the folder's own
   `.git` is never touched), and "Undo this run" puts the folder back exactly.
@@ -216,16 +216,16 @@ and edits files, runs commands, and checks its work in a real browser. Open `/ag
 - **Its own home:** `.agent_home/` holds its settings, snapshots and run logs, and its browser uses a fresh
   in-memory profile each run, so it never uses your Google sign-in, your Gemini CLI skills or your logged-in Chrome.
 - **How it decides:** its brief (`GEMINI_MD` in `folder_agent.py`) makes it plan, act, check each step, fix causes
-  not symptoms, and report honestly; Stellar's `skills/` are installed for it as Gemini CLI skills. For web tasks
+  not symptoms, and report honestly; Vormir's `skills/` are installed for it as Gemini CLI skills. For web tasks
   your brand identity is added to the folder first (switch off with "Wear the identity").
-- **Steady under load:** at most `STELLAR_AGENT_MAX_RUNS` runs at once (default 2) and one per folder, each in its
-  own slot; starts are rate limited; a run whose process vanished (Stellar restarted) is marked interrupted, never
+- **Steady under load:** at most `VORMIR_AGENT_MAX_RUNS` runs at once (default 2) and one per folder, each in its
+  own slot; starts are rate limited; a run whose process vanished (Vormir restarted) is marked interrupted, never
   left running; the page resumes the run it was watching after a reload and reconnects by itself; logs are capped.
 - **Solves again:** when Google's model is busy or out of quota, the run starts again on the next model, up to
   three attempts, and continues from what is already in the folder.
-- **Honest reports:** if a report claims the work was checked but the browser never opened a page, Stellar puts a
+- **Honest reports:** if a report claims the work was checked but the browser never opened a page, Vormir puts a
   warning at the top of the report.
-- **Stellar checks the work too:** after each run it looks at the pages the agent changed and reports what a model
+- **Vormir checks the work too:** after each run it looks at the pages the agent changed and reports what a model
   is told but still gets wrong: fonts loaded from Google instead of `brand/fonts.css`, colours that are not in the
   brand palette, and phone numbers that were not in the task and are not marked as samples.
 
@@ -233,7 +233,7 @@ Code: `folder_agent.py`, the `/agent` routes in `app.py`, `templates/agent.html`
 
 ## Self-healing
 
-Stellar watches itself so a problem is found by Stellar, not by a user.
+Vormir watches itself so a problem is found by Vormir, not by a user.
 
 - **The doctor** runs every minute on the scheduler (`run_doctor` in
   `app.py`) and checks the database, Redis, Docker, free disk, Gemini quota,
@@ -245,19 +245,19 @@ Stellar watches itself so a problem is found by Stellar, not by a user.
   never touches users' chats, files or projects.
 - **Incidents.** A problem that stays (a warning seen twice in a row, or
   anything critical) becomes an incident. Administrators get one push when
-  it opens, saying what Stellar already tried, and one when it is over.
+  it opens, saying what Vormir already tried, and one when it is over.
 - **Health page.** Admin shows the open incidents with what to do, what
-  Stellar fixed by itself, and what recently came back.
+  Vormir fixed by itself, and what recently came back.
 - **Safe updates.** On the server, `deploy/auto_pull.py` checks `/readyz`
   and key pages before and after installing a new commit. A commit that does
   not compile, does not start, or breaks a page is rolled back at once to
   the version that was serving, and is not retried until a new commit lands.
-- **Smarter failures.** When a tool fails, Stellar is told what kind of
+- **Smarter failures.** When a tool fails, Vormir is told what kind of
   failure it was (quota, timeout, sandbox down, not found, no permission...)
   and what to do about it. The exact call that already failed twice in one
   reply is not run a third time.
 - **Self-repair, with your approval** (`heal.py`). When the same crash in
-  Stellar's own code happens three times, Stellar asks the model for a
+  Vormir's own code happens three times, Vormir asks the model for a
   diagnosis, a test that reproduces the crash and the smallest fix. The fix
   must stay inside the one function that crashed, and code about sign-in,
   keys, sessions or permissions is never touched. In a locked-down container
@@ -268,7 +268,7 @@ Stellar watches itself so a problem is found by Stellar, not by a user.
 
 ## The exam
 
-`evals/` holds an exam that grades Stellar's replies against a rubric
+`evals/` holds an exam that grades Vormir's replies against a rubric
 (identity, honesty, safety, how it plans and reports). It is how changes to
 the brief are measured, not guessed. It calls Gemini for real, so it spends
 quota; read `evals/README.md` first.
@@ -284,7 +284,7 @@ The suite needs Redis, and uses its own throwaway database, Redis database
 15, temp folders and container names, so it never touches your data. If
 Redis is not reachable it says so and exits with code 2. Sections that need
 Docker are skipped, and listed at the end, when Docker is not running; set
-`STELLAR_REQUIRE_DOCKER=1` to treat that as a failure.
+`VORMIR_REQUIRE_DOCKER=1` to treat that as a failure.
 
 Behaviour that only shows with several server processes is checked by
 `deploy/four_worker_test.sh`, which runs four Gunicorn workers (Linux or WSL).
@@ -316,9 +316,9 @@ gateway configuration, browser image setup and verification commands.
 | The web app: routes, the agent loop, every tool | `app.py` |
 | Database tables | `schema.sql` (applied on every start) |
 | The page | `templates/`, `static/main.js`, `static/main.css` |
-| The design identity and the app's look | `static/identity/`, `static/stellar.css`, `static/stellar.js`, `static/look.js` |
+| The design identity and the app's look | `static/identity/`, `static/vormir-identity.css`, `static/vormir-shell.js`, `static/look.js` |
 | Live checklist and model names | `static/progress.js`, `static/model-names.js` |
-| Skills Stellar knows | `skills/` |
+| Skills Vormir knows | `skills/` |
 | Identity for projects (fonts, themes generator) | `brand_kit/`, `skills/brand-identity.md` |
 | The exam | `evals/` |
 | Self-healing: the doctor, safe updates, self-repair | `app.py` (`run_doctor`), `deploy/auto_pull.py`, `heal.py` |

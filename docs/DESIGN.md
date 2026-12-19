@@ -1,4 +1,4 @@
-# Stellar landing page design
+# Vormir landing page design
 
 The public page at `/` (for visitors who are not signed in) and `/welcome`
 (for everyone). Files: `templates/landing.html`, `static/landing/`.
@@ -7,7 +7,7 @@ The public page at `/` (for visitors who are not signed in) and `/welcome`
 Deep black space, one crimson ribbon of light flowing left to right, thin
 wide-tracked type. Taken from the reference artwork: nav (star mark,
 HOME / FEATURES / ABOUT, GET STARTED pill), "MORE THAN JUST AN AI" eyebrow
-with hairlines, the STELLΛR wordmark, the tagline, EXPLORE STELLAR, and the
+with hairlines, the VORMIR wordmark, the tagline, EXPLORE VORMIR, and the
 IDEAS / ASSISTANT / BUILDER and BUILT FOR THE CURIOUS footers.
 
 ## Tokens
@@ -18,7 +18,7 @@ IDEAS / ASSISTANT / BUILDER and BUILT FOR THE CURIOUS footers.
   Wordmark 300 with 0.3em tracking; labels 500 uppercase at 0.22-0.42em;
   headings 200-300 sentence case; body 400
 - The wordmark's A is the Greek capital lambda (Λ), as in the artwork; the
-  heading carries `aria-label="Stellar"` so screen readers say the word
+  heading carries `aria-label="Vormir"` so screen readers say the word
 - Radius 22px for cards, pills for actions; content max 1280px
 
 ## Card colours
@@ -43,7 +43,7 @@ blue, amber.
 
 ## Motion
 - Easing: `cubic-bezier(.16,1,.3,1)` for arrivals, `(.65,0,.35,1)` for loops.
-- Intro: eyebrow lines stretch out from the words; the letters of STELLΛR
+- Intro: eyebrow lines stretch out from the words; the letters of VORMIR
   gather from a wider spacing and unblur, 70ms apart; the rest rises 18px.
 - Ribbon: light flows in from the left over 2.8s, then everything in it
   travels right. Body waves 0.03-0.09 q/s (a screen is ~1.9 q, so ~20-60s
