@@ -102,7 +102,7 @@ def main():
         A.shared_gemini_keys = lambda: []
         A.openrouter_keys = lambda: []
         A.tavily_keys = lambda: []
-        A.user_disk_usage = lambda *args: 0
+        A.user_disk_usage = lambda *args, **kwargs: 0
         A.selectable_models = lambda: [A.DEFAULT_MODEL]
         A.KEY_MANAGER.status = lambda *args: [{'usable': True}]
 
