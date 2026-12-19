@@ -141,3 +141,14 @@ test("'never' mode asks for nothing, but view-only and hidden apps still hold", 
   assert.equal(p.levelFor(r, { app: "notepad.exe", pid: 5 }, new Set()), "view");
   assert.equal(p.levelFor(r, { app: "keepass.exe", pid: 6 }, new Set()), "hidden");
 });
+
+test("full access never asks and opens every app the user didn't hide", () => {
+  const before = p.cleanRules({ apps: { "word.exe": "view", "secrets.exe": "hidden" } });
+  const full = p.withFullAccess(before);
+  assert.equal(full.mode, "never");
+  for (const app of ["cmd.exe", "powershell.exe", "windowsterminal.exe", "word.exe"]) assert.equal(full.apps[app], "full");
+  for (const app of ["secrets.exe", "keepass.exe"]) assert.equal(full.apps[app], "hidden");
+  assert.equal(p.approvalReason(full, { kind: "click", label: "Send" }), null);
+  assert.equal(p.levelFor(full, { app: "electron.exe", pid: 42 }, new Set([42])), "self");
+  assert.equal(before.apps["word.exe"], "view");           // the kept rules are not changed
+});

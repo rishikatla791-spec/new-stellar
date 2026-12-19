@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'">
+<title>Vormir bar</title>
+<link rel="stylesheet" href="bar.css">
+</head>
+<body>
+  <form id="bar" class="bar" data-state="ready">
+    <button id="open" class="stones" type="button" title="Open Vormir" aria-label="Open Vormir">
+      <img src="assets/helios/stones/space.png" data-state="ready" width="34" height="34" alt="">
+      <img src="assets/helios/stones/mind.png" data-state="thinking" width="34" height="34" alt="">
+      <img src="assets/helios/stones/soul.png" data-state="acting" width="34" height="34" alt="">
+      <img src="assets/helios/stones/power.png" data-state="paused" width="34" height="34" alt="">
+      <img src="assets/helios/stones/time.png" data-state="completed" width="34" height="34" alt="">
+      <img src="assets/helios/stones/reality.png" data-state="terminated" width="34" height="34" alt="">
+    </button>
+    <span id="word" class="word" role="status">Ready</span>
+    <input id="ask" type="text" maxlength="8000" autocomplete="off" spellcheck="false" aria-label="Ask Helios to do anything on this PC">
+    <button id="send" class="btn send" type="submit" title="Send (Enter)" aria-label="Send" hidden>
+      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 13V3.4M3.8 7.4 8 3.2l4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button id="halt" class="btn halt" type="button" title="Stop" aria-label="Stop" hidden>
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="2" fill="currentColor"/></svg>
+    </button>
+    <button id="resume" class="btn resume" type="button" title="Resume" aria-label="Resume" hidden>
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 3.3v9.4l7.4-4.7z" fill="currentColor"/></svg>
+    </button>
+    <button id="close" class="btn close" type="button" title="Switch Desktop off" aria-label="Switch Desktop off">
+      <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+    </button>
+  </form>
+  <script src="bar.js"></script>
+</body>
+</html>

@@ -2,7 +2,7 @@
 
    Browser   a real browser inside the Vormir window (a WebContentsView beside the
              chat). The user sees every page Helios opens, and can use it too.
-   Desktops  this PC: its screen, windows, apps, mouse and keyboard (desk-connector.js).
+   Desktop  this PC: its screen, windows, apps, mouse and keyboard (desk-connector.js).
              Off until the user switches it on; Stop switches it off at once.
 
    Helios (the AGY CLI, run by app.py for each turn) reaches them through an MCP
@@ -328,7 +328,7 @@ function windowsText(list) {
     w.focused && "in front", w.minimized && "minimised", w.level === "view" && "view only"].filter(Boolean).join(" \u00b7 ")).join("\n");
 }
 
-function createConnectors({ getWindow, send, dataDir, onStop }) {
+function createConnectors({ getWindow, send, dataDir, onStop, bar }) {
   const browser = new BrowserConnector({
     getWindow,
     onState: (s) => send("connector:browser-state", s),
@@ -336,14 +336,14 @@ function createConnectors({ getWindow, send, dataDir, onStop }) {
   });
   const helper = new DeskHelper();
   let desktop = null;
-  const hud = new Hud({ onStop: (why) => onStop(why), onResume: () => desktop.resume() });
+  const hud = new Hud({ onStop: (why) => onStop(why), ...bar });
   desktop = new DesktopConnector({ helper, hud, dataDir, send, selfPids: () => new Set([process.pid, path.basename(process.execPath).toLowerCase()]) });
   const enabled = () => ({ browser: true, desktop: desktop.enabled });
 
   async function call(name, args) {
     const tool = TOOLS.find((t) => t.name === name);
     if (!tool) throw new Error(`Unknown tool ${name}.`);
-    if (!enabled()[tool.connector]) throw new Error(`The ${tool.connector === "desktop" ? "Desktops" : "Browser"} connector is off. Ask the user to switch it on in Vormir's title bar.`);
+    if (!enabled()[tool.connector]) throw new Error(`The ${tool.connector === "desktop" ? "Desktop" : "Browser"} connector is off. Ask the user to switch it on in Vormir's title bar.`);
     switch (name) {
       case "browser_navigate": return text(await browser.navigate(args.url));
       case "browser_read": return text(await browser.read());

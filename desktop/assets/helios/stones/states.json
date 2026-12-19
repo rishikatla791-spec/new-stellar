@@ -1,0 +1,9 @@
+{
+  "ready": "space.png",
+  "thinking": "mind.png",
+  "acting": "soul.png",
+  "paused": "power.png",
+  "completed": "time.png",
+  "terminated": "reality.png",
+  "off": null
+}

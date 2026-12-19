@@ -4,7 +4,7 @@
    shows a frameless window whose title bar the page draws (the window controls
    included), and signs the window in with a token made for this launch only.
    The connectors (desktop/connectors.js) live here, as an MCP server Helios uses;
-   Desktops (desk-connector.js) has a panic shortcut that switches it off from anywhere.
+   Desktop (desk-connector.js) has a panic shortcut that switches it off from anywhere.
 
    Run it with:  npm start   (in this folder), or the Vormir shortcut.
 
@@ -15,10 +15,10 @@
      VORMIR_DATA_DIR  where Vormir keeps its data (default: the app's userData folder)
      VORMIR_PYTHON    the Python to run the server with (default: ../.venv)
      VORMIR_CONNECTOR_FILE  where to say where the connectors are (default: ~/.vormir/connector.json)
-     VORMIR_HUD_CAPTURE=1   let screen recordings show Desktops' on-screen effects (for demos) */
+     VORMIR_HUD_CAPTURE=1   let screen recordings show Desktop's on-screen effects (for demos) */
 "use strict";
 
-const { app, BrowserWindow, ipcMain, shell, Menu, dialog, globalShortcut, desktopCapturer, session, screen } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, Menu, dialog, globalShortcut } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const net = require("node:net");
@@ -190,7 +190,7 @@ async function pickFolder() {
   return { folder, folders: writeFolders([folder, ...readFolders().filter((f) => f !== folder)]) };
 }
 
-/* Desktops on or off. While it is on, a global shortcut stops it from anywhere. */
+/* Desktop on or off. While it is on, a global shortcut stops it from anywhere. */
 const STOP_KEYS = [["Control+Alt+Escape", "Ctrl+Alt+Esc"], ["Control+Alt+Pause", "Ctrl+Alt+Pause"], ["Control+Shift+F12", "Ctrl+Shift+F12"]];
 let stopKey = null;
 function syncStopKey() {
@@ -201,13 +201,19 @@ function syncStopKey() {
       try { ok = globalShortcut.register(accel, () => stopDesktop(`you pressed ${label}`)); } catch (e) { ok = false; }
       if (ok) { stopKey = accel; connectors.desktop.shortcut = label; break; }
     }
-    if (!stopKey) connectors.desktop.note("No stop shortcut was free (another app holds them): use the Stop button in Vormir or on the screen.");
+    if (!stopKey) connectors.desktop.note("No stop shortcut was free (another app holds them): use the bar, or the Desktop button in Vormir.");
   } else if (!on && stopKey) {
     globalShortcut.unregister(stopKey);
     stopKey = null;
     connectors.desktop.shortcut = "";
   }
+  if (!on) keepAwake(false);
   connectors.desktop.emitState();
+}
+// Minimised, Vormir's page slows right down, which keeps the computer cool. It runs at
+// full speed only while Helios is answering, so the reply still reaches the bar.
+function keepAwake(yes) {
+  if (win && !win.isDestroyed()) win.webContents.setBackgroundThrottling(!yes);
 }
 function setDesktop(on) {
   const state = connectors.desktop.setEnabled(on === true);
@@ -220,33 +226,48 @@ function stopDesktop(why) {
   if (win && !win.isDestroyed()) send("connector:desktop-stopped", { why });
 }
 
-/* The Desktops panel's live view: the page asks for the screen with getDisplayMedia,
-   and gets the display it chose; nothing but Vormir's own page may ask. */
-let watchDisplay = null;
-function originOf(request) {
-  const from = request.securityOrigin || (request.frame && request.frame.url) || "";
-  try { return new URL(from).origin; } catch (e) { return ""; }
+/* A request written on the bar goes to Vormir's chat page, which sends it like any
+   message. If the page doesn't take it (it is reloading, or shows something else), say so. */
+const ASK_TIMEOUT_MS = 5000;
+const TURN_PHASES = ["thinking", "done", "failed", "idle"];
+const LEAVE_WAIT_MS = 1500;
+let askTimer = null;
+let halts = 0;                       // a request still on its way when Stop is pressed is dropped
+// From the bar back to the app the user was in, so Helios types there. Not worth waiting
+// long for: the first time, Windows control may still be starting.
+function leaveBar() {
+  const going = connectors.desktop.refocus(() => connectors.hud.bar.isFocused())
+    .catch((err) => connectors.desktop.note(`Couldn't give the focus back: ${err.message}`));
+  return Promise.race([going, new Promise((r) => setTimeout(r, LEAVE_WAIT_MS))]);
 }
-function allowScreenView() {
-  session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
-    // Only Vormir's own page (its main frame), and only while Desktops is on.
-    const main = win && !win.isDestroyed() ? win.webContents.mainFrame : null;
-    const isMain = !!(main && request.frame && request.frame.processId === main.processId && request.frame.routingId === main.routingId);
-    if (!origin || !isMain || originOf(request) !== origin || !connectors || !connectors.desktop.enabled) { callback({}); return; }
-    desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 0, height: 0 } }).then((sources) => {
-      const wanted = String(watchDisplay == null ? screen.getPrimaryDisplay().id : watchDisplay);
-      const source = sources.find((s) => s.display_id === wanted) || sources[0];
-      callback(source ? { video: source } : {});
-    }, () => callback({}));
-  });
+async function askHelios(text) {
+  const before = halts;
+  connectors.desktop.asked();
+  clearTimeout(askTimer);
+  await leaveBar();
+  if (!connectors.desktop.enabled) return;
+  if (halts !== before) { connectors.desktop.turn("idle"); return; }
+  keepAwake(true);
+  askTimer = setTimeout(() => turnChanged("failed", "Vormir's chat isn't ready. Open Vormir and try again."), ASK_TIMEOUT_MS);
+  send("desktop:ask", text);
 }
-function displays() {
-  const primary = screen.getPrimaryDisplay().id;
-  return screen.getAllDisplays().map((d, i) => {
-    const phys = screen.dipToScreenRect(null, d.bounds);
-    return { id: d.id, index: i, primary: d.id === primary, label: d.label || `Display ${i + 1}`,
-      bounds: [phys.x, phys.y, phys.width, phys.height] };
-  });
+function turnChanged(phase, text) {
+  if (!TURN_PHASES.includes(phase)) return;
+  clearTimeout(askTimer);
+  keepAwake(phase === "thinking" && connectors.desktop.enabled);
+  connectors.desktop.turn(phase, text);
+}
+// Stop on the bar: the step at once, then the reply behind it. Desktop stays on.
+function haltDesktop() {
+  halts += 1;
+  clearTimeout(askTimer);
+  connectors.desktop.halt();
+  send("desktop:halt");
+}
+function openVormir() {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.focus();
 }
 
 function fromApp(event) {
@@ -277,16 +298,16 @@ function wireIpc() {
   on("browser:new-tab", (url) => { connectors.browser.newTab(typeof url === "string" && url ? url : undefined); return connectors.browser.state(); });
   on("browser:switch-tab", (idx) => { if (Number.isInteger(idx)) connectors.browser.switchTab(idx); return connectors.browser.state(); });
   on("browser:close-tab", (idx) => { if (Number.isInteger(idx)) connectors.browser.closeTab(idx); return connectors.browser.state(); });
-  on("desktop:set", (onOff) => { setDesktop(onOff === true); return connectors.enabled(); });
+  on("desktop:set", (onOff) => {
+    const was = connectors.desktop.enabled;
+    const state = setDesktop(onOff === true);
+    // The whole desktop is Helios's now: Vormir steps aside, and the bar stays over everything.
+    if (state.enabled && !was) win.minimize();
+    return state;
+  });
   on("desktop:state", () => connectors.desktop.snapshot());
-  on("desktop:stop", () => { stopDesktop("you pressed Stop in Vormir"); return connectors.desktop.snapshot(); });
-  on("desktop:resume", () => connectors.desktop.resume());
-  on("desktop:apps", () => connectors.desktop.apps());
-  on("desktop:set-level", (appName, level) => connectors.desktop.setLevel(String(appName || ""), String(level || "")));
-  on("desktop:set-mode", (mode) => connectors.desktop.setMode(String(mode || "")));
-  on("desktop:log", () => connectors.desktop.recentLog());
-  on("desktop:displays", () => displays());
-  on("desktop:watch", (id) => { watchDisplay = Number.isFinite(Number(id)) ? Number(id) : null; return true; });
+  on("desktop:asked", () => connectors.desktop.asked({ thinking: false }));
+  on("desktop:turn", (phase, text) => turnChanged(String(phase), String(text || "")));
   on("connectors:state", () => connectors.enabled());
   on("folders:list", () => readFolders());
   on("folders:pick", () => pickFolder());
@@ -311,6 +332,8 @@ function createWindow() {
   for (const ev of ["maximize", "unmaximize", "enter-full-screen", "leave-full-screen"]) {
     win.on(ev, () => send("win:state", { maximized: win.isMaximized() }));
   }
+  // Vormir has its own message box: the bar shows only over other apps.
+  for (const ev of ["focus", "blur", "minimize"]) win.on(ev, () => connectors.hud.bar.setCovered(win.isFocused() && !win.isMinimized()));
   // The window shows only Vormir. Links elsewhere open in the user's browser.
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url) && !(origin && url.startsWith(origin + "/"))) shell.openExternal(url);
@@ -325,7 +348,7 @@ function createWindow() {
   });
   win.on("closed", () => {
     win = null;
-    // No window, no Stop button: Desktops goes off with it (and the app can then quit).
+    // No window, no Stop button: Desktop goes off with it (and the app can then quit).
     if (connectors && connectors.desktop.enabled) stopDesktop("Vormir's window was closed");
   });
   win.loadFile(path.join(__dirname, "splash.html"));
@@ -395,7 +418,7 @@ function watchSource() {
   };
   watch(path.join(ROOT, "static"), () => "page");
   watch(path.join(ROOT, "templates"), () => "page");       // serve.py turns template caching off
-  watch(__dirname, (f) => (/^(main|preload|connectors|hud-preload|desk-[a-z]+)\.js$|^desk-native\.cs$|^desk-helper\.ps1$|^(overlay|approval)\.(html|css|js)$/.test(f) ? "shell"
+  watch(__dirname, (f) => (/^(main|preload|connectors|hud-preload|bar-preload|desk-[a-z]+)\.js$|^desk-native\.cs$|^desk-helper\.ps1$|^(overlay|approval|bar)\.(html|css|js)$/.test(f) ? "shell"
     : f === "serve.py" ? "server" : null));
   fs.watch(ROOT, (event, file) => { if (file === "app.py") mark("server"); });
 }
@@ -404,9 +427,10 @@ async function start() {
   const dataDir = process.env.VORMIR_DATA_DIR || path.join(app.getPath("userData"), "data");
   fs.mkdirSync(dataDir, { recursive: true });
 
-  connectors = createConnectors({ getWindow: () => win, send, dataDir: () => dataDir, onStop: (why) => stopDesktop(why) });
+  connectors = createConnectors({ getWindow: () => win, send, dataDir: () => dataDir, onStop: (why) => stopDesktop(why),
+    bar: { onAsk: askHelios, onHalt: haltDesktop, onClose: () => setDesktop(false), onOpenApp: openVormir,
+      onLeave: leaveBar, onResume: () => leaveBar().then(() => connectors.desktop.resume()) } });
   wireIpc();
-  allowScreenView();
   createWindow();
 
   const mcp = await connectors.startServer();
@@ -437,7 +461,7 @@ app.on("before-quit", () => {
   app.isQuitting = true;
   stopServer();
   removeConnection();
-  if (connectors) { connectors.helper.kill(); connectors.hud.hideOverlays(); }
+  if (connectors) { connectors.helper.kill(); connectors.hud.destroy(); }
 });
 app.on("will-quit", () => globalShortcut.unregisterAll());
 app.on("window-all-closed", () => app.quit());

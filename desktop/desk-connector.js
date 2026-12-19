@@ -1,22 +1,23 @@
-/* The Desktops connector: Helios seeing and using this PC, under the user's control.
+/* The Desktop connector: Helios seeing and using this PC.
 
-   Every step goes the same way (step()):
-     1. Desktops must be on and not paused.
+   The title bar's Desktop button switches it on with full access (policy.withFullAccess):
+   no questions, every app except the hidden ones. Every step goes the same way (step()):
+     1. Desktop must be on, not stopped and not paused.
      2. If the user moved the mouse away while Helios was working, Helios stops
-        and hands it back (paused until the user resumes).
-     3. The user's per-app rules (desk-policy.js): hidden apps are never seen,
-        view-only apps never used, Vormir's own windows never used.
-     4. Risky steps (or every step, if the user chose that) wait for the user's
-        OK on a card in the corner of the screen.
-     5. The step is shown on screen (desk-overlay.js), done (desk-helper.js),
-        and logged for the Desktops panel.
-   Steps run one at a time. Stop (the HUD, the panel, or the shortcut) switches
-   Desktops off at once and kills any step in progress. */
+        and hands it back (paused until they resume or ask for something new).
+     3. The per-app rules (desk-policy.js): hidden apps are never seen, Vormir's
+        own windows never used.
+     4. The pointer is shown moving to it (desk-overlay.js), then it is done
+        (desk-helper.js) and kept in desktop-log.jsonl.
+   Steps run one at a time. Stop on the bar (halt) ends the task and leaves Desktop
+   on; the shortcut, the bar's close button or the title bar (stop, setEnabled) switch
+   it off at once. Either way a step in progress is killed. */
 "use strict";
 
 const fs = require("node:fs");
 const path = require("node:path");
 const policy = require("./desk-policy");
+const { FLASH_MS, stoneState } = require("./desk-stone");
 
 const IDLE_AFTER_MS = 3500;
 const GLIDE_MS = 110;                // how long the pointer glides to a click: quick, but still visible
@@ -31,6 +32,9 @@ const LOG_KEEP = 200;
 const LOG_FILE_MAX = 1024 * 1024;
 const MAX_TYPE = 5000;
 const STEP_TIMEOUT_MS = 25000;
+const HALT_MS = 20000;         // how long Stop holds when no Vormir chat is running (AGY used from a terminal)
+const MAX_LINE = 300;
+const STOPPED = "Desktop was stopped or paused, so this step didn't happen. Tell the user what you were doing.";
 
 const clip = (s, n) => { const t = String(s == null ? "" : s).replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n) + "\u2026" : t; };
 const center = (b) => [Math.round(b[0] + b[2] / 2), Math.round(b[1] + b[3] / 2)];
@@ -47,6 +51,11 @@ class DesktopConnector {
     this.paused = null;                // why, while paused
     this.acting = null;                // the step being done
     this.waiting = null;               // the step waiting for the user's OK
+    this.halted = false;               // the user pressed Stop: no steps until they ask again
+    this.haltTimer = null;
+    this.thinking = false;             // a Vormir chat is answering
+    this.flash = null;                 // { state: "completed" | "terminated", until }
+    this.line = "";                    // what the bar says: the reply's start, or what went wrong
     this.shortcut = "";
     this.lastShot = null;              // how the last screenshot maps to the screen
     this.epoch = 0;                    // bumped by stop, pause and switching: a step started before is dead
@@ -71,11 +80,9 @@ class DesktopConnector {
         .map((l) => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(Boolean);
     } catch (e) { return []; }
   }
-  _saveRules() { fs.writeFileSync(this._file("desktop-rules.json"), JSON.stringify(this.rules, null, 1)); }
   _record(entry) {
     const e = { t: Date.now(), ...entry };
     this.log = [...this.log.slice(-(LOG_KEEP - 1)), e];
-    this.send("connector:desktop-log", e);
     const file = this._file("desktop-log.jsonl");
     fs.stat(file, (err, st) => {
       const write = () => fs.appendFile(file, JSON.stringify(e) + "\n", () => {});
@@ -88,20 +95,26 @@ class DesktopConnector {
 
   /* --- the session ----------------------------------------------------------- */
   snapshot() {
-    return {
-      enabled: this.enabled, paused: this.paused, acting: this.acting, waiting: this.waiting,
+    const s = {
+      enabled: this.enabled, paused: this.paused, halted: this.halted, acting: this.acting, waiting: this.waiting,
+      thinking: this.thinking, flash: this.flash, line: this.line, shortcut: this.shortcut,
       active: this.enabled && (!!this.acting || !!this.waiting || Date.now() - this.lastStepAt < IDLE_AFTER_MS),
-      mode: this.rules.mode, shortcut: this.shortcut,
     };
+    return { ...s, state: stoneState(s, Date.now()) };
   }
   emitState() {
     const s = this.snapshot();
     this.send("connector:desktop-state", s);
     this.hud.state(s);
     clearTimeout(this.idleTimer);
-    if (s.active && !this.acting && !this.waiting) this.idleTimer = setTimeout(() => this.emitState(), IDLE_AFTER_MS);
+    const now = Date.now();
+    const waits = [s.active && !s.acting && !s.waiting ? IDLE_AFTER_MS : 0, s.flash ? s.flash.until - now : 0].filter((ms) => ms > 0);
+    if (this.enabled && waits.length) this.idleTimer = setTimeout(() => this.emitState(), Math.min(...waits) + 20);
   }
+  _flash(state) { this.flash = { state, until: Date.now() + FLASH_MS }; }
+  _clearHalt() { clearTimeout(this.haltTimer); this.halted = false; }
 
+  /** On: full access at once, with the bar over every app. Off: everything goes. */
   setEnabled(on) {
     const next = on === true;
     if (next === this.enabled) { this.emitState(); return this.snapshot(); }
@@ -109,39 +122,106 @@ class DesktopConnector {
     this.enabled = next;
     this.paused = null;
     this.lastPointer = null;
+    this.thinking = false;
+    this.flash = null;
+    this.line = "";
+    this._clearHalt();
     if (next) {
-      this._record({ kind: "session", text: "Desktops switched on", status: "info" });
-      // Answer the switch at once; the helper and the on-screen layers start right after.
+      this.rules = policy.withFullAccess(this.rules);
+      this._record({ kind: "session", text: "Desktop switched on", status: "info" });
+      // Answer the button at once; the helper and the on-screen layers start right after.
       setImmediate(() => {
         if (!this.enabled) return;
         this.helper.start()
           // Warm the list of Start apps now, so the first "open WhatsApp" doesn't wait for it.
           .then(() => this.helper.call("start_apps").catch(() => {}))
-          .catch((err) => this._record({ kind: "session", text: "Desktops couldn't start its helper", status: "failed", detail: String(err && err.message || err) }));
-        this.hud.showOverlays();
+          .catch((err) => {
+            this._record({ kind: "session", text: "Desktop couldn't start its helper", status: "failed", detail: String(err && err.message || err) });
+            if (this.enabled) { this.line = "Windows control couldn't start. Switch Desktop off and on again."; this.emitState(); }
+          });
+        this.hud.show();
         this.hud.state(this.snapshot());
       });
     } else {
-      this.hud.cancelAsk();
-      this.hud.hideOverlays();
-      this._record({ kind: "session", text: "Desktops switched off", status: "info" });
+      this._kill();
+      this.hud.hide();
+      this._record({ kind: "session", text: "Desktop switched off", status: "info" });
     }
     this.emitState();
     return this.snapshot();
   }
 
-  /** Stop at once: switch off, and kill a step in progress. */
-  stop(why) {
-    if (!this.enabled) return this.snapshot();
-    this._record({ kind: "session", text: `Stopped: ${why || "you pressed Stop"}`, status: "stopped" });
+  /* --- the user's requests and Helios's turns ------------------------------------ */
+  /** The user asked for something new: whatever was stopped or paused is over. From the bar
+      a reply is sure to follow; from Vormir's own box the chat says when one begins. */
+  asked({ thinking = true } = {}) {
+    if (!this.enabled) return;
+    this._clearHalt();
+    this.paused = null;
+    this.lastPointer = null;           // they moved the mouse to write it: not a takeover
+    this.flash = null;
+    this.line = "";
+    this.thinking = this.thinking || thinking;
+    this.emitState();
+  }
+
+  /** Back to the app the user was in before they clicked the bar: the frontmost window that
+      isn't Vormir's. (Windows itself may pick Vormir's clear pointer layer instead.)
+      stillHere says whether the bar still has the focus by the time the windows are known. */
+  async refocus(stillHere) {
+    const wins = await this.helper.call("windows");
+    const layers = this.hud.handles(), self = this.selfPids();
+    const last = wins.find((w) => !w.minimized && !layers.has(Number(w.handle)) && policy.levelFor(this.rules, w, self) !== "self");
+    if (last && this.enabled && stillHere()) await this.helper.call("window", { handle: Number(last.handle), action: "focus" });
+  }
+
+  /** What Vormir's chat is doing: thinking, done (with the reply), failed (with why) or idle. */
+  turn(phase, text = "") {
+    if (!this.enabled) return;
+    const wasHalted = this.halted;
+    this.line = clip(text, MAX_LINE);
+    this.thinking = phase === "thinking";
+    if (!this.thinking) {
+      this._clearHalt();
+      this.paused = null;
+      if (phase === "done" && !wasHalted) this._flash("completed");
+      if (phase === "failed" || wasHalted) this._flash("terminated");
+    }
+    this.emitState();
+  }
+
+  // Kill the step in progress, if any. Killed mid-drag, the mouse button would stay
+  // held down: let it go.
+  _kill() {
     this.epoch += 1;
     const wasDragging = this.dragging;
     this.dragging = false;
+    this.hud.cancelAsk();
     this.helper.kill();
-    // Killed mid-drag, the mouse button would stay held down: let it go.
     if (wasDragging) this.helper.call("release").catch(() => {}).finally(() => this.helper.kill());
     this.acting = null;
     this.waiting = null;
+  }
+
+  /** Stop the task; Desktop stays on, ready for the next request. */
+  halt() {
+    if (!this.enabled) return this.snapshot();
+    this._record({ kind: "session", text: "Stopped the task", status: "stopped" });
+    this._kill();
+    this._clearHalt();
+    this.halted = true;
+    this.paused = null;
+    this.line = "";
+    this._flash("terminated");
+    if (!this.thinking) this.haltTimer = setTimeout(() => { this._clearHalt(); this.emitState(); }, HALT_MS);
+    this.emitState();
+    return this.snapshot();
+  }
+
+  /** Switch off at once, and kill a step in progress. */
+  stop(why) {
+    if (!this.enabled) return this.snapshot();
+    this._record({ kind: "session", text: `Stopped: ${why || "you pressed Stop"}`, status: "stopped" });
     return this.setEnabled(false);
   }
 
@@ -162,48 +242,26 @@ class DesktopConnector {
     return this.snapshot();
   }
 
-  /* --- rules, for the panel --------------------------------------------------- */
-  setLevel(app, level) { this.rules = policy.withAppLevel(this.rules, app, level); this._saveRules(); this.emitState(); return this.rules; }
-  setMode(mode) { this.rules = policy.withMode(this.rules, mode); this._saveRules(); this.emitState(); return this.rules; }
-
-  /** The apps with windows open now, and the apps with a rule, with their levels. */
-  async apps() {
-    const wins = await this.helper.call("windows").catch(() => []);
-    const self = this.selfPids();
-    const byApp = new Map();
-    for (const w of wins) {
-      const level = policy.levelFor(this.rules, w, self);
-      const key = level === "self" ? "vormir" : w.app;
-      const a = byApp.get(key) || { app: w.app, name: level === "self" ? "Vormir" : w.appName, windows: 0, open: true, level };
-      a.windows += 1;
-      byApp.set(key, a);
-    }
-    for (const [app, level] of Object.entries(this.rules.apps)) {
-      if (!byApp.has(app)) byApp.set(app, { app, name: app.replace(/\.exe$/, ""), windows: 0, open: false, level });
-    }
-    return { mode: this.rules.mode, apps: [...byApp.values()].sort((a, b) => (b.open - a.open) || a.name.localeCompare(b.name)) };
-  }
-
-  recentLog() { return this.log.slice(-100); }
   note(text) { this._record({ kind: "session", text, status: "info" }); }
 
   /* --- one step ----------------------------------------------------------------- */
-  // Every helper call Helios's steps make. Once Desktops is stopped, paused or switched,
+  // Every helper call Helios's steps make. Once Desktop is stopped, paused or switched,
   // a step that was under way can't do anything more (nor start the helper again).
   _h(op, args, timeoutMs) {
     const stale = this.stepEpoch !== null && this.stepEpoch !== this.epoch;
-    if (!this.enabled || stale || (this.paused && op !== "cursor")) {
-      return Promise.reject(new Error("Desktops was stopped or paused, so this step didn't happen. Tell the user what you were doing."));
+    if (!this.enabled || this.halted || stale || (this.paused && op !== "cursor")) {
+      return Promise.reject(new Error(STOPPED));
     }
     return this.helper.call(op, args, timeoutMs);
   }
   _alive(epoch) {
-    if (epoch !== this.epoch) throw new Error("Desktops was stopped or paused, so this step didn't happen. Tell the user what you were doing.");
+    if (epoch !== this.epoch) throw new Error(STOPPED);
     this._guard();
   }
   _guard() {
-    if (!this.enabled) throw new Error("The Desktops connector is off. Ask the user to switch it on in Vormir's title bar.");
-    if (this.paused) throw new Error(`Desktops is paused (${this.paused}). Tell the user, and wait for them to press Resume in Vormir.`);
+    if (!this.enabled) throw new Error("The Desktop connector is off. Ask the user to switch it on in Vormir's title bar.");
+    if (this.halted) throw new Error("The user pressed Stop, so the task is stopped. Do nothing more on this PC until they ask.");
+    if (this.paused) throw new Error(`Desktop is paused (${this.paused}). Tell the user, and wait for them to press Resume on the bar.`);
   }
 
   async _checkTakeover() {
@@ -212,7 +270,7 @@ class DesktopConnector {
     if (policy.userTookOver(this.lastPointer, now, Date.now())) {
       this.lastPointer = null;
       this.pause("you moved the mouse");
-      throw new Error("The user moved the mouse, so Desktops paused and handed control back. Stop here, say what you were doing, and wait for them to press Resume.");
+      throw new Error("The user moved the mouse, so Desktop paused and handed control back. Stop here, say what you were doing, and wait for them to press Resume.");
     }
   }
 
@@ -313,7 +371,8 @@ class DesktopConnector {
     w = await this._at(pt);
     return w;
   }
-  _at(pt) { return this._h("at", pt); }
+  // The bar may lie over the point: let the click through it.
+  _at(pt) { this.hud.clearPath(pt.x, pt.y); return this._h("at", pt); }
 
   /* --- the tools -------------------------------------------------------------- */
   async screenshot({ display, window_handle: handle } = {}) {
@@ -326,7 +385,6 @@ class DesktopConnector {
           max: 1600, quality: 78, hide: policy.hiddenApps(this.rules), self: [...this.selfPids()].filter(Number.isInteger),
         });
         this.lastShot = { width: shot.width, height: shot.height, scale: shot.scale, origin: shot.origin, handle: handle ? Number(handle) : 0 };
-        this.hud.effect({ type: "flash", rect: [shot.origin[0], shot.origin[1], Math.round(shot.width / shot.scale), Math.round(shot.height / shot.scale)] });
         return shot;
       },
     });
@@ -343,7 +401,6 @@ class DesktopConnector {
         const res = await this._h("ui_read", { handle: Number(t.win.handle), query: clip(find, 80), max: 260 }, STEP_TIMEOUT_MS);
         this.items = new Map(res.elements.map((e) => [e.id, e]));
         this.itemsWindow = res.window;
-        this.hud.effect({ type: "scan", rect: res.window.bounds, boxes: res.elements.filter((e) => e.actions).slice(0, 160).map((e) => e.bounds) });
         return res;
       },
     });
@@ -358,11 +415,9 @@ class DesktopConnector {
     return this.step({
       kind: "act", input: true, details: { action, text },
       target: async () => ({ win: this.itemsWindow, label: item.name || item.role, near: pt }),
-      show: (t, line) => {
-        if (action === "set_value") this.hud.effect({ type: "type", rect: item.bounds, text: clip(text, 160) });
-        else this.hud.effect({ type: "pointer", x: pt[0], y: pt[1], rect: item.bounds, label: line, kind: kindOf[action] || "move", ms: GLIDE_MS });
-      },
+      show: () => this.hud.effect({ type: "pointer", x: pt[0], y: pt[1], kind: kindOf[action] || "move", ms: GLIDE_MS }),
       perform: async () => {
+        this.hud.clearPath(pt[0], pt[1]);
         const r = await this._h("ui_act", { element: Number(id), action, text: String(text).slice(0, MAX_TYPE) }, STEP_TIMEOUT_MS);
         if (r.via === "mouse") this.lastPointer = { x: pt[0], y: pt[1], t: Date.now() };
         return r;
@@ -377,7 +432,7 @@ class DesktopConnector {
     return this.step({
       kind: "click", input: true, details: { button: btn, count },
       target: async () => { const w = await this._landing(pt); return { win: w, label: w.element && w.element.name, near: [pt.x, pt.y] }; },
-      show: (t, line) => this.hud.effect({ type: "pointer", x: pt.x, y: pt.y, label: line, kind: count === 2 ? "double" : btn === "right" ? "right" : "left", ms: GLIDE_MS }),
+      show: () => this.hud.effect({ type: "pointer", x: pt.x, y: pt.y, kind: count === 2 ? "double" : btn === "right" ? "right" : "left", ms: GLIDE_MS }),
       perform: async () => {
         const r = await this._h("click", { x: pt.x, y: pt.y, button: btn, count, glide: GLIDE_MS });
         this.lastPointer = { ...pt, t: Date.now() };
@@ -392,7 +447,7 @@ class DesktopConnector {
     return this.step({
       kind: "drag", input: true,
       target: async () => { const w = await this._landing(a); return { win: w, label: w.element && w.element.name, near: [a.x, a.y] }; },
-      show: (t, line) => this.hud.effect({ type: "drag", x1: a.x, y1: a.y, x2: b.x, y2: b.y, label: line }),
+      show: () => { this.hud.clearPath(b.x, b.y); this.hud.effect({ type: "drag", x1: a.x, y1: a.y, x2: b.x, y2: b.y }); },
       perform: async () => {
         this.dragging = true;
         try {
@@ -413,10 +468,7 @@ class DesktopConnector {
         const w = pt ? await this._landing(pt) : await this._foreground();
         return { win: w, near: pt ? [pt.x, pt.y] : (w.bounds ? center(w.bounds) : undefined) };
       },
-      show: (t, line) => {
-        const at = pt || (t.near ? { x: t.near[0], y: t.near[1] } : null);
-        if (at) this.hud.effect({ type: "scroll", x: at.x, y: at.y, direction: dir, label: line });
-      },
+      show: () => { if (pt) this.hud.effect({ type: "pointer", x: pt.x, y: pt.y, kind: "move", ms: GLIDE_MS }); },
       perform: async () => {
         const r = await this._h("scroll", { ...(pt || {}), direction: dir, amount: Math.max(1, Math.min(Number(amount) || 5, 50)), glide: pt ? 200 : 0 });
         if (pt) this.lastPointer = { ...pt, t: Date.now() };
@@ -432,7 +484,6 @@ class DesktopConnector {
     return this.step({
       kind: "type", input: true, details: { text: clip(value, 60), newline: /[\r\n]/.test(value) },
       target: async () => { const w = await this._foreground(); return { win: w, near: w.bounds ? center(w.bounds) : undefined }; },
-      show: () => this.hud.effect({ type: "type", text: clip(value, 160) }),
       perform: () => this._h("type", { text: value }, STEP_TIMEOUT_MS),
     });
   }
@@ -443,7 +494,6 @@ class DesktopConnector {
     return this.step({
       kind: "key", input: true, details: { keys: combo },
       target: async () => { const w = await this._foreground(); return { win: w, near: w.bounds ? center(w.bounds) : undefined }; },
-      show: () => this.hud.effect({ type: "key", keys: combo }),
       perform: () => this._h("key", { keys: combo, repeat: Math.max(1, Math.min(Number(repeat) || 1, 50)) }),
     });
   }
@@ -468,11 +518,7 @@ class DesktopConnector {
     return this.step({
       kind: "window", input: true, details: { action: act },
       target: async () => { const w = await this._window(handle); return { win: w, label: clip(w.title, 60), near: w.bounds ? center(w.bounds) : undefined }; },
-      perform: async (t) => {
-        const r = await this._h("window", { handle: Number(t.win.handle), action: act, x, y, width, height });
-        if (r && r.bounds && act !== "minimize" && act !== "close") this.hud.effect({ type: "window", rect: r.bounds, label: `${policy.describe({ kind: "window", action: act, label: t.win.appName })}` });
-        return r;
-      },
+      perform: (t) => this._h("window", { handle: Number(t.win.handle), action: act, x, y, width, height }),
     });
   }
 
@@ -495,7 +541,6 @@ class DesktopConnector {
           fg = await this._foreground().catch(() => null);
           if (matches(fg) || (fg && fg.handle && fg.title && (!before || String(fg.handle) !== String(before.handle)))) break;
         }
-        if (fg && fg.bounds) this.hud.effect({ type: "window", rect: fg.bounds, label: `Opened ${r.opened}` });
         return { ...r, window: fg && fg.handle ? { handle: fg.handle, app: fg.appName, title: fg.title } : null };
       },
     });
@@ -510,7 +555,7 @@ class DesktopConnector {
           opened.readError = null;
           if (opened.read.elements.length >= OPEN_MIN_PARTS) break;
         } catch (err) { opened.readError = err.message; }
-        if (Date.now() > until || !this.enabled || this.paused) break;
+        if (Date.now() > until || !this.enabled || this.halted || this.paused) break;
         await new Promise((res) => setTimeout(res, OPEN_POLL_MS * 2));
       }
     }
@@ -538,7 +583,7 @@ class DesktopConnector {
       }
     }
     const out = { done, failed, read: null };
-    if (readAfter && this.enabled && !this.paused) {
+    if (readAfter && this.enabled && !this.halted && !this.paused) {
       try { out.read = await this.read({}); } catch (err) { out.readError = err.message; }
     }
     return out;
