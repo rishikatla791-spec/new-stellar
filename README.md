@@ -22,6 +22,13 @@ This is a from-scratch rebuild of [N1kky-wed/Stellar](https://github.com/N1kky-w
 written as a learning project. `docs/notes/` explains how each part works and why
 it is built the way it is.
 
+Vormir was called Stellar (repository `new-stellar`) until December 2026. A
+few names inside keep the old word on purpose, because data made before the
+rename depends on them: the sign-in cookie, the sandbox containers and their
+labels, the `.stellar` folder in a project, and the `window.stellar` calls in
+widgets saved in old chats. Settings named `STELLAR_...` and an existing
+`stellar_local.db` still work too (`tests/test_rename.py`).
+
 The public landing page introduces Vormir at `/` before sign-in, and at
 `/welcome` for everyone; signed-in accounts keep their workspace at `/`.
 Its ribbon of light is drawn live with WebGL (`static/landing/silk.js`),
