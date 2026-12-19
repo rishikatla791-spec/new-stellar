@@ -145,7 +145,7 @@ class QuickTools {
       levelFrom(value, 0);
       return this._step("system", `Set the ${action} to ${value}`, async () => {
         const relative = /^\s*[+-]/.test(String(value));
-        const now = !relative ? 0 : action === "volume" ? (await this._sys("volume")).volume : parseInt((await this._sys("info")).brightness, 10);
+        const now = !relative ? 0 : action === "volume" ? (await this._sys("volume")).volume : parseInt((await this._sys("info", { want: "brightness" })).brightness, 10);
         if (relative && !Number.isFinite(now)) throw new Error("This display doesn't say its brightness.");
         const r = await this._sys(action, { level: levelFrom(value, now) });
         return `The ${action} is now ${r[action]}%.`;

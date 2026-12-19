@@ -10,7 +10,7 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime, System.Windows.Forms
 
 $THEME_KEY = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 $WAIT_MS = 5000
-$SAMPLE_MS = 400
+$SAMPLE_MS = 250
 
 # --- WinRT calls answer later: wait for them here ---
 $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
@@ -54,6 +54,8 @@ public static class VxSystem {
         set { Marshal.ThrowExceptionForHR(Open().SetMasterVolumeLevelScalar(value / 100f, Guid.Empty)); } }
     public static bool Mute { get { bool m; Marshal.ThrowExceptionForHR(Open().GetMute(out m)); return m; }
         set { Marshal.ThrowExceptionForHR(Open().SetMute(value, Guid.Empty)); } }
+    [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+    public static void ScreenOff() { PostMessageW((IntPtr)0xffff, 0x112, (IntPtr)0xF170, (IntPtr)2); }
     public static void ThemeChanged() { IntPtr r; SendMessageTimeout((IntPtr)0xffff, 0x1A, IntPtr.Zero, "ImmersiveColorSet", 2, 1000, out r); }
 }
 '@
@@ -81,34 +83,39 @@ function Set-Radio([string]$kind, [bool]$on) {
     @{ state = (Get-RadioState $kind) }
 }
 
-function Get-Info {
-    Use-Native
-    $null = [Windows.Networking.Connectivity.NetworkInformation, Windows.Networking.Connectivity, ContentType = WindowsRuntime]
-    $power = [System.Windows.Forms.SystemInformation]::PowerStatus
-    $battery = if ("$($power.BatteryChargeStatus)" -match 'NoSystemBattery') { 'none' } else {
-        "$([int]($power.BatteryLifePercent * 100))%, $(if ("$($power.PowerLineStatus)" -eq 'Online') { 'plugged in' } else { 'on battery' })" }
-    $os = Get-CimInstance Win32_OperatingSystem
-    $net = Try-Value { [Windows.Networking.Connectivity.NetworkInformation]::GetInternetConnectionProfile() }
-    $vpn = @([System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object {
-        "$($_.OperationalStatus)" -eq 'Up' -and ("$($_.NetworkInterfaceType)" -eq 'Ppp' -or "$($_.Name) $($_.Description)" -match 'VPN|WireGuard|Tailscale|TAP-Windows|Wintun') } | ForEach-Object { $_.Name })
-    $light = Try-Value { (Get-ItemProperty $THEME_KEY).AppsUseLightTheme }
-    [ordered]@{
-        computer = $env:COMPUTERNAME
-        windows = "$($os.Caption) $($os.Version)"
-        up_for = "{0:N1} hours" -f ((Get-Date) - $os.LastBootUpTime).TotalHours
-        battery = $battery
-        volume = Try-Value { "$([VxSystem]::Volume)%$(if ([VxSystem]::Mute) { ', muted' })" }
-        brightness = Try-Value { "$((Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness)%" }
-        internet = if ($net) { "$($net.ProfileName) ($(if ($net.IsWlanConnectionProfile) { 'Wi-Fi' } else { 'wired or other' }))" } else { 'not connected' }
-        vpn = if ($vpn.Count) { $vpn -join ', ' } else { 'none' }
-        wifi = Try-Value { Get-RadioState 'WiFi' }
-        bluetooth = Try-Value { Get-RadioState 'Bluetooth' }
-        theme = if ($light -eq 0) { 'dark' } else { 'light' }
-        memory = "{0:N1} of {1:N1} GB free" -f ($os.FreePhysicalMemory / 1MB), ($os.TotalVisibleMemorySize / 1MB)
-        disks = @([IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady -and "$($_.DriveType)" -eq 'Fixed' } | ForEach-Object {
-            "{0} {1:N0} of {2:N0} GB free" -f $_.Name, ($_.AvailableFreeSpace / 1GB), ($_.TotalSize / 1GB) })
-        displays = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { "$($_.Bounds.Width)x$($_.Bounds.Height)$(if ($_.Primary) { ' (main)' })" })
-    }
+# Each is looked up only when wanted: a few take a tenth of a second, most none.
+function Get-Os { if (-not $script:osNow) { $script:osNow = Get-CimInstance Win32_OperatingSystem }; $script:osNow }
+$FACTS = [ordered]@{
+    computer = { $env:COMPUTERNAME }
+    windows = { "$((Get-Os).Caption) $((Get-Os).Version)" }
+    up_for = { "{0:N1} hours" -f ((Get-Date) - (Get-Os).LastBootUpTime).TotalHours }
+    battery = {
+        $power = [System.Windows.Forms.SystemInformation]::PowerStatus
+        if ("$($power.BatteryChargeStatus)" -match 'NoSystemBattery') { 'none' } else {
+            "$([int]($power.BatteryLifePercent * 100))%, $(if ("$($power.PowerLineStatus)" -eq 'Online') { 'plugged in' } else { 'on battery' })" } }
+    volume = { Use-Native; "$([VxSystem]::Volume)%$(if ([VxSystem]::Mute) { ', muted' })" }
+    brightness = { "$((Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness)%" }
+    internet = {
+        $null = [Windows.Networking.Connectivity.NetworkInformation, Windows.Networking.Connectivity, ContentType = WindowsRuntime]
+        $net = [Windows.Networking.Connectivity.NetworkInformation]::GetInternetConnectionProfile()
+        if ($net) { "$($net.ProfileName) ($(if ($net.IsWlanConnectionProfile) { 'Wi-Fi' } else { 'wired or other' }))" } else { 'not connected' } }
+    vpn = {
+        $vpn = @([System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object {
+            "$($_.OperationalStatus)" -eq 'Up' -and ("$($_.NetworkInterfaceType)" -eq 'Ppp' -or "$($_.Name) $($_.Description)" -match 'VPN|WireGuard|Tailscale|TAP-Windows|Wintun') } | ForEach-Object { $_.Name })
+        if ($vpn.Count) { $vpn -join ', ' } else { 'none' } }
+    wifi = { Get-RadioState 'WiFi' }
+    bluetooth = { Get-RadioState 'Bluetooth' }
+    theme = { if ((Get-ItemProperty $THEME_KEY).AppsUseLightTheme -eq 0) { 'dark' } else { 'light' } }
+    memory = { "{0:N1} of {1:N1} GB free" -f ((Get-Os).FreePhysicalMemory / 1MB), ((Get-Os).TotalVisibleMemorySize / 1MB) }
+    disks = { [IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady -and "$($_.DriveType)" -eq 'Fixed' } | ForEach-Object {
+        "{0} {1:N0} of {2:N0} GB free" -f $_.Name, ($_.AvailableFreeSpace / 1GB), ($_.TotalSize / 1GB) } }
+    displays = { [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { "$($_.Bounds.Width)x$($_.Bounds.Height)$(if ($_.Primary) { ' (main)' })" } }
+}
+function Get-Info([string]$want) {
+    $script:osNow = $null
+    $all = [ordered]@{}
+    foreach ($name in @($FACTS.Keys)) { if (-not $want -or $want -eq $name) { $all[$name] = Try-Value $FACTS[$name] } }
+    $all
 }
 
 function Get-TopProcesses([string]$by, [int]$limit) {
@@ -196,7 +203,9 @@ function Search-Files($a) {
 function Invoke-Request($a) {
     switch ($a.op) {
         'ping' { @{ ok = $true } }
-        'info' { Get-Info }
+        'info' { Get-Info "$($a.want)" }
+        'sleep' { @{ done = [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false) } }
+        'screen_off' { Use-Native; [VxSystem]::ScreenOff(); @{ done = $true } }
         'processes' { Get-TopProcesses "$($a.by)" ([int]$a.limit) }
         'volume' { Use-Native; if ($null -ne $a.level) { [VxSystem]::Volume = [Math]::Max(0, [Math]::Min(100, [int]$a.level)); if ([int]$a.level -gt 0) { [VxSystem]::Mute = $false } }
             @{ volume = [VxSystem]::Volume; muted = [VxSystem]::Mute } }
