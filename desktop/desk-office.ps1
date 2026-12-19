@@ -6,9 +6,11 @@ $ProgressPreference = 'SilentlyContinue'
 [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 
-$CHART = @{ bar = 57; column = 51; line = 65; pie = 5; doughnut = -4120; area = 1 }
-$LAYOUT = @{ title = 1; content = 2; two = 4; only = 6 }
+# PowerShell names ignore case, so these can't be $CHART or $LAYOUT: a local $chart would replace them.
+$CHART_TYPES = @{ bar = 57; column = 51; line = 65; pie = 5; doughnut = -4120; area = 1 }
+$LAYOUT_NUMBERS = @{ title = 1; content = 2; two = 4; only = 6 }
 $AUTOMATION_NO_MACROS = 3
+$CHART_WAIT_MS = 15000
 $THEMES = @{
     dark  = @{ back = '0B0B10'; text = 'F4F4F6'; soft = 'A5A5B2'; panel = '1A1A22' }
     light = @{ back = 'FFFFFF'; text = '14141A'; soft = '5C5C69'; panel = 'F1F1F5' }
@@ -47,11 +49,24 @@ function Set-Theme($master, $theme, [string]$accent) {
 
 function Set-Place($shape, $x, $y, $w, $h) { $shape.Left = $x; $shape.Top = $y; $shape.Width = $w; $shape.Height = $h }
 
+# A chart's data opens in Excel, which may still be starting: wait for its sheet.
+function Open-ChartData($chartData) {
+    $until = [DateTime]::Now.AddMilliseconds($CHART_WAIT_MS)
+    do {
+        try {
+            $chartData.Activate()
+            $book = $chartData.Workbook
+            if ($book -and $book.Worksheets.Count) { return $book }
+        } catch { $script:chartError = $_.Exception.Message }
+        Start-Sleep -Milliseconds 200
+    } while ([DateTime]::Now -lt $until)
+    throw "Excel didn't open the chart's data. $script:chartError"
+}
+
 function Add-Chart($slide, $chart, $theme, $x, $y, $w, $h) {
-    $shape = $slide.Shapes.AddChart2(-1, $CHART["$($chart.kind)"], $x, $y, $w, $h, $true)
+    $shape = $slide.Shapes.AddChart2(-1, $CHART_TYPES["$($chart.kind)"], $x, $y, $w, $h, $true)
     $c = $shape.Chart
-    $c.ChartData.Activate()
-    $book = $c.ChartData.Workbook
+    $book = Open-ChartData $c.ChartData
     $grid = Get-Grid $chart.rows
     try {
         $sheet = $book.Worksheets.Item(1)
@@ -84,6 +99,10 @@ function Add-Chart($slide, $chart, $theme, $x, $y, $w, $h) {
         $labels = $series.DataLabels()
         $labels.Font.Size = 14
         $labels.Font.Color = (Get-Color $(if ($round) { '14141A' } else { $theme.text }))
+        if ($chart.kind -eq 'bar' -or $chart.kind -eq 'column') {          # the bars say their values: no scale needed
+            $c.Axes(2).HasMajorGridlines = $false
+            [void]$c.Axes(2).Delete()
+        }
     }
     $shape.AlternativeText = "$($chart.kind) chart"
 }
@@ -144,6 +163,10 @@ function New-Deck($a) {
     $app = Start-Office 'PowerPoint'
     $app.Visible = -1
     $deck = $app.Presentations.Add(-1)
+    try { Write-Deck $deck $a } catch { $deck.Saved = -1; $deck.Close(); throw }
+}
+
+function Write-Deck($deck, $a) {
     $deck.PageSetup.SlideWidth = 960
     $deck.PageSetup.SlideHeight = 540
     $theme = $THEMES["$($a.theme)"]
@@ -156,7 +179,7 @@ function New-Deck($a) {
         $aside = [bool]($s.chart -or $s.table -or $s.image)
         $bullets = @($s.bullets | Where-Object { $_ })
         $layout = if ($n -eq 1 -and -not $aside -and -not $bullets.Count) { 'title' } elseif ($bullets.Count -and $aside) { 'two' } elseif ($bullets.Count) { 'content' } else { 'only' }
-        $slide = $deck.Slides.AddSlide($n, $master.CustomLayouts.Item($LAYOUT[$layout]))
+        $slide = $deck.Slides.AddSlide($n, $master.CustomLayouts.Item($LAYOUT_NUMBERS[$layout]))
         $view.GotoSlide($n)
         $title = $slide.Shapes.Title
         $title.TextFrame.TextRange.Text = "$($s.title)"
@@ -183,6 +206,10 @@ function New-Workbook($a) {
     $app = Start-Office 'Excel'
     $app.Visible = $true
     $book = $app.Workbooks.Add(-4167)                            # one empty sheet
+    try { Write-Workbook $book $a } catch { $book.Close($false); throw }
+}
+
+function Write-Workbook($book, $a) {
     $n = 0
     foreach ($s in @($a.sheets)) {
         $n++
@@ -196,7 +223,7 @@ function New-Workbook($a) {
         $table.TableStyle = 'TableStyleMedium2'
         [void]$range.Columns.AutoFit()
         if ($s.chart) {
-            $shape = $sheet.Shapes.AddChart2(-1, $CHART["$($s.chart)"], $range.Left + $range.Width + 24, 12, 520, 300)
+            $shape = $sheet.Shapes.AddChart2(-1, $CHART_TYPES["$($s.chart)"], $range.Left + $range.Width + 24, 12, 520, 300)
             $shape.Chart.SetSourceData($range, 2)
         }
     }
@@ -206,11 +233,15 @@ function New-Workbook($a) {
 }
 
 # --- Word. Its built-in styles go by number, so they are right in every language. ---
-$STYLE = @{ title = -63; heading = -2; subheading = -3; bullet = -49; text = -1 }
+$STYLE_NUMBERS = @{ title = -63; heading = -2; subheading = -3; bullet = -49; text = -1 }
 function New-Document($a) {
     $app = Start-Office 'Word'
     $app.Visible = $true
     $doc = $app.Documents.Add()
+    try { Write-Document $doc $a } catch { $doc.Close(0); throw }
+}
+
+function Write-Document($doc, $a) {
     $doc.Styles.Item(-1).Font.Name = 'Segoe UI'
     $n = 0
     foreach ($b in @($a.blocks)) {
@@ -219,7 +250,7 @@ function New-Document($a) {
         $range = $doc.Paragraphs.Item($doc.Paragraphs.Count).Range
         if ($b.kind -ne 'table') {
             $range.Text = "$($b.text)"
-            $range.Style = $doc.Styles.Item($STYLE["$($b.kind)"])
+            $range.Style = $doc.Styles.Item($STYLE_NUMBERS["$($b.kind)"])
             continue
         }
         $range.Style = $doc.Styles.Item(-1)
