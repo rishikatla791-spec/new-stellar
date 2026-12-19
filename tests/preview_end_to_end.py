@@ -35,7 +35,7 @@ with sync_playwright() as p:
     context.add_cookies([{'name':'__Host-stellar_session','value':spec['cookie'],'url':spec['url'],'secure':True,'httpOnly':True}])
     page=context.new_page()
     page.goto(spec['url'],wait_until='domcontentloaded')
-    page.locator('#nav-preview').click()
+    page.locator('#input').fill('/preview'); page.locator('#input').press('Enter')
     expect(page.locator('#preview-project option[value="'+spec['project']+'"]')).to_have_count(1)
     page.locator('#preview-project').select_option(spec['project'])
     frame=page.frame_locator('#preview-viewport iframe')

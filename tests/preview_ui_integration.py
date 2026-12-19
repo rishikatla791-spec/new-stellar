@@ -38,7 +38,7 @@ with sync_playwright() as p:
     page=context.new_page(); errors=[]
     page.on('pageerror',lambda error:errors.append(str(error)))
     page.goto(spec['url'],wait_until='domcontentloaded')
-    page.locator('#nav-preview').click()
+    page.locator('#input').fill('/preview'); page.locator('#input').press('Enter')
     expect(page.locator('#preview-project option[value="abcdef123456"]')).to_have_count(1)
     page.locator('#preview-project').select_option('abcdef123456')
     expect(page.frame_locator('#preview-viewport iframe').locator('h1')).to_have_text('Live application')
@@ -68,8 +68,7 @@ with sync_playwright() as p:
     expect(page.locator('#preview-viewport iframe')).to_have_count(0)
     mode['value']='ok'
     page.set_viewport_size({'width':390,'height':844})
-    page.locator('#menu-btn').click()
-    page.locator('#nav-preview').click()
+    page.locator('#input').fill('/preview'); page.locator('#input').press('Enter')
     expect(page.locator('#preview-pane')).to_be_visible()
     expect(page.locator('#preview-project option[value="abcdef123456"]')).to_have_count(1)
     page.locator('#preview-project').select_option('abcdef123456')

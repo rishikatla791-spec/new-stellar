@@ -2202,6 +2202,13 @@ async function modeCommand(mode, rest) {
   await sendMessage(rest, pendingFiles(), { mode });
 }
 
+/* Preview, Terminal and Files have no button of their own: a command presses the kept one. */
+function openKept(id) {
+  const b = document.getElementById(id);
+  if (b.disabled) { toast(b.title || "That isn't available right now.", { kind: "info" }); return; }
+  if (b.getAttribute("aria-expanded") !== "true") b.click();
+}
+
 const COMMANDS = [
   { name: "plan", group: "Modes", args: "[task]", desc: "Research and a step-by-step plan to approve; changes nothing", run: (r) => modeCommand("plan", r) },
   { name: "develop", group: "Modes", args: "[task]", desc: "Build, run and deploy in verified steps", run: (r) => modeCommand("develop", r) },
@@ -2216,13 +2223,17 @@ const COMMANDS = [
   { name: "model", group: "Workspace", desc: "Choose the model", run: () => { const b = document.getElementById("model-pill"); if (b) b.click(); } },
   { name: "tasks", group: "Workspace", desc: "Your scheduled tasks", run: () => openSettingsAt("set-tasks") },
   { name: "memory", group: "Workspace", desc: "What Vormir remembers about you", run: () => openSettingsAt("set-memory") },
+  { name: "preview", group: "Workspace", desc: "See a running project beside the chat", run: () => openKept("nav-preview") },
+  { name: "terminal", group: "Workspace", desc: "Open the terminal", run: () => openKept("btn-terminal-toggle") },
+  { name: "files", group: "Workspace", desc: "Files this chat made", run: () => openKept("nav-files") },
   { name: "help", group: "Workspace", desc: "All commands", run: showHelp },
   { name: "bg", group: "Work", args: "<task>", desc: "Run a long task in the background, get notified", run: async (r) => { if (!r) { bgMode.set(true); refreshPlaceholder(); return; } bgMode.set(true); await needChat(); await sendMessage(r, pendingFiles()); } },
   { name: "review", group: "Work", args: "[what]", desc: "Structured review: verdict and findings with fixes", run: (r) => runWork("review", "/review " + (r || "the latest work in this chat")) },
   { name: "explain", group: "Work", args: "[what]", desc: "Step-by-step explanation of the latest result", run: (r) => runWork("explain", "/explain " + (r || "the latest result")) },
   { name: "test", group: "Work", args: "[what]", desc: "Verify what was just built, with a pass/fail report", run: (r) => runWork("test", "/test " + (r || "what was just built")) },
   { name: "deploy", group: "Projects", args: "[what]", desc: "Deploy the current project and check it is live", run: (r) => runWork("deploy", "/deploy " + (r || "the current project")) },
-  { name: "angel", group: "Security", args: "<url|repo>", desc: "Run Project ANGEL containerized security & secret audit", run: (r) => runWork("angel", "/angel " + (r || "")) },
+  // Only in the desktop app: see angel_allowed() in app.py.
+  ...(!window.vormirDesktop ? [] : [{ name: "angel", group: "Security", args: "<url|repo>", desc: "Run Project ANGEL containerized security & secret audit", run: (r) => runWork("angel", "/angel " + (r || "")) }]),
   { name: "restore", group: "Projects", desc: "Roll a project back to a checkpoint", run: openRestore },
 ];
 
@@ -2351,7 +2362,7 @@ el.composer.addEventListener("submit", async (e) => {
   const angelTrailRe = new RegExp(`^(${urlCandidate})\\s+(?:follows\\s+)?${angelShorthand}$`, "i");
   const angelLeadRe = new RegExp(`^(?:run\\s+)?${angelShorthand}\\s+(?:on\\s+|for\\s+|against\\s+)?(${urlCandidate})$`, "i");
 
-  const angelUrlMatch = text.match(angelTrailRe) || text.match(angelLeadRe);
+  const angelUrlMatch = window.vormirDesktop && (text.match(angelTrailRe) || text.match(angelLeadRe));
   if (angelUrlMatch && !running) {
     let targetUrl = angelUrlMatch[1].replace(/^[<"']|[>"']$/g, "").replace(/[.,;!?]+$/, "");
     if (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://") && !targetUrl.startsWith("/lab")) {
