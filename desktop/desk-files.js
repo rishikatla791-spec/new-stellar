@@ -9,7 +9,8 @@
        (PowerShell, shell and git start-up files, Python packages) are never changed, and no new
        file of a kind that runs on a double-click is made
      - nothing is lost for good: a deleted or replaced file goes to the Recycle Bin
-     - only documents, pictures and media are opened, never programs or scripts
+     - only documents, pictures and media are opened, never programs or scripts, and a document Helios
+       wrote as plain text is marked like a download, so Office opens it in Protected View
      - only this PC's own drives (a network path would send the user's sign-in to its server)
    Every check is made on the real path, after links and short names are resolved. */
 "use strict";
@@ -25,9 +26,15 @@ const WALK_DEPTH = 7;
 const DEFAULT_FOUND = 25;
 
 const SECRET_DIRS = new Set([".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".gemini", ".vormir", ".claude", ".codex", ".config", ".password-store", "appdata"]);
-const SECRET_FILE = /^(\.env(\..*)?|.*\.env|id_(rsa|dsa|ecdsa|ed25519).*|.*\.(pem|key|pfx|p12|kdbx?|ppk|jks|keystore|ovpn|rdp)|\.npmrc|\.netrc|_netrc|\.pypirc|\.git-credentials|credentials(\.\w+)?|client_secret.*\.json|\.pgpass|\.my\.cnf|\.dockercfg|\.htpasswd|\.yarnrc\.yml|.*\.(tfvars|p8|token)|ssh_host_.*_key|\.claude\.json|ntuser\.dat.*)$/i;
+const SECRET_FILE = /^(\.env(\..*)?|.*\.env|id_(rsa|dsa|ecdsa|ed25519).*|.*\.(pem|key|pfx|p12|kdbx?|ppk|jks|keystore|ovpn|rdp)|\.npmrc|\.netrc|_netrc|\.pypirc|\.git-credentials|credentials(\.\w+)?|client_secret.*\.json|\.pgpass|\.my\.cnf|\.dockercfg|\.htpasswd|\.yarnrc\.yml|.*\.(tfvars|p8|token)|ssh_host_.*_key|\.claude\.json|ntuser\.dat.*|\.(bash|python|node_repl|psql|mysql)_history|(token|auth|service[-_]?account.*)\.json|secrets?\.(json|ya?ml|toml|ini|txt|xml|properties)|.*\.(tfstate|gpg|asc)(\.backup)?|wallet\.dat|.*\.(key|pem)\.\w+)$/i;
+// Under .git: addresses of remotes, which may hold an access token.
+const GIT_SECRET = /\\\.git\\(.*\\)?(config(\.worktree)?|fetch_head)$/i;
 // Text Helios writes must not become something that runs when clicked.
-const RUNS = new Set("bat cmd com exe hta jse lnk msi pif ps1 psd1 psm1 pth reg scr url vbe vbs wsf wsh".split(" "));
+const RUNS = new Set(("appref-ms application bat chm cmd com cpl diagcab dll exe gadget hta inf iqy jar jse library-ms lnk msc msi msix pif ps1 ps1xml psd1 psm1 pth "
+  + "reg scf scr sct search-ms settingcontent-ms slk theme themepack url vbe vbs vsto wll wsf wsh xla xlam xll xlsb xlsm docm dotm pptm").split(" "));
+// Plain text that Office opens as a live document (a CSV's formulas, an RTF's links).
+const OFFICE_TEXT = new Set("csv tsv rtf xml doc docx xls xlsx ppt pptx odt ods odp".split(" "));
+const DOWNLOADED = "[ZoneTransfer]\r\nZoneId=3\r\n";
 const extension = (p) => path.win32.extname(p).slice(1).toLowerCase();
 const SKIP_DIRS = new Set(["node_modules", ".git", ".venv", "venv", "__pycache__", "$recycle.bin", "system volume information"]);
 const OPENABLE = new Set(("txt md rtf pdf doc docx odt xls xlsx ods csv tsv ppt pptx odp epub json xml yaml yml log ics html htm "
@@ -90,7 +97,7 @@ class Files {
 
   _secret(real) {
     const parts = real.slice(3).split("\\").filter(Boolean);
-    if (/\\\.git\\config$/i.test(real)) return true;         // may hold an access token in a remote's address
+    if (GIT_SECRET.test(real)) return true;
     return parts.some((s) => SECRET_DIRS.has(s.toLowerCase())) || SECRET_FILE.test(parts[parts.length - 1] || "")
       || this.noRead.some((d) => inside(real, d));
   }
@@ -118,7 +125,18 @@ class Files {
   // from: the file it comes from, when its kind stays the same (moving an installer is fine).
   _notRunnable(target, from = "") {
     const ext = extension(target);
-    if (RUNS.has(ext) && ext !== extension(from)) throw new Error(`Helios doesn't make .${ext} files, which run when opened. Ask the user to do this step.`);
+    if (ext === extension(from)) return;
+    // A script in a project is code; on the Desktop or in Downloads it waits to be double-clicked.
+    const loose = ext === "js" && Object.values(this.places).some((p) => realPath(p).toLowerCase() === path.win32.dirname(target).toLowerCase());
+    if (RUNS.has(ext) || loose) throw new Error(`Helios doesn't make .${ext} files${loose ? " here" : ""}, which run when opened. Ask the user to do this step.`);
+  }
+
+  /** Windows' own mark for a file from the internet: Office then shows it in Protected View, where nothing in it runs. */
+  async _mark(p, from = "") {
+    if (!OFFICE_TEXT.has(extension(p)) || extension(p) === extension(from)) return;
+    await fs.promises.writeFile(`${p}:Zone.Identifier`, DOWNLOADED).catch((e) => {
+      if (!["ENOENT", "EINVAL", "ENOTSUP"].includes(e.code)) throw e;      // a USB stick's file system keeps no marks
+    });
   }
 
   async _free(target, overwrite) {
@@ -168,10 +186,11 @@ class Files {
     const value = String(text == null ? "" : text);
     if (Buffer.byteLength(value) > MAX_WRITE) throw new Error("That's more than 2 MB of text.");
     await fs.promises.mkdir(path.win32.dirname(p), { recursive: true });
-    if (append) { await fs.promises.appendFile(p, value, "utf8"); return { path: p, did: "added to" }; }
+    if (append) { await fs.promises.appendFile(p, value, "utf8"); await this._mark(p); return { path: p, did: "added to" }; }
     const replaced = await this._free(p, overwrite);
     // wx: never over a file that appeared meanwhile.
     await fs.promises.writeFile(p, value, { encoding: "utf8", flag: "wx" });
+    await this._mark(p);
     return { path: p, did: replaced ? "replaced (the old one is in the Recycle Bin)" : "created" };
   }
 
@@ -206,6 +225,7 @@ class Files {
     let left = 0;
     const filter = (src) => { check(); const secret = this._secret(src); left += secret ? 1 : 0; return !secret; };
     await fs.promises.cp(from, target, { recursive: true, force: false, errorOnExist: true, filter });
+    await this._mark(target, from);
     return { path: target, did: `copied here${left ? `, without ${left} file(s) or folder(s) that hold keys or sign-ins` : ""}` };
   }
 
@@ -221,6 +241,7 @@ class Files {
       await fs.promises.cp(from, target, { recursive: true, force: false, errorOnExist: true, filter: () => { check(); return true; } });
       await this.trash(from);
     }
+    await this._mark(target, from);
     return { path: target, did: "moved here" };
   }
 
@@ -232,6 +253,7 @@ class Files {
     this._notRunnable(target, from);
     if (target.toLowerCase() !== from.toLowerCase()) await this._free(target, false);
     await fs.promises.rename(from, target);
+    await this._mark(target, from);
     return { path: target, did: "renamed" };
   }
 
@@ -261,7 +283,10 @@ class Files {
     const found = new Map();
     let via = "the Windows index";
     if (this.search) {
-      const r = await this.search({ ...q, folder: root, limit: q.limit * 3 }).catch(() => null);
+      const r = await this.search({ ...q, folder: root, limit: q.limit * 3 }).catch((e) => {
+        if (q.content) throw new Error(`Windows' search didn't answer, so words inside files can't be looked for now (${e.message}).`);
+        return null;                                            // names can still be found by looking ourselves
+      });
       for (const f of (r && r.files) || []) if (f.path && !this._secret(f.path)) found.set(f.path.toLowerCase(), { path: f.path, size: f.size, modified: Date.parse(f.modified) || 0 });
     }
     // A folder the index leaves out: look for ourselves, for a moment. (What is inside files only the index knows.)

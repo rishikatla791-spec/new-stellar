@@ -49,7 +49,7 @@ test("an existing file is only replaced when asked, and the old one goes to the 
 
 test("keys, sign-ins and app data are never opened, listed or copied", async (t) => {
   const { files, put } = setup(t);
-  for (const f of [".ssh/id_rsa", "documents/.env", "documents/keys.env", "documents/server.pem", "AppData/Roaming/x/Cookies", "vormir-data/vormir.db", ".aws/credentials", "documents/repo/.git/config", "documents/a.tfvars", ".pgpass"]) {
+  for (const f of [".ssh/id_rsa", "documents/.env", "documents/keys.env", "documents/server.pem", "AppData/Roaming/x/Cookies", "vormir-data/vormir.db", ".aws/credentials", "documents/repo/.git/config", "documents/a.tfvars", ".pgpass", ".bash_history", "documents/r/.git/modules/m/config", "documents/r/.git/FETCH_HEAD", "documents/token.json", "documents/service-account-x.json", "documents/encryption.key.lock", "documents/secrets.yml"]) {
     put(f, "secret");
     assert.throws(() => files.resolve(f), /never opens/, f);
   }
@@ -90,6 +90,8 @@ test("no new file that runs when clicked, but an installer can be moved", async 
   const { files, put } = setup(t);
   put("downloads/setup.exe"); put("downloads/a.txt", "echo");
   await assert.rejects(files.write("Desktop\\a.bat", "x"), /run when opened/);
+  for (const ext of ["js", "jar", "msc", "chm", "xll", "settingcontent-ms"]) await assert.rejects(files.write(`Downloads\\a.${ext}`, "x"), /run when opened/, ext);
+  await files.write("Documents\\site\\app.js", "code in a project is fine");
   await assert.rejects(files.rename("Downloads\\a.txt", "a.cmd"), /run when opened/);
   await assert.rejects(files.copy("Downloads\\a.txt", "Desktop\\a.ps1"), /run when opened/);
   await files.move("Downloads\\setup.exe", "Desktop");
@@ -102,6 +104,19 @@ test("a copy says what it left out, and stops when the user presses Stop", async
   assert.match((await files.copy("Documents\\p", "Downloads\\p")).did, /without 1/);
   await assert.rejects(files.copy("Documents\\p", "Downloads\\q", { check: () => { throw new Error("stopped"); } }), /stopped/);
   assert.throws(() => files.resolve("constructor\\x", { write: true }) && assert.fail("resolved"), /resolved/);
+});
+
+test("a document written as plain text is marked like a download, and a copy keeps the mark", async (t) => {
+  const { files, put } = setup(t);
+  const mark = (p) => { try { return fs.readFileSync(`${p}:Zone.Identifier`, "utf8"); } catch { return ""; } };
+  const made = await files.write("Documents\\a.csv", "=WEBSERVICE(1)");
+  assert.match(mark(made.path), /ZoneId=3/);
+  assert.match(mark((await files.copy("Documents\\a.csv", "Downloads")).path), /ZoneId=3/);
+  const plain = await files.write("Documents\\b.txt", "x");
+  assert.equal(mark(plain.path), "");
+  assert.match(mark((await files.rename("Documents\\b.txt", "b.rtf")).path), /ZoneId=3/);
+  put("documents/own.csv");
+  assert.equal(mark((await files.move("Documents\\own.csv", "Desktop")).path), "", "the user's own file stays as it was");
 });
 
 test("a folder can't be moved or copied into itself", async (t) => {
