@@ -24,6 +24,7 @@ const GLIDE_MS = 110;                // how long the pointer glides to a click: 
 const FOCUS_SETTLE_MS = 60;
 const OPEN_WAIT_MS = 8000;           // how long an opening app may take to show its window
 const OPEN_POLL_MS = 120;
+const SAME_WINDOW_MS = 700;          // how long a new window of an app already in front may take
 const OTHER_WINDOW_MS = 2500;        // when to settle for a new window that isn't named like the app
 const MAX_BATCH = 30;
 const OPEN_READ_MS = 4000;           // how long to wait for an opened app's content
@@ -382,14 +383,14 @@ class DesktopConnector {
   _at(pt) { this.hud.clearPath(pt.x, pt.y); return this._h("at", pt); }
 
   /* --- the tools -------------------------------------------------------------- */
-  async screenshot({ display, window_handle: handle } = {}) {
+  async screenshot({ display, window_handle: handle } = {}, { max = 1600, quality = 78 } = {}) {
     return this.step({
       kind: "screenshot", input: false,
       target: async () => (handle ? { win: await this._window(handle) } : {}),
       perform: async () => {
         const shot = await this._h("screenshot", {
           display: Number.isInteger(display) ? display : -1, handle: handle ? Number(handle) : 0,
-          max: 1600, quality: 78, hide: policy.hiddenApps(this.rules), self: [...this.selfPids()].filter(Number.isInteger),
+          max, quality, hide: policy.hiddenApps(this.rules), self: [...this.selfPids()].filter(Number.isInteger),
         });
         this.lastShot = { width: shot.width, height: shot.height, scale: shot.scale, origin: shot.origin, handle: handle ? Number(handle) : 0 };
         return shot;
@@ -491,7 +492,12 @@ class DesktopConnector {
     return this.step({
       kind: "type", input: true, details: { text: clip(value, 60), newline: /[\r\n]/.test(value) },
       target: async () => { const w = await this._foreground(); return { win: w, near: w.bounds ? center(w.bounds) : undefined }; },
-      perform: () => this._h("type", { text: value }, STEP_TIMEOUT_MS),
+      perform: async () => {
+        const r = await this._h("type", { text: value }, STEP_TIMEOUT_MS);
+        // Look in the box: what was typed is only called typed when it is there (null: the box can't be read).
+        const { seen = null } = (await this._h("has_text", { text: value }).catch(() => null)) || {};
+        return { ...r, seen, ...(seen === false ? { note: "The box doesn't hold exactly this text. Read it before going on; don't type it again blindly." } : {}) };
+      },
     });
   }
 
@@ -529,11 +535,11 @@ class DesktopConnector {
     });
   }
 
-  /** Open an app, wait just until its window is in front, and read that window. */
-  async openApp({ name = "" } = {}) {
+  /** Open an app and wait until its window is in front, but no longer than waitMs. */
+  async launchApp({ name = "", waitMs = OPEN_WAIT_MS } = {}) {
     const app = clip(name, 80);
     if (!app) throw new Error("Give the app's name, like Notepad, Excel or WhatsApp.");
-    const opened = await this.step({
+    return this.step({
       kind: "launch", input: true, details: {},
       target: async () => ({ label: app }),
       perform: async () => {
@@ -543,10 +549,13 @@ class DesktopConnector {
         const matches = (w) => w && w.handle && [w.title, w.appName, w.app]
           .some((s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "").includes(want.slice(0, 12)));
         let fg = null;
-        for (const since = Date.now(); Date.now() - since < OPEN_WAIT_MS;) {
+        for (const since = Date.now(); Date.now() - since < waitMs;) {
           await new Promise((res) => setTimeout(res, OPEN_POLL_MS));
           fg = await this._foreground().catch(() => null);
-          if (matches(fg)) break;
+          // With the app already in front, give its new window a moment to come before taking the old one.
+          const old = matches(fg) && before && String(fg.handle) === String(before.handle);
+          if (matches(fg) && !(old && Date.now() - since < SAME_WINDOW_MS)) break;
+          if (old) continue;
           if (Date.now() - since < OTHER_WINDOW_MS) continue;
           // Something else is in front (a screenshot overlay, a notification): the app's own window counts, wherever it is.
           const own = (await this._h("windows")).find(matches);
@@ -557,9 +566,14 @@ class DesktopConnector {
           }
           if (fg && fg.handle && fg.title && (!before || String(fg.handle) !== String(before.handle))) break;
         }
-        return { ...r, window: fg && fg.handle ? { handle: fg.handle, app: fg.appName, title: fg.title } : null };
+        return { ...r, shown: !!matches(fg), window: fg && fg.handle ? { handle: fg.handle, app: fg.appName, title: fg.title } : null };
       },
     });
+  }
+
+  /** Open an app and read its window. */
+  async openApp({ name = "" } = {}) {
+    const opened = await this.launchApp({ name });
     // Its parts come back with it, so Helios can act at once without another round trip.
     return opened.window ? { ...opened, ...(await this.readSoon(opened.window.handle)) } : opened;
   }

@@ -42,6 +42,9 @@ public static class VxDesk
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] static extern short VkKeyScanW(char c);
+    [StructLayout(LayoutKind.Sequential)] struct GUITHREADINFO { public int size, flags; public IntPtr active, focus, capture, menuOwner, moveSize, caret; public RECT caretRect; }
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeoutW(IntPtr h, uint msg, IntPtr w, string l, uint flags, uint ms, out UIntPtr result);
     [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint code, uint type);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, EnumProc f, IntPtr l);
@@ -77,6 +80,9 @@ public static class VxDesk
     const uint INPUT_MOUSE = 0, INPUT_KEYBOARD = 1;
     const uint KEYUP = 0x2, UNICODE = 0x4, EXTENDED = 0x1;
     const uint WHEEL = 0x0800, HWHEEL = 0x1000;
+    const uint EM_REPLACESEL = 0xC2;
+    const long ES_MULTILINE = 0x4, ES_READONLY = 0x800;
+    const int HAS_TEXT_MS = 1200, HAS_TEXT_MAX = 500000;
     static readonly IntPtr MARK = new IntPtr(0x564D5852);      // "VMXR": input Vormir made
 
     /* ------------------------------------------------------------- the loop */
@@ -143,6 +149,7 @@ public static class VxDesk
             case "drag": return Drag(Int(a, "x1"), Int(a, "y1"), Int(a, "x2"), Int(a, "y2"), Int(a, "glide", 350));
             case "scroll": return Scroll(a);
             case "type": return TypeText(Str(a, "text", ""));
+            case "has_text": return HasText(Str(a, "text", ""));
             case "key": return Key(Str(a, "keys", ""), Math.Max(1, Math.Min(Int(a, "repeat", 1), 50)));
             case "clipboard_get": return new D { { "text", OnSta(() => WF.Clipboard.ContainsText() ? WF.Clipboard.GetText() : "") } };
             case "clipboard_set": { var s = Str(a, "text", ""); OnSta(() => { WF.Clipboard.SetText(s.Length == 0 ? " " : s); return ""; }); return new D { { "copied", s.Length } }; }
@@ -446,6 +453,7 @@ public static class VxDesk
 
     static object TypeText(string text)
     {
+        if (Insert(text)) return new D { { "typed", text.Length }, { "via", "insert" } };
         var events = new List<INPUT>();
         foreach (char c in text.Replace("\r\n", "\n"))
         {
@@ -464,7 +472,62 @@ public static class VxDesk
             Send(events.Skip(i).Take(40).ToArray());
             Thread.Sleep(8);
         }
-        return new D { { "typed", text.Length } };
+        return new D { { "typed", text.Length }, { "via", "keys" } };
+    }
+
+    // A standard text box (Edit, RichEdit: Notepad, most dialogs) takes the whole text in one message, at the cursor
+    // and with undo. The new Notepad loses and mixes up quick keys, however they are sent; this can't.
+    static bool Insert(string text)
+    {
+        if (text.IndexOfAny(new[] { '\t', '\n', '\r' }) >= 0 && !Multiline()) return false;     // there a tab or enter is a key: it moves on
+        IntPtr box = FocusedBox();
+        if (box == IntPtr.Zero || (GetWindowLongPtr(box, -16).ToInt64() & ES_READONLY) != 0) return false;
+        UIntPtr r;
+        // "abort if hung", so a stuck app can't hold Vormir up. A null result is the one sure sign it wasn't taken.
+        return SendMessageTimeoutW(box, EM_REPLACESEL, new IntPtr(1), text.Replace("\r\n", "\n").Replace("\n", "\r\n"), 0x2, 3000, out r) != IntPtr.Zero;
+    }
+    static bool Multiline()
+    {
+        IntPtr box = FocusedBox();
+        return box != IntPtr.Zero && (GetWindowLongPtr(box, -16).ToInt64() & ES_MULTILINE) != 0;
+    }
+    static IntPtr FocusedBox()
+    {
+        uint pid;
+        var info = new GUITHREADINFO { size = Marshal.SizeOf(typeof(GUITHREADINFO)) };
+        if (!GetGUIThreadInfo(GetWindowThreadProcessId(GetForegroundWindow(), out pid), ref info) || info.focus == IntPtr.Zero) return IntPtr.Zero;
+        string box = ClassOf(info.focus);
+        return box == "Edit" || box.StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase) ? info.focus : IntPtr.Zero;
+    }
+
+    // Does the box with the cursor hold this text now? true, false, or null when it can't be read. Only the answer
+    // leaves here, never what the box holds, and a password box is not looked at.
+    static object HasText(string text)
+    {
+        string want = NoSpaces(text);
+        object seen = null;
+        for (var since = DateTime.UtcNow; (DateTime.UtcNow - since).TotalMilliseconds < HAS_TEXT_MS;)
+        {
+            string now = null;
+            if (!Within(HAS_TEXT_MS, () => { now = FocusedText(); }) || now == null) return new D { { "seen", null } };
+            seen = NoSpaces(now).Contains(want);
+            if ((bool)seen) break;
+            Thread.Sleep(40);
+        }
+        return new D { { "seen", seen } };
+    }
+    static string NoSpaces(string s) { return new string(s.Where(c => !char.IsWhiteSpace(c) && c != '\u200B' && c != '\uFEFF').ToArray()); }
+    static string FocusedText()
+    {
+        try
+        {
+            var el = AutomationElement.FocusedElement; object pat;
+            if (el == null || el.Current.IsPassword) return null;
+            if (el.TryGetCurrentPattern(TextPattern.Pattern, out pat)) return ((TextPattern)pat).DocumentRange.GetText(HAS_TEXT_MAX);
+            if (el.TryGetCurrentPattern(ValuePattern.Pattern, out pat)) return ((ValuePattern)pat).Current.Value;
+        }
+        catch (Exception) { }                                              // gone, or not readable: not known
+        return null;
     }
 
     /* ------------------------------------------------------------- windows */
@@ -556,6 +619,21 @@ public static class VxDesk
         return info;
     }
 
+    // What a person calls the app. Store apps all run in one host, and some programs describe themselves as
+    // "Notepad.exe": their windows end their title with the name.
+    static string NameOf(string[] app, string title)
+    {
+        if (app[0] == "explorer.exe") return "File Explorer";
+        bool program = app[1].EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+        if (app[0] == "applicationframehost.exe" || program)
+        {
+            int at = title.LastIndexOf(" - ", StringComparison.Ordinal);
+            string last = (at < 0 ? title : title.Substring(at + 3)).Trim();
+            if (last.Length > 0 && last.Length <= 40) return last;
+        }
+        return program ? app[1].Substring(0, app[1].Length - 4) : app[1].EndsWith(".Root") ? app[1].Substring(0, app[1].Length - 5) : app[1];
+    }
+
     static D WindowInfo(IntPtr h)
     {
         if (h == IntPtr.Zero) return new D { { "handle", 0L }, { "app", "unknown" }, { "appName", "Nothing" }, { "title", "" } };
@@ -566,7 +644,7 @@ public static class VxDesk
         GetWindowTextW(h, sb, sb.Capacity);
         var r = Bounds(h);
         return new D {
-            { "handle", h.ToInt64() }, { "pid", (long)pid }, { "app", app[0] }, { "appName", app[1] }, { "title", sb.ToString() },
+            { "handle", h.ToInt64() }, { "pid", (long)pid }, { "app", app[0] }, { "appName", NameOf(app, sb.ToString()) }, { "title", sb.ToString() },
             { "bounds", new[] { r.L, r.T, r.R - r.L, r.B - r.T } }, { "minimized", IsIconic(h) }, { "maximized", IsZoomed(h) },
         };
     }
@@ -660,12 +738,13 @@ public static class VxDesk
         return n == want ? 100 : n.StartsWith(want) ? 80 - Math.Min(n.Length - want.Length, 40) : n.Contains(want) ? 40 - Math.Min(n.Length - want.Length, 30) : 0;
     }
 
-    // The apps in Start as (name, AppUserModelID), read from shell:AppsFolder; kept for a minute.
+    // The apps in Start as (name, AppUserModelID), read from shell:AppsFolder. Reading them takes a second, so they
+    // are kept; when an app isn't among them, Launch reads them again (it may have just been installed).
     static List<string[]> startApps;
     static DateTime startAppsAt = DateTime.MinValue;
-    static List<string[]> StartApps()
+    static List<string[]> StartApps(double keepMinutes = 60)
     {
-        if (startApps != null && DateTime.UtcNow - startAppsAt < TimeSpan.FromMinutes(1)) return startApps;
+        if (startApps != null && DateTime.UtcNow - startAppsAt < TimeSpan.FromMinutes(keepMinutes)) return startApps;
         try
         {
             startApps = OnSta(() =>
@@ -716,10 +795,14 @@ public static class VxDesk
         string want = name.ToLowerInvariant(), best = null; int bestScore = 0;
         // Every app in Start, Store apps (like WhatsApp) included, through Windows' Apps folder.
         string appId = null, appName = null; int appScore = 0;
-        foreach (var app in StartApps())
+        foreach (var keep in new[] { 60.0, 1.0 })
         {
-            int score = Score(app[0].ToLowerInvariant(), want);
-            if (score > appScore) { appScore = score; appId = app[1]; appName = app[0]; }
+            foreach (var app in StartApps(keep))
+            {
+                int score = Score(app[0].ToLowerInvariant(), want);
+                if (score > appScore) { appScore = score; appId = app[1]; appName = app[0]; }
+            }
+            if (appScore >= 60) break;
         }
         if (appId != null && appScore >= 40)
         {
