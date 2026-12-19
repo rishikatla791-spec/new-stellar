@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block html_class %} class="spot-page"{% endblock %}
-{% block title %}{{ "Register" if mode == "register" else "Sign in" }} · Stellar{% endblock %}
+{% block title %}{{ "Register" if mode == "register" else "Sign in" }} · Vormir{% endblock %}
 {% block head %}
   <link rel="preload" as="font" type="font/woff2" href="{{ url_for('static', filename='fonts/outfit.woff2') }}" crossorigin>
   <link rel="stylesheet" href="{{ url_for('static', filename='auth.css') }}">
@@ -38,7 +38,7 @@
 
 {% block body %}
 <main class="spot" data-spot>
-  <p class="spot-brand" aria-hidden="true">STELLΛR</p>
+  <p class="spot-brand" aria-hidden="true">VORMIR</p>
 
   <div class="spot-card" data-stage>
     <span class="rail" aria-hidden="true"></span>
@@ -129,8 +129,8 @@
   Google's half of the sign-in happens here, in the browser. The Firebase
   SDK opens Google's account picker in a popup and returns an ID token:
   a JWT Google has signed. That token goes to /auth/google, which checks
-  the signature and starts an ordinary Stellar session. Firebase's own
-  copy of the sign-in is then discarded, so logging out of Stellar leaves
+  the signature and starts an ordinary Vormir session. Firebase's own
+  copy of the sign-in is then discarded, so logging out of Vormir leaves
   nothing signed in behind it.
 #}
 <script type="module">
@@ -196,7 +196,7 @@
       }
       showError(data.error || "Sign-in failed (HTTP " + res.status + ").");
     } catch (err) {
-      if (SETUP_HINTS[err.code]) console.warn("Stellar setup:", SETUP_HINTS[err.code]);
+      if (SETUP_HINTS[err.code]) console.warn("Vormir setup:", SETUP_HINTS[err.code]);
       if (!QUIET.has(err.code)) showError(MESSAGES[err.code] || "Google sign-in failed. Try again.");
     }
     button.disabled = false;

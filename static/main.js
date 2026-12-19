@@ -1,4 +1,4 @@
-/* Stellar frontend.
+/* Vormir frontend.
  *
  * No framework, matching the original.
  *
@@ -758,7 +758,7 @@ function addReplyActions(bubble) {
     const tag = document.createElement("span");
     tag.className = `route-tag route-${wrap.dataset.routeTier || "core"}`;
     const model = wrap.dataset.routeModel;
-    const named = model && window.stellarModelName ? window.stellarModelName(model) : model;
+    const named = model && window.vormirModelName ? window.vormirModelName(model) : model;
     tag.textContent = model ? `${wrap.dataset.routeLabel} · ${named}` : wrap.dataset.routeLabel;
     const why = wrap.dataset.routeReason ? `Routed here for ${wrap.dataset.routeReason}` : "";
     tag.title = [model, why].filter(Boolean).join(" · ");
@@ -857,7 +857,7 @@ function appendMessage(msg, { markdown = false } = {}) {
     bubble.appendChild(renderAttachments(msg.attachments));
   }
   // For the shell's additions around a message (static/vormir-runs.js: the run card, the saved mark).
-  document.dispatchEvent(new CustomEvent("stellar:message", { detail: { msg, wrap } }));
+  document.dispatchEvent(new CustomEvent("vormir:message", { detail: { msg, wrap } }));
   return bubble;
 }
 
@@ -941,7 +941,7 @@ function renderChatList() {
     el.chatList.appendChild(p);
   }
   for (const chat of loose) el.chatList.appendChild(chatItem(chat));
-  document.dispatchEvent(new CustomEvent("stellar:chats", { detail: { chats: state.chats, current: state.chatId } }));
+  document.dispatchEvent(new CustomEvent("vormir:chats", { detail: { chats: state.chats, current: state.chatId } }));
 }
 
 /* One chat's row in the sidebar: open it, or rename or delete it. */
@@ -1015,7 +1015,7 @@ async function selectChat(chatId) {
   if (state.turn && state.turn.chatId !== chatId) detachTurn();
 
   state.chatId = chatId;
-  document.dispatchEvent(new CustomEvent("stellar:chat", { detail: { id: chatId } }));
+  document.dispatchEvent(new CustomEvent("vormir:chat", { detail: { id: chatId } }));
   const priorBuildStatus = document.getElementById("build-run-status");
   if (priorBuildStatus) priorBuildStatus.hidden = true;
   try { localStorage.setItem("stellar:lastChat", chatId); } catch (e) { /* private mode */ }
@@ -1252,11 +1252,11 @@ function connectionLost(turn) {
 }
 
 /* While a reply is on its way: the identity's eight-dot spinner and its own calm
-   words (brand.js LN.VERBS, plus Stellar's below), never "Loading…". General
+   words (brand.js LN.VERBS, plus Vormir's below), never "Loading…". General
    states ("Thinking…", "Switching model…") rotate through the words; a tool's
    own line ("Searching the web for …") stays as written, because it says what
    is really happening. */
-const STELLAR_VERBS = [
+const VORMIR_VERBS = [
   "Reading your message", "Weighing the options", "Sketching a plan", "Lining up the steps",
   "Connecting the dots", "Checking the details", "Finding the right words", "Gathering sources",
   "Warming up the sandbox", "Tidying the answer",
@@ -1264,7 +1264,7 @@ const STELLAR_VERBS = [
 const GENERAL_STATUS = /^(thinking|working|switching model|loading|one moment)/i;
 
 function statusWords() {
-  return [...((window.LN && window.LN.VERBS) || []), ...STELLAR_VERBS];
+  return [...((window.LN && window.LN.VERBS) || []), ...VORMIR_VERBS];
 }
 
 function ensureStatus(turn) {
@@ -1331,7 +1331,7 @@ function settleBubble(turn, id) {
 
 function handleEvent(turn, ev) {
   // Every turn event, for the live checklist and the time/tokens line (static/progress.js).
-  document.dispatchEvent(new CustomEvent("stellar:turn-event", { detail: { turn, ev } }));
+  document.dispatchEvent(new CustomEvent("vormir:turn-event", { detail: { turn, ev } }));
   switch (ev.type) {
     case "user_message":
       if (!el.messages.querySelector(`.msg[data-id="${ev.id}"]`)) {
@@ -1439,7 +1439,7 @@ function handleEvent(turn, ev) {
 function finishTurn(turn, { done = false } = {}) {
   if (turn.finished) return;
   turn.finished = true;
-  document.dispatchEvent(new CustomEvent("stellar:turn-end", { detail: { turn, done } }));
+  document.dispatchEvent(new CustomEvent("vormir:turn-end", { detail: { turn, done } }));
   if (turn.source) turn.source.close();
   if (turn.lostTimer) clearTimeout(turn.lostTimer);
   dropStatus(turn);
@@ -1504,11 +1504,11 @@ function detachTurn() {
   turn.resolve();
 }
 
-/* Background mode: a long job Stellar works through on its own (up to 30
+/* Background mode: a long job Vormir works through on its own (up to 30
    steps, no questions) while the user does something else, with a
    notification when it is done. Also "/bg " in front of a message. One
    send at a time: the switch turns itself off after sending. */
-/* Background mode: a long job Stellar works through on its own (up to 30
+/* Background mode: a long job Vormir works through on its own (up to 30
    steps, no questions) while the user does something else, with a
    notification when it is done. Turned on by /bg (no button: Rishi asked
    for a clean message bar); it applies to the next message only. */
@@ -1901,7 +1901,7 @@ function setMode(mode, { save = false } = {}) {
   const chat = state.chats.find((c) => c.id === state.chatId);
   if (chat) chat.mode = mode;
   refreshPlaceholder();
-  document.dispatchEvent(new CustomEvent("stellar:mode", { detail: { mode } }));
+  document.dispatchEvent(new CustomEvent("vormir:mode", { detail: { mode } }));
   if (save && state.chatId !== null) {
     api(`/api/chats/${state.chatId}/mode`, { method: "POST", body: JSON.stringify({ mode }) }).catch(() => {});
   }
@@ -2327,7 +2327,7 @@ async function runSlash(text) {
   return true;
 }
 
-/* Approve & build / Revise, from a plan card Stellar drew. */
+/* Approve & build / Revise, from a plan card Vormir drew. */
 async function handleCardCommand(w, name, data) {
   const planId = Number(data && data.plan);
   if (!Number.isInteger(planId) || planId <= 0) return;
@@ -2442,7 +2442,7 @@ el.topNew.addEventListener("click", () => newChat());
  * whatever the user does with it.
  *
  * It runs in a sandboxed iframe: scripts, but an opaque origin, so no
- * access to Stellar's cookies, storage or API. The frame is loaded from
+ * access to Vormir's cookies, storage or API. The frame is loaded from
  * /widget-frame, whose own Content-Security-Policy blocks every network
  * request, so a widget cannot send what it shows or what is typed into it
  * anywhere either. It talks to the page through postMessage alone, which
@@ -2455,7 +2455,7 @@ function widgetPrefs() {
   catch (e) { return {}; }
 }
 
-/* The Stellar widget kit: a design system and motion loaded into every
+/* The Vormir widget kit: a design system and motion loaded into every
  * widget frame, so a widget built from its classes looks designed and
  * moves well without the model writing any of it. Numbers marked
  * data-count count up when shown and glide from the old value to the new
@@ -2884,7 +2884,7 @@ function renderInteraction(ev) {
   });
 
   // Drawn by the page, outside the frame, so a widget cannot pass itself
-  // off as part of Stellar's own interface.
+  // off as part of Vormir's own interface.
   const label = document.createElement("div");
   label.className = "widget-label";
   label.textContent = isSpec ? interfaceLabel(ev) : live ? liveLabel(ev.goal) : "Interactive widget from Vormir";
@@ -3022,7 +3022,7 @@ window.addEventListener("message", async (e) => {
     case "event": {
       if (w.kind !== "interface" || !w.wid || w.closed) return;
       if (msg.notify) {
-        // The interface asks to talk to Stellar - a button like "Generate
+        // The interface asks to talk to Vormir - a button like "Generate
         // more" that the user clicked. Its text goes as the user's next
         // message, marked with where it came from: one at a time, only
         // while no reply is running here, never in a burst.
@@ -3050,7 +3050,7 @@ window.addEventListener("message", async (e) => {
       break;
 
     case "command":
-      // Only cards Stellar drew (interfaces), only the commands it knows.
+      // Only cards Vormir drew (interfaces), only the commands it knows.
       if (w.kind !== "interface" || !["approve_plan", "revise_plan"].includes(msg.name)) return;
       handleCardCommand(w, msg.name, msg.data).catch((err) => toast(err.message));
       break;
@@ -3265,7 +3265,7 @@ function initTerminal() {
   new ResizeObserver(() => fitTerminal()).observe(termEl.drawer);
 }
 
-/* Full screen: the "Stellar Console". The drawer covers the window and,
+/* Full screen: the "Vormir Console". The drawer covers the window and,
    where the browser allows, the whole screen. Escape stays with the shell
    while that lasts (editors need it): the browser then exits on a held
    Escape, and the button or Ctrl+Shift+F exit at any time. */
@@ -3493,7 +3493,7 @@ const settingsEl = {
    list (with an Auto option that routes), or AGY's own models. Kept in a
    function so switching backend rebuilds it without reloading the dialog. */
 function fillModelOptions(me) {
-  const named = (m) => (window.stellarModelName ? window.stellarModelName(m) : m);
+  const named = (m) => (window.vormirModelName ? window.vormirModelName(m) : m);
   const option = (label, value, selected, id) => {
     const o = new Option(label, value, false, selected);
     if (id) o.title = id;
@@ -3855,7 +3855,7 @@ if ("serviceWorker" in navigator) {
     .catch(() => { /* notifications simply stay unavailable */ });
   navigator.serviceWorker.addEventListener("message", (e) => {
     const m = e.data || {};
-    // A notification was clicked while Stellar was already open.
+    // A notification was clicked while Vormir was already open.
     if (m.type === "open") openChatFromUrl(m.url);
   });
 }

@@ -184,7 +184,7 @@
     }
     state.firstPoll = false;
     state.unread = unread;
-    document.title = (unread ? `(${unread}) ` : "") + "Workspace · Stellar";
+    document.title = (unread ? `(${unread}) ` : "") + "Workspace · Vormir";
   }
   const WORDS = { done: "finished", failed: "stopped with an error", cancelled: "was stopped", timed_out: "ran out of time", interrupted: "was interrupted" };
   function finished(s) {
@@ -194,7 +194,7 @@
     if (!document.hidden) toast(text, "Open", () => { location.hash = s.id; });
     if ("Notification" in window && Notification.permission === "granted" && document.hidden) {
       try {
-        const n = new Notification(`Stellar ${WORDS[s.status] || s.status}`, { body: `${s.project} · ${s.title}`, tag: `ws-${s.id}`, icon: "/static/favicon.svg" });
+        const n = new Notification(`Vormir ${WORDS[s.status] || s.status}`, { body: `${s.project} · ${s.title}`, tag: `ws-${s.id}`, icon: "/static/favicon.svg" });
         n.onclick = () => { window.focus(); location.hash = s.id; n.close(); };
       } catch (e) { /* notifications are a bonus */ }
     }
@@ -240,7 +240,7 @@
     const form = document.getElementById("ws-session-tpl").content.querySelector(".ws-composer").cloneNode(true);
     const input = form.querySelector("textarea"), send = form.querySelector(".ws-send");
     form.querySelector(".ws-stop").remove(); form.querySelector(".ws-queue").remove();
-    input.placeholder = "Describe what to build or change. Stellar works in the folder by itself and checks the result.";
+    input.placeholder = "Describe what to build or change. Vormir works in the folder by itself and checks the result.";
     input.rows = 2;
     send.textContent = "Start";
     const chip = form.querySelector(".ws-folder-chip span");
@@ -462,16 +462,16 @@
       const reload = el("button", "ws-sw"); reload.type = "button"; reload.title = "Reload"; reload.append(icon("refresh"));
       const phone = el("button", "ws-sw"); phone.type = "button"; phone.title = "Phone width"; phone.append(icon("phone"));
       const out = el("button", "ws-sw"); out.type = "button"; out.title = "Open in a new tab"; out.append(icon("external"));
-      const real = el("button", "ws-sw"); real.type = "button"; real.title = "Open in Stellar's browser"; real.append(icon("globe"));
+      const real = el("button", "ws-sw"); real.type = "button"; real.title = "Open in Vormir's browser"; real.append(icon("globe"));
       bar.append(url, reload, phone, real, out);
       const screen = el("div", "ws-screen"); node.append(bar, screen);
       let src = "";
       const load = async () => {
         try {
           const link = await api(`/api/workspace/sessions/${d.id}/preview-link`);
-          if (!link.entry) { url.textContent = "No page yet"; screen.replaceChildren(empty("Nothing to preview yet", "When Stellar writes an index.html, it shows here.")); return; }
+          if (!link.entry) { url.textContent = "No page yet"; screen.replaceChildren(empty("Nothing to preview yet", "When Vormir writes an index.html, it shows here.")); return; }
           src = link.url; url.textContent = link.entry;
-          const frame = el("iframe", "ws-frame"); frame.title = "Preview of the page Stellar built";
+          const frame = el("iframe", "ws-frame"); frame.title = "Preview of the page Vormir built";
           frame.setAttribute("sandbox", "allow-scripts allow-forms allow-popups"); frame.src = src;
           if (phone.classList.contains("on")) { frame.style.width = "390px"; frame.style.boxShadow = "var(--lift-2)"; }
           screen.replaceChildren(frame);
@@ -565,7 +565,7 @@
             if (c.output) box.append(el("pre", "out" + (c.ok === false ? " bad" : ""), c.output));
             else if (c.ok === null) box.append(el("div", "about", "running…"));
             return box;
-          }) : [el("div", "about", "No commands yet. Every command Stellar runs shows here with its output.")]));
+          }) : [el("div", "about", "No commands yet. Every command Vormir runs shows here with its output.")]));
           if (stick) node.scrollTop = node.scrollHeight;
         } catch (err) { node.replaceChildren(el("div", "bad", err.message)); }
         if (alive && running()) timer = setTimeout(load, 3000);

@@ -1,4 +1,4 @@
-/* Stellar in Rishi's brand identity (2026-11-28): the app layer.
+/* Vormir in Rishi's brand identity (2026-11-28): the app layer.
    Loads last: main.css + look.css (the old dark look, still providing many pieces), then the identity kit
    (identity/tokens.css, palette.css, brand.css, orb.css), then this file.
    Rules kept: #F6F6FF page, his nine colours as ink, #7359DB main button, soft-tinted shadows, the pearl
@@ -330,7 +330,7 @@ svg:not(.ln-i) { display: inline-block; vertical-align: middle; }
 .composer-hint { height: auto; padding: 6px 24px 14px; color: var(--ink-faint); font-size: 12px; text-align: center; }
 .attach-chip { background: var(--soft-50); border: 0; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); }
 
-/* On Home the composer sits on the stage's slot (stellar.js sets --cx/--cy/--cw from the slot). */
+/* On Home the composer sits on the stage's slot (vormir-shell.js sets --cx/--cy/--cw from the slot). */
 .chat.is-home #composer { position: absolute; z-index: 5; left: var(--cx, 0px); top: var(--cy, 0px); width: var(--cw, 760px); max-width: none; margin: 0; padding: 0; }
 .chat.is-home .composer-card { padding: 20px 14px 12px 26px; box-shadow: inset 0 0 0 1px var(--line-strong), 0 2px 4px rgb(var(--shade) / .05), 0 30px 64px -30px rgb(var(--shade) / .65); }
 .chat.is-home .composer-card textarea { font-size: 17.5px; min-height: 54px; }

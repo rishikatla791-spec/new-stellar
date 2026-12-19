@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#020206">
   <meta name="color-scheme" content="dark">
-  <meta name="description" content="Stellar is a self-hosted AI agent: it searches the web, writes and runs code in its own sandbox, makes images and slide decks, and ships what it builds.">
-  <title>Stellar · Beyond the event horizon</title>
+  <meta name="description" content="Vormir is a self-hosted AI agent: it searches the web, writes and runs code in its own sandbox, makes images and slide decks, and ships what it builds.">
+  <title>Vormir · Beyond the event horizon</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   <link rel="preload" as="font" type="font/woff2" href="{{ url_for('static', filename='landing/fonts/montserrat-latin-var.woff2') }}" crossorigin>
   <link rel="modulepreload" href="{{ url_for('static', filename='cosmos/space/space.js') }}">
@@ -17,7 +17,7 @@
 {% set signed_in = g.user is not none %}
 {% set entry = 'https://stellarai.site/' if static_export else url_for('index') if signed_in else url_for('auth.register') %}
 {% set entry_label = 'Get started' if static_export else 'Open workspace' if signed_in else 'Get started' %}
-{# the Stellar browser extension: a download, so it works on the copies
+{# the Vormir browser extension: a download, so it works on the copies
    deployed on their own too #}
 {% set extension = 'https://github.com/manohar-munna/Stellar-extension/archive/refs/heads/main.zip' %}
 {# static_export: the copy deployed on its own (deploy/vercel_landing.py),
@@ -69,9 +69,9 @@
   <a class="skip-link" href="#features">Skip to content</a>
 
   <header class="nav" data-nav>
-    <a class="brand" href="#home" aria-label="Stellar, back to top">
+    <a class="brand" href="#home" aria-label="Vormir, back to top">
       <svg class="brand__star" aria-hidden="true"><use href="#i-star"/></svg>
-      <span class="brand__name" aria-hidden="true">STELLΛR</span>
+      <span class="brand__name" aria-hidden="true">VORMIR</span>
     </a>
     <nav class="nav__links" aria-label="Main">
       <a href="#home" data-spy="home" aria-current="true">Home</a>
@@ -81,7 +81,7 @@
       <span class="nav__indicator" aria-hidden="true"></span>
     </nav>
     <div class="nav__actions">
-      <a class="btn btn--faint nav__cta nav__ext" href="{{ extension }}" rel="noopener" title="Download the Stellar browser extension (.zip)" aria-label="Get the extension"><span class="nav__ext-label">Extension</span><svg class="btn__icon btn__icon--down" aria-hidden="true"><use href="#i-download"/></svg></a>
+      <a class="btn btn--faint nav__cta nav__ext" href="{{ extension }}" rel="noopener" title="Download the Vormir browser extension (.zip)" aria-label="Get the extension"><span class="nav__ext-label">Extension</span><svg class="btn__icon btn__icon--down" aria-hidden="true"><use href="#i-download"/></svg></a>
       <a class="btn btn--ghost nav__cta" href="{{ entry }}">{{ entry_label }}</a>
     </div>
   </header>
@@ -94,13 +94,13 @@
      <div class="hero__pin">
       <div class="hero__stack" data-hero>
         <p class="eyebrow rise" style="--d: .1s"><span class="eyebrow__line" aria-hidden="true"></span>Beyond the event horizon<span class="eyebrow__line eyebrow__line--end" aria-hidden="true"></span></p>
-        <h1 class="wordmark" id="hero-title" aria-label="Stellar">
-          <span class="wordmark__row" aria-hidden="true"><span style="--i:0">S</span><span style="--i:1">T</span><span style="--i:2">E</span><span style="--i:3">L</span><span style="--i:4">L</span><span style="--i:5">Λ</span><span style="--i:6">R</span></span>
+        <h1 class="wordmark" id="hero-title" aria-label="Vormir">
+          <span class="wordmark__row" aria-hidden="true"><span style="--i:0">V</span><span style="--i:1">O</span><span style="--i:2">R</span><span style="--i:3">M</span><span style="--i:4">I</span><span style="--i:5">R</span></span>
         </h1>
         <p class="hero__lede rise" style="--d: .85s">An AI that goes the distance. It searches the web, writes and runs code in its own sandbox, makes images and decks, and ships what it builds.</p>
         <div class="hero__actions rise" style="--d: 1.05s">
           <a class="btn btn--light" href="{{ entry }}">{{ entry_label }} <svg class="btn__icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-          <a class="btn btn--ghost" href="{{ extension }}" rel="noopener" title="Download the Stellar browser extension (.zip)">Get the extension <svg class="btn__icon btn__icon--down" aria-hidden="true"><use href="#i-download"/></svg></a>
+          <a class="btn btn--ghost" href="{{ extension }}" rel="noopener" title="Download the Vormir browser extension (.zip)">Get the extension <svg class="btn__icon btn__icon--down" aria-hidden="true"><use href="#i-download"/></svg></a>
           <a class="btn btn--ghost" href="#features">Explore</a>
         </div>
       </div>
@@ -119,14 +119,14 @@
       <header class="section-head">
         <p class="kicker reveal"><span class="kicker__num">01</span> Capabilities</p>
         <h2 class="h2 reveal" id="features-title">Everything in orbit, <em>one conversation away.</em></h2>
-        <p class="section-lede reveal">Stellar doesn't stop at an answer. It searches, writes and runs code, makes images and decks, and ships what it builds, all from one conversation.</p>
+        <p class="section-lede reveal">Vormir doesn't stop at an answer. It searches, writes and runs code, makes images and decks, and ships what it builds, all from one conversation.</p>
       </header>
 
       <div class="bento">
         <article class="card card--wide reveal" style="--c: 132 86 255; --c2: 255 40 160" data-card>
           <span class="card__icon"><svg aria-hidden="true"><use href="#i-chat"/></svg></span>
           <h3 class="card__title">An agent, not just a chat</h3>
-          <p class="card__text">Talk it through with Google's Gemini models. Stellar plans the steps, picks the tools, and shows each one while it works.</p>
+          <p class="card__text">Talk it through with Google's Gemini models. Vormir plans the steps, picks the tools, and shows each one while it works.</p>
           <p class="card__meta">Gemini · Model picker · Your files</p>
           <div class="card__orbit" aria-hidden="true"><span class="orbit__tool" style="--c: 207 232 255">web_search</span><span class="orbit__tool" style="--c: 77 125 255">lab_execute</span><span class="orbit__tool" style="--c: 255 63 174">make_presentation</span></div>
         </article>
@@ -150,7 +150,7 @@
         <article class="card reveal" style="--c: 255 40 160; --c2: 190 64 160" data-card>
           <span class="card__icon"><svg aria-hidden="true"><use href="#i-image"/></svg></span>
           <h3 class="card__title">Images</h3>
-          <p class="card__text">Describe a picture and Stellar makes it, right in the conversation.</p>
+          <p class="card__text">Describe a picture and Vormir makes it, right in the conversation.</p>
           <p class="card__meta">Image generation</p>
         </article>
         <article class="card reveal" style="--c: 190 64 160; --c2: 255 40 160" data-card>
@@ -180,7 +180,7 @@
         <article class="card card--half reveal" style="--c: 255 40 160; --c2: 132 86 255" data-card>
           <span class="card__icon"><svg aria-hidden="true"><use href="#i-rocket"/></svg></span>
           <h3 class="card__title">Apps it can ship</h3>
-          <p class="card__text">When Stellar builds a web app, it can deploy it to an address of its own, ready to open and share.</p>
+          <p class="card__text">When Vormir builds a web app, it can deploy it to an address of its own, ready to open and share.</p>
           <p class="card__meta">Its own address</p>
         </article>
         <article class="card card--half reveal" style="--c: 132 86 255; --c2: 214 236 255" data-card>
@@ -198,7 +198,7 @@
         <header class="tesseract__head">
           <p class="kicker"><span class="kicker__num">02</span> The tesseract</p>
           <h2 class="h2" id="tess-title">Four dimensions. <em>One request.</em></h2>
-          <p class="section-lede">In the film, time becomes a place you can move through. Stellar unfolds a request the same way: into steps you can watch, one dimension at a time.</p>
+          <p class="section-lede">In the film, time becomes a place you can move through. Vormir unfolds a request the same way: into steps you can watch, one dimension at a time.</p>
           <svg class="hypercube" viewBox="-100 -100 200 200" aria-hidden="true" data-hypercube></svg>
         </header>
         <ol class="steps" data-steps>
@@ -208,7 +208,7 @@
           </li>
           <li class="step" style="--c: 56 110 255">
             <span class="step__axis">y</span>
-            <div><h3 class="step__title">Plan</h3><p class="step__text">Stellar works out the steps and picks the tools the job needs.</p></div>
+            <div><h3 class="step__title">Plan</h3><p class="step__text">Vormir works out the steps and picks the tools the job needs.</p></div>
           </li>
           <li class="step" style="--c: 255 40 160">
             <span class="step__axis">z</span>
@@ -227,11 +227,11 @@
     <section class="section about" id="about" aria-labelledby="about-title" data-section="about">
       <div class="about__intro">
         <div>
-          <p class="kicker reveal"><span class="kicker__num">03</span> About Stellar</p>
+          <p class="kicker reveal"><span class="kicker__num">03</span> About Vormir</p>
           <h2 class="h2 reveal" id="about-title">Built to go far. <em>Kept close to home.</em></h2>
         </div>
         <div class="about__copy">
-          <p class="reveal">Some ideas need more than a reply. They need somewhere to search, to experiment, to be built and shown to someone else. Stellar puts all of that behind one conversation.</p>
+          <p class="reveal">Some ideas need more than a reply. They need somewhere to search, to experiment, to be built and shown to someone else. Vormir puts all of that behind one conversation.</p>
           <p class="reveal">It runs on your own server with your own keys. Nobody gets in until an administrator says so, and the code it writes runs in containers that can't reach the machine they run on.</p>
         </div>
       </div>
@@ -271,7 +271,7 @@
       <h2 class="closing__title reveal" id="closing-title">Your next chapter<br><em>starts on the far side.</em></h2>
       <div class="closing__actions reveal">
         {% if not static_export %}<a class="btn btn--light" href="{{ entry }}">{{ entry_label }} <svg class="btn__icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>{% endif %}
-        <a class="btn btn--ghost" href="{{ extension }}" rel="noopener" title="Download the Stellar browser extension (.zip)">Get the extension <svg class="btn__icon btn__icon--down" aria-hidden="true"><use href="#i-download"/></svg></a>
+        <a class="btn btn--ghost" href="{{ extension }}" rel="noopener" title="Download the Vormir browser extension (.zip)">Get the extension <svg class="btn__icon btn__icon--down" aria-hidden="true"><use href="#i-download"/></svg></a>
         {% if not static_export and not signed_in %}<a class="link" href="{{ url_for('auth.login') }}">I already have an account</a>{% endif %}
       </div>
       <p class="closing__note reveal">Invite-only. An administrator approves every new account.</p>
@@ -282,9 +282,9 @@
   <footer class="footer" data-footer>
     <div class="footer__inner">
       <div class="footer__brand">
-        <a class="brand" href="#home" aria-label="Stellar, back to top">
+        <a class="brand" href="#home" aria-label="Vormir, back to top">
           <svg class="brand__star" aria-hidden="true"><use href="#i-star"/></svg>
-          <span class="brand__name" aria-hidden="true">STELLΛR</span>
+          <span class="brand__name" aria-hidden="true">VORMIR</span>
         </a>
         <p class="footer__line">Ideas / Assistant / Builder</p>
       </div>
@@ -293,7 +293,7 @@
         <a href="#tesseract">Tesseract</a>
         <a href="#about">About</a>
         {% if not static_export %}<a href="{{ url_for('landing_page') }}">Crimson edition</a>{% endif %}
-        <a href="https://github.com/rishikatla791-spec/new-stellar" target="_blank" rel="noopener noreferrer">Source <svg aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
+        <a href="https://github.com/rishikatla791-spec/vormir" target="_blank" rel="noopener noreferrer">Source <svg aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
       </nav>
       <p class="footer__note">Gargantua, the wormhole and the tesseract are drawn live on your graphics card: light paths from general relativity, no video.</p>
     </div>

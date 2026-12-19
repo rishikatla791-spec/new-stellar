@@ -1,4 +1,4 @@
-/* Stellar landing page.
+/* Vormir landing page.
  *
  * Motion vocabulary, used everywhere so the page feels like one piece:
  *   --ease-out   long, soft deceleration for things arriving
@@ -469,7 +469,7 @@ main, .footer { position: relative; z-index: 1; }
 @keyframes bob { 50% { transform: translateY(4px); } }
 
 /* Entrance: the eyebrow's lines stretch out from the words, the letters of
-   STELLAR gather in from a wider spacing, everything else rises. */
+   VORMIR gather in from a wider spacing, everything else rises. */
 .js .intro { opacity: 0; translate: 0 18px; }
 .js .eyebrow .eyebrow__line { scale: 0 1; }
 .js .wordmark__row > span {

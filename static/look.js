@@ -1,8 +1,8 @@
-/* The pieces of Stellar's look that need a script (main.js stays as it is):
+/* The pieces of Vormir's look that need a script (main.js stays as it is):
 
    - Home, in Rishi's brand identity (2026-11-27): the live 3D orb, the date,
      a greeting with his name that rises word by word, a rolling verb, a slot
-     the composer moves into (stellar.js), and a row of starters. Built into
+     the composer moves into (vormir-shell.js), and a row of starters. Built into
      main.js's empty chat when it appears.
    - The star in the composer opens the model menu: search, Auto, and the
      models this server's keys can use, saved as the same preferred_model as
@@ -29,7 +29,7 @@
   /* Each model's one-word name from static/model-names.js ("gemini-3.6-flash" -> "Quasar").
      Without that file: "gemini-3-flash-preview" -> ["Gemini 3 Flash", "Preview"]. */
   function modelName(id) {
-    if (window.stellarModelName) return [window.stellarModelName(id), ""];
+    if (window.vormirModelName) return [window.vormirModelName(id), ""];
     let rest = String(id || "").replace(/^models\//, "");
     let tag = "";
     rest = rest.replace(/-(preview|exp|experimental|latest)(-[\w.-]+)?$/i, (m, t) => {
@@ -70,11 +70,11 @@
   const effortVal = document.getElementById("model-effort-val");
   const effortSub = document.getElementById("model-effort-sub");
 
-  const agyFamily = window.stellarAgyFamily || ((id) => id);
-  const agyEffort = window.stellarAgyEffort || (() => null);
-  const agyCompose = window.stellarAgyCompose || ((f, e) => f + "-" + e);
-  const agyFamilyName = window.stellarAgyFamilyName || ((f) => f);
-  const agyEffortLabel = window.stellarAgyEffortLabel || ((e) => e);
+  const agyFamily = window.vormirAgyFamily || ((id) => id);
+  const agyEffort = window.vormirAgyEffort || (() => null);
+  const agyCompose = window.vormirAgyCompose || ((f, e) => f + "-" + e);
+  const agyFamilyName = window.vormirAgyFamilyName || ((f) => f);
+  const agyEffortLabel = window.vormirAgyEffortLabel || ((e) => e);
 
   const models = {
     list: null, fallback: "", chosen: "",
@@ -426,7 +426,7 @@
     // Vormir: the empty chat is the void itself, with only the chat bar on it.
     if (document.documentElement.classList.contains("vx")) {
       empty.replaceChildren();
-      document.dispatchEvent(new CustomEvent("stellar:home"));
+      document.dispatchEvent(new CustomEvent("vormir:home"));
       return;
     }
     const stage = el("div", "home-stage");
@@ -456,7 +456,7 @@
     sub.append(verb, " next?");
     copy.appendChild(sub);
 
-    // The composer moves onto this slot while Home shows (stellar.js); the form itself never leaves its place.
+    // The composer moves onto this slot while Home shows (vormir-shell.js); the form itself never leaves its place.
     const slot = el("div", "home-slot");
     slot.setAttribute("aria-hidden", "true");
     copy.appendChild(slot);
@@ -476,7 +476,7 @@
     requestAnimationFrame(() => requestAnimationFrame(() => h.classList.add("is-in")));
     rollVerb(verb);
     if (window.LnOrb) window.LnOrb.scan(stage);
-    document.dispatchEvent(new CustomEvent("stellar:home"));
+    document.dispatchEvent(new CustomEvent("vormir:home"));
   }
 
   /* Home is lit while the home screen shows and no panel is open. */
@@ -560,7 +560,7 @@
 
 
   /* --- Deploy: the user's projects ------------------------------------------
-     Every app Stellar has deployed, with its state. Apps stay on for 90 hours
+     Every app Vormir has deployed, with its state. Apps stay on for 90 hours
      after their last visit, then sleep and wake on the next visit; from here
      they can also be woken, put to sleep, rolled back to a checkpoint or
      deleted. Destructive steps ask first, inline. */
@@ -619,7 +619,7 @@
     const say = (text) => { row.replaceChildren(el("span", "project-confirm-text", text)); };
     if (state === "running") {
       row.appendChild(button("Preview", "", () => {
-        document.dispatchEvent(new CustomEvent("stellar:preview", { detail: { projectId: p.id } }));
+        document.dispatchEvent(new CustomEvent("vormir:preview", { detail: { projectId: p.id } }));
       }));
       row.appendChild(button("Sleep", "", async () => {
         say("Putting it to sleep\u2026");

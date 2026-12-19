@@ -2,7 +2,7 @@
    a reply and Settings all show this name, never the raw API id. The id stays
    one hover away (title), so it is never hidden from someone who wants it.
 
-   The names are Stellar's own (cosmic, one word each), chosen so the word hints
+   The names are Vormir's own (cosmic, one word each), chosen so the word hints
    at the model: fast lite models are quick things (Comet, Meteor, Flare), the
    Flash line climbs (Halo, Nova, Orbit, Quasar, Pulsar, Zenith), the open Gemma
    models are Nebula, Cosmos and Vega, and the image models are Prism, Lumen
@@ -77,12 +77,12 @@
     return words.join(" ") || f;
   }
 
-  window.stellarModelName = modelName;
-  window.stellarModelId = clean;
-  window.stellarAgyFamily = agyFamily;
-  window.stellarAgyEffort = agyEffort;
-  window.stellarAgyCompose = agyCompose;
-  window.stellarAgyFamilyName = agyFamilyName;
-  window.stellarAgyEfforts = AGY_EFFORTS;
-  window.stellarAgyEffortLabel = (e) => EFFORT_LABELS[e] || e;
+  window.vormirModelName = modelName;
+  window.vormirModelId = clean;
+  window.vormirAgyFamily = agyFamily;
+  window.vormirAgyEffort = agyEffort;
+  window.vormirAgyCompose = agyCompose;
+  window.vormirAgyFamilyName = agyFamilyName;
+  window.vormirAgyEfforts = AGY_EFFORTS;
+  window.vormirAgyEffortLabel = (e) => EFFORT_LABELS[e] || e;
 })();

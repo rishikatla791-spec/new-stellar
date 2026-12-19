@@ -1,8 +1,8 @@
-/* Stellar's shell in Rishi's brand identity (2026-11-28). Loads after main.js,
+/* Vormir's shell in Rishi's brand identity (2026-11-28). Loads after main.js,
    look.js and the identity scripts, and only adds behaviour around their
    elements (every id they use stays where it was):
 
-   - The workspace switch in the top bar: Chat (talk to Stellar) or Projects
+   - The workspace switch in the top bar: Chat (talk to Vormir) or Projects
      (what it builds and hosts). The rail shows the matching side; remembered.
    - The top bar's title follows main.js's #top-title (the open chat's name).
    - A dark pill slides under the lit item of each rail menu.
@@ -81,7 +81,7 @@
     if (!deskTitle) return;
     const home = !!$("#empty-state");
     const name = topTitle ? topTitle.textContent.trim() : "";
-    deskTitle.textContent = home ? "Home" : (name && name !== "Stellar" ? name : "Chat");
+    deskTitle.textContent = home ? "Home" : (name && name !== "Vormir" ? name : "Chat");
   }
   if (topTitle) new MutationObserver(syncTitle).observe(topTitle, { childList: true, characterData: true, subtree: true });
 
@@ -130,7 +130,7 @@
     ro.observe(composer);
   }
   // The slot moves when anything above it settles (fonts, the rising headline): follow the Home column too.
-  document.addEventListener("stellar:home", () => {
+  document.addEventListener("vormir:home", () => {
     const copy = $("#empty-state .home-copy");
     if (ro && copy) ro.observe(copy);
     queuePlace();

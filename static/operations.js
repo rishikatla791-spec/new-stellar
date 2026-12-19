@@ -68,7 +68,7 @@
         const button = document.getElementById(id);
         if (button) { button.disabled = !data.features[feature].available; button.title = data.features[feature].reason; }
       }
-      document.dispatchEvent(new CustomEvent("stellar:runtime", { detail: data }));
+      document.dispatchEvent(new CustomEvent("vormir:runtime", { detail: data }));
     }
     if (!dashboard) return;
     text("operations-status", data.status === "operational" ? "Core services operational" : data.status === "limited" ? "Running with limited capabilities" : "Core services need attention");

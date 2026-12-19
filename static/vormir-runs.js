@@ -96,7 +96,7 @@
 
   // Live: one card per turn, above the reply.
   const runs = new WeakMap();
-  document.addEventListener("stellar:turn-event", (e) => {
+  document.addEventListener("vormir:turn-event", (e) => {
     const { turn, ev } = e.detail || {};
     if (!turn || !ev || (ev.type !== "tool_start" && ev.type !== "tool_end") || !ev.title) return;
     let run = runs.get(turn);
@@ -116,7 +116,7 @@
     }
     paint(run.card, run.steps, false);
   });
-  document.addEventListener("stellar:turn-end", (e) => {
+  document.addEventListener("vormir:turn-end", (e) => {
     const run = e.detail && runs.get(e.detail.turn);
     if (!run) return;
     run.steps.forEach((s) => { s.running = false; });
@@ -124,7 +124,7 @@
   });
 
   // Reopened chats: the reply's saved tools, as a finished card above it.
-  document.addEventListener("stellar:message", (e) => {
+  document.addEventListener("vormir:message", (e) => {
     const { msg, wrap } = e.detail || {};
     if (!msg || !wrap) return;
     if (msg.message_type === "user" && /^\d+$/.test(String(msg.id)) && !wrap.querySelector(".vx-saved")) {

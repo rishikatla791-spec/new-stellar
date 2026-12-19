@@ -66,7 +66,7 @@
       const failed = e.status && e.status !== "success";
       li.classList.add(failed ? "is-failed" : "is-done");
       const policy = e.error && e.error.type === "policy_violation";
-      const out = policy ? "Blocked by Stellar's safety rules." : failed ? (e.error && (e.error.message || e.error)) || e.output : "";
+      const out = policy ? "Blocked by Vormir's safety rules." : failed ? (e.error && (e.error.message || e.error)) || e.output : "";
       if (out) li.append(el("pre", short(out, 600), "step-out"));
     } else if (e.type === "message" && e.role === "assistant") {
       answer += e.content || "";
@@ -87,7 +87,7 @@
     const over = run.status !== "running";
     live.classList.toggle("is-over", over);
     $("agent-state").textContent = { running: "Working", done: "Done", failed: "Stopped with an error", cancelled: "Stopped",
-      timed_out: "Stopped: time limit reached", interrupted: "Interrupted (Stellar restarted)" }[run.status] || run.status;
+      timed_out: "Stopped: time limit reached", interrupted: "Interrupted (Vormir restarted)" }[run.status] || run.status;
     $("agent-cancel").hidden = over;
     $("agent-undo").hidden = !over || run.undone;
     if (over && run.changes) { $("agent-changes").hidden = false; $("agent-changes").textContent = "Changed files:\n" + run.changes; }

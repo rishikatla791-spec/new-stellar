@@ -12,7 +12,7 @@
   const BUTTON = ["left", "middle", "right"];
   const host = (u) => { try { return new URL(u).host; } catch (e) { return ""; } };
   const blank = (u) => !u || u === "about:blank";
-  /* Stellar's own search page (its address carries a signed token): show the words searched, never the token. */
+  /* Vormir's own search page (its address carries a signed token): show the words searched, never the token. */
   const searched = (u) => {
     try { const x = new URL(u); return x.pathname.startsWith("/workspace/search/") ? (x.searchParams.get("q") || "") : null; }
     catch (e) { return null; }
@@ -32,11 +32,11 @@
     const reload = iconButton("refresh", "Reload"), addr = el("input", "ws-addr");
     addr.type = "text"; addr.spellcheck = false; addr.autocomplete = "off"; addr.placeholder = "Search or type a web address";
     addr.setAttribute("aria-label", "Address");
-    const agent = el("span", "ws-live", "Stellar is using it"); agent.hidden = true;
+    const agent = el("span", "ws-live", "Vormir is using it"); agent.hidden = true;
     const off = iconButton("close", "Close this browser");
     bar.append(back, fwd, reload, addr, agent, off);
     const screen = el("div", "ws-screen"), canvas = el("canvas", "ws-canvas"), progress = el("i", "ws-progress");
-    canvas.tabIndex = 0; canvas.setAttribute("aria-label", "The page in Stellar's browser. Click to use it; keys go to the page.");
+    canvas.tabIndex = 0; canvas.setAttribute("aria-label", "The page in Vormir's browser. Click to use it; keys go to the page.");
     const cover = el("div", "ws-pane-empty ws-cover");
     screen.append(canvas, progress, cover); strip.append(addTab); node.append(strip, bar, screen);
     const ctx = canvas.getContext("2d", { alpha: false });
@@ -121,7 +121,7 @@
       const t = tab();
       if (document.activeElement !== addr) addr.value = t && !blank(t.url) ? shown(t.url) : "";
       if (t && blank(t.url)) {
-        say("A browser of your own", "Type an address above, or let Stellar open its work here. You can click, scroll and type on the page.",
+        say("A browser of your own", "Type an address above, or let Vormir open its work here. You can click, scroll and type on the page.",
           opts && opts.preview ? "Open the project's page" : null, () => opts.preview().then((u) => u && push({ kind: "nav", action: "go", url: u }, true)));
       } else if (t && drawn) cover.hidden = true;
     }
@@ -141,7 +141,7 @@
       }
       disconnect(); cover.dataset.closed = "1"; queue = [];
       tabs = []; strip.replaceChildren(addTab); addr.value = ""; ctx.clearRect(0, 0, canvas.width, canvas.height); drawn = null;
-      say("The browser is closed", "Its tabs and sign-ins are gone. It opens fresh when you or Stellar need it.", "Open it again", connect);
+      say("The browser is closed", "Its tabs and sign-ins are gone. It opens fresh when you or Vormir need it.", "Open it again", connect);
     });
 
     /* ---------------------------------------------------------------- your input, in order, in small batches */

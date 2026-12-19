@@ -1,4 +1,4 @@
-/* Stellar - cosmos landing page: the director.
+/* Vormir - cosmos landing page: the director.
  *
  * One fixed canvas draws space (static/cosmos/space/). Every frame this
  * file decides what it shows, from the clock and the scroll position:

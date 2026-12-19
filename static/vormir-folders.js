@@ -166,9 +166,9 @@
   openBtn.addEventListener("click", pick);
   $('[data-act="add"]', section).addEventListener("click", pick);
 
-  document.addEventListener("stellar:chats", (e) => { last = e.detail || last; render(); });
+  document.addEventListener("vormir:chats", (e) => { last = e.detail || last; render(); });
   // Opening a chat opens its folder, so the chat can be seen in the list.
-  document.addEventListener("stellar:chat", (e) => {
+  document.addEventListener("vormir:chat", (e) => {
     const chat = chats.all().find((c) => c.id === (e.detail && e.detail.id));
     if (chat && chat.folder && !opened.has(chat.folder)) { opened.add(chat.folder); store.set(opened); }
   });

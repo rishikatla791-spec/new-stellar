@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Folder agent · Stellar{% endblock %}
+{% block title %}Folder agent · Vormir{% endblock %}
 {% block color_scheme %}<meta name="color-scheme" content="light">{% endblock %}
 {% block theme_color %}<meta name="theme-color" content="#F6F6FF">{% endblock %}
 {% block head %}
@@ -11,7 +11,7 @@
 {% endblock %}
 
 {#
-  The folder agent (2026-12-09): give Stellar a task and a folder on this computer; it does the work by itself
+  The folder agent (2026-12-09): give Vormir a task and a folder on this computer; it does the work by itself
   with Gemini CLI and a real browser, and this page shows every step as it happens. Admins, this computer only.
 #}
 
@@ -21,10 +21,10 @@
     <div>
       <p class="ln-eyebrow">Folder agent</p>
       <h1 class="ln-h2">Give it a task and a folder.</h1>
-      <p class="agent-lede">Stellar reads and edits the files, runs commands and checks its work in its own browser.
+      <p class="agent-lede">Vormir reads and edits the files, runs commands and checks its work in its own browser.
         Every run starts with a snapshot, so you can undo it.</p>
     </div>
-    <a class="ln-btn is-ghost is-sm" href="{{ url_for('index') }}">Back to Stellar</a>
+    <a class="ln-btn is-ghost is-sm" href="{{ url_for('index') }}">Back to Vormir</a>
   </header>
 
   <form class="agent-form ln-card" id="agent-form">

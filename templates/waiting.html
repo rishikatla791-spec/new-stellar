@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ "Access removed" if revoked else "Waiting for approval" }} · Stellar{% endblock %}
+{% block title %}{{ "Access removed" if revoked else "Waiting for approval" }} · Vormir{% endblock %}
 
 {#
   Shown instead of the app to an account that cannot use it yet, or any
@@ -11,24 +11,24 @@
 {% block body %}
 <main class="auth">
   <div class="auth-card">
-    <h1 class="auth-logo">Stellar</h1>
+    <h1 class="auth-logo">Vormir</h1>
     {% if revoked %}
       <p class="auth-sub">Access removed</p>
       <p class="waiting-text">
         You are signed in as <strong>{{ username }}</strong>, but an administrator
         has removed this account's access. If you think that is a mistake, ask
-        the person who runs this Stellar.
+        the person who runs this Vormir.
       </p>
     {% else %}
       <p class="auth-sub">Waiting for approval</p>
       <p class="waiting-text">
-        You are signed in as <strong>{{ username }}</strong>. Stellar is invite-only,
+        You are signed in as <strong>{{ username }}</strong>. Vormir is invite-only,
         so an administrator has to approve this account before you can chat.
         This page opens the app by itself once that happens.
       </p>
       {% if no_admin %}
         <p class="waiting-text waiting-note">
-          This Stellar has no administrator yet. Whoever runs the server can make
+          This Vormir has no administrator yet. Whoever runs the server can make
           one by adding their email to ADMIN_EMAILS in keys.env and signing in with
           Google, or by running <code>flask --app app:create_app make-admin you@example.com</code>.
         </p>

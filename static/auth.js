@@ -375,7 +375,7 @@
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
       dustBuf = gl.createBuffer();
     } catch (err) {
-      if (window.console) console.warn("Stellar sign-in light:", err.message);
+      if (window.console) console.warn("Vormir sign-in light:", err.message);
       gl = null;
     }
   }

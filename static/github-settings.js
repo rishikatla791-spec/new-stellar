@@ -1,4 +1,4 @@
-// Settings → GitHub (2026-12-14): connect a GitHub account, choose the repositories Stellar may use, disconnect.
+// Settings → GitHub (2026-12-14): connect a GitHub account, choose the repositories Vormir may use, disconnect.
 // The sign-in itself happens on github.com; this page never sees a password or a token.
 (function () {
   "use strict";

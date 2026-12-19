@@ -51,7 +51,7 @@
   let stopEarly = false;               // Stop was pressed before the reply began: stop it as it does
   const report = (phase, text) => { if (enabled) desk.desktop.turn(phase, text).catch(() => {}); };
 
-  document.addEventListener("stellar:turn-event", (e) => {
+  document.addEventListener("vormir:turn-event", (e) => {
     const { turn, ev } = e.detail;
     if (!watched || watched.turn !== turn) {
       watched = { turn, text: "", error: "" };
@@ -65,7 +65,7 @@
     else if (ev.type === "interaction") report("thinking", "Helios has a question for you. Click the stone to answer it in Vormir.");
     else if (ev.type === "interaction_closed") report("thinking");
   });
-  document.addEventListener("stellar:turn-end", (e) => {
+  document.addEventListener("vormir:turn-end", (e) => {
     if (!watched || watched.turn !== e.detail.turn) return;
     const { text, error } = watched;
     watched = null;
@@ -74,7 +74,7 @@
     else report("idle");
   });
   // Another chat was opened: its replies are followed now, not the old chat's.
-  document.addEventListener("stellar:chat", () => {
+  document.addEventListener("vormir:chat", () => {
     if (watched && watched.turn.finished) { watched = null; report("idle"); }
   });
 

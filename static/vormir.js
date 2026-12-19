@@ -63,7 +63,7 @@
     if (e.target.closest("#sidebar, #vx-side-toggle, .menu, dialog")) return;
     setSide(false, { remember: false });
   });
-  document.addEventListener("stellar:chat", () => { if (floating.matches && sideOpen()) setSide(false, { remember: false }); });
+  document.addEventListener("vormir:chat", () => { if (floating.matches && sideOpen()) setSide(false, { remember: false }); });
   floating.addEventListener("change", () => { if (floating.matches && sideOpen()) setSide(false, { remember: false }); });
   if (toggle) toggle.addEventListener("click", () => setSide(!sideOpen()));
   document.addEventListener("keydown", (e) => {
@@ -83,7 +83,7 @@
   function syncTitle() {
     if (!crumb) return;
     const name = topTitle ? topTitle.textContent.trim() : "";
-    crumb.textContent = $("#empty-state") || !name || name === "Stellar" || name === "Vormir" ? "New chat" : name;
+    crumb.textContent = $("#empty-state") || !name || name === "Vormir" ? "New chat" : name;
   }
   if (topTitle) new MutationObserver(syncTitle).observe(topTitle, { childList: true, characterData: true, subtree: true });
 
@@ -144,7 +144,7 @@
     modeBtn.addEventListener("click", (e) => { e.stopPropagation(); modeMenu.hidden ? openModeMenu() : closeModeMenu(); });
     document.addEventListener("click", (e) => { if (!modeMenu.contains(e.target)) closeModeMenu(); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModeMenu(); });
-    document.addEventListener("stellar:mode", (e) => showMode(e.detail.mode));
+    document.addEventListener("vormir:mode", (e) => showMode(e.detail.mode));
     if (window.vormirMode) showMode(window.vormirMode.get());
   }
 
@@ -177,7 +177,7 @@
     if (backBtn) backBtn.disabled = trail.at <= 0;
     if (fwdBtn) fwdBtn.disabled = trail.at >= trail.list.length - 1;
   }
-  document.addEventListener("stellar:chat", (e) => {
+  document.addEventListener("vormir:chat", (e) => {
     const id = e.detail && e.detail.id;
     if (id == null || trail.moving || trail.list[trail.at] === id) return;
     trail.list = trail.list.slice(0, trail.at + 1).concat(id).slice(-MAX_TRAIL);

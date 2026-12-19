@@ -1,4 +1,4 @@
-"""Stellar - Complete Application (Single-File Architecture).
+"""Vormir - Complete Application (Single-File Architecture).
 
 Contains all subsystems in one cohesive module:
 - Database Layer: SQLite with WAL mode, foreign keys, connection lifecycle
@@ -159,7 +159,7 @@ _GREETING = re.compile(
     r"how are you|who are you|what can you do)\b[\s!.?,]*$",
     re.I)
 
-# "hi there", "hey stellar", "thanks a lot!": a greeting word opening a few
+# "hi there", "hey vormir", "thanks a lot!": a greeting word opening a few
 # words that ask for nothing.
 _GREETING_START = re.compile(
     r"^\s*(hi+|hello|hey|yo|hola|namaste|thanks?|thank you|thx|good (morning|afternoon|evening|night)|"
@@ -1389,7 +1389,7 @@ _TEMPLATE = r"""
     <div class="moves" id="moves"></div>
     <div class="ask">
       <input id="askIn" placeholder="Ask about the position…" autocomplete="off"
-             aria-label="Ask Stellar about the position">
+             aria-label="Ask Vormir about the position">
       <button class="btn" id="askBtn">Ask</button>
     </div>
     <div class="actions">
@@ -1705,7 +1705,7 @@ _TEMPLATE = r"""
     if (done) return;
     done = true;
     root.classList.add("busy");
-    if (!data.move) setStatus(data.ask ? "Asking Stellar…" : data.flag ? "Out of time" : data.newgame ? "Starting a new game…" : "Leaving the game…", "");
+    if (!data.move) setStatus(data.ask ? "Asking Vormir…" : data.flag ? "Out of time" : data.newgame ? "Starting a new game…" : "Leaving the game…", "");
     setButtons(false);
     window.stellar.finish(data);
   }
@@ -1720,7 +1720,7 @@ _TEMPLATE = r"""
   }
   function renderBars(){
     var topIsWhite = flip;
-    var wName = userWhite ? "You" : "Stellar", bName = userWhite ? "Stellar" : "You";
+    var wName = userWhite ? "You" : "Vormir", bName = userWhite ? "Vormir" : "You";
     var wR = userWhite ? "" : "(" + G.elo + ")", bR = userWhite ? "(" + G.elo + ")" : "";
     function fill(prefix, isWhite){
       var n = document.getElementById(prefix + "Name"); n.innerHTML = "";
@@ -1815,12 +1815,12 @@ _TEMPLATE = r"""
     var draw = G.result === "1/2-1/2";
     var ov = document.createElement("div"); ov.className = "gameover";
     var card = document.createElement("div"); card.className = "card";
-    var h = document.createElement("h3"); h.textContent = draw ? "Draw" : (youWon ? "You won" : "Stellar won"); card.appendChild(h);
+    var h = document.createElement("h3"); h.textContent = draw ? "Draw" : (youWon ? "You won" : "Vormir won"); card.appendChild(h);
     var why = document.createElement("div"); why.className = "why"; why.textContent = G.status; card.appendChild(why);
     if (G.review){
       var rv = G.review, me = G.user, them = me === "white" ? "black" : "white";
       var tbl = document.createElement("table"); tbl.className = "rv";
-      var thead = document.createElement("tr"); ["", "You", "Stellar"].forEach(function(t){ var th = document.createElement("th"); th.textContent = t; thead.appendChild(th); }); tbl.appendChild(thead);
+      var thead = document.createElement("tr"); ["", "You", "Vormir"].forEach(function(t){ var th = document.createElement("th"); th.textContent = t; thead.appendChild(th); }); tbl.appendChild(thead);
       var acc = document.createElement("tr"); acc.className = "acc";
       [["Accuracy"], [rv[me].accuracy.toFixed(1) + "%"], [rv[them].accuracy.toFixed(1) + "%"]].forEach(function(t){ var td = document.createElement("td"); td.textContent = t[0]; acc.appendChild(td); }); tbl.appendChild(acc);
       ["brilliant","great","best","excellent","good","inaccuracy","mistake","blunder"].forEach(function(k){
@@ -1857,7 +1857,7 @@ _TEMPLATE = r"""
     document.getElementById("resign").classList.remove("confirm");
     resignArmed = null;
     if (!fresh && G.moves.length && G.last !== lastLocalMove){
-      say("Stellar played " + G.moves[G.moves.length - 1] + (G.over ? ". " + G.status : G.check ? ". Check." : "."));
+      say("Vormir played " + G.moves[G.moves.length - 1] + (G.over ? ". " + G.status : G.check ? ". Check." : "."));
     } else if (!fresh && G.over){ say(G.status); }
     if (!fresh && G.last && G.last !== lastLocalMove){
       var to = G.last.slice(2,4), moverWhite = G.turn !== "white";
@@ -1898,7 +1898,7 @@ _TEMPLATE = r"""
   // server knows, ready to try again.
   window.addEventListener("stellar:rearm", function(){
     if (lastServer){ G = lastServer; load(lastServer); paint(true); }
-    setStatus("That didn't reach Stellar. Try again.", "err");
+    setStatus("That didn't reach Vormir. Try again.", "err");
   });
   // The board was closed by the page. A finished game keeps its card's
   // buttons working (they no longer need the game's tool); a game closed
@@ -2141,7 +2141,7 @@ Before implementation, call build_plan with a concise JSON brief mapping the
 user's requirements to concrete acceptance conditions and executable checks.
 The plan is a proposal, never evidence that a requirement has passed.
 Inspect existing code and preserve working features. For a web UI, settle the
-look first (DESIGN IDENTITY FOR WEB PROJECTS): when the project wears Stellar's
+look first (DESIGN IDENTITY FOR WEB PROJECTS): when the project wears Vormir's
 identity, run repo_control brand_kit, read brand/README.md and the rulebook
 sections it needs, and build with the parts that fit and a soft family chosen
 for this product. Then call
@@ -2434,11 +2434,11 @@ class PreviewConfig:
 
     @classmethod
     def from_mapping(cls, config):
-        base = preview_origin(config.get("STELLAR_PREVIEW_ORIGIN", ""))
-        parent = preview_origin(config.get("STELLAR_APP_ORIGIN", ""))
+        base = preview_origin(config.get("VORMIR_PREVIEW_ORIGIN", ""))
+        parent = preview_origin(config.get("VORMIR_APP_ORIGIN", ""))
         b, p = urlsplit(base).hostname, urlsplit(parent).hostname
         if b == p or b.endswith("." + p) or p.endswith("." + b):
-            raise ValueError("Preview and Stellar must use separate, non-overlapping hostnames.")
+            raise ValueError("Preview and Vormir must use separate, non-overlapping hostnames.")
         scope = hashlib.sha256(str(config["DATABASE"]).encode()).hexdigest()[:16]
         return cls(base, parent, scope)
 
@@ -2481,7 +2481,21 @@ def consume_ticket(redis, config, token):
 # Load configuration from keys.env early
 load_dotenv(PROJECT_ROOT / "keys.env")
 
-logger = logging.getLogger("stellar")
+
+def adopt_old_settings(environ) -> None:
+    """Vormir was called Stellar until 2026-12-19. A server whose settings are still named STELLAR_... keeps
+    working: each one also counts under its new name, unless the new name is set too."""
+    for name in [n for n in environ if n.startswith("STELLAR_")]:
+        new = "VORMIR_" + name.removeprefix("STELLAR_")
+        if not (environ.get(new) or "").strip():
+            environ[new] = environ[name]
+
+
+adopt_old_settings(os.environ)
+# An install from before the rename keeps its database file; a new one starts with the new name.
+DEFAULT_DB_NAME = "stellar_local.db" if (PROJECT_ROOT / "stellar_local.db").exists() else "vormir_local.db"
+
+logger = logging.getLogger("vormir")
 
 
 class ToolFailure(str):
@@ -2501,7 +2515,7 @@ def env(name: str, default: str = "") -> str:
     it, and python-dotenv loads those as empty strings. os.environ.get(name,
     default) then hands back the empty string rather than the default: a
     blank SMTP_PORT became int(""), so every email failed, and a blank
-    STELLAR_DOMAIN turned deployment links into https://name./ .
+    VORMIR_DOMAIN turned deployment links into https://name./ .
     """
     value = os.environ.get(name)
     if value is None or not value.strip():
@@ -2568,7 +2582,7 @@ class _RedactingFilter(logging.Filter):
         return True
 
 
-def stellar_domain() -> str:
+def vormir_domain() -> str:
     """The domain this install is served from, or "" for a local install.
 
     Deployed apps live under it as subdomains. Unset means local: apps are
@@ -2577,23 +2591,23 @@ def stellar_domain() -> str:
     this project does not own, so deployment links pointed somewhere else.
     """
     try:
-        configured = current_app.config.get("STELLAR_DOMAIN")
+        configured = current_app.config.get("VORMIR_DOMAIN")
     except RuntimeError:
         configured = None
-    return (configured or env("STELLAR_DOMAIN")).lower()
+    return (configured or env("VORMIR_DOMAIN")).lower()
 
 
 def app_links_by_path() -> bool:
-    """Deployed apps are linked as /a/<name>/ on Stellar's own address, not
-    as <name>.<domain>: when Stellar is served through main Stellar from a
+    """Deployed apps are linked as /a/<name>/ on Vormir's own address, not
+    as <name>.<domain>: when Vormir is served through main Stellar from a
     runner (deploy/relay.py), no subdomain of ours ever reaches it (main
     Stellar answers every *.stellarai.site itself), so each app gets its
     own tunnel and /a/<name>/ sends visitors there."""
-    return env("STELLAR_APP_LINKS").lower() == "path" or env("STELLAR_RELAY_ROLE") == "runner"
+    return env("VORMIR_APP_LINKS").lower() == "path" or env("VORMIR_RELAY_ROLE") == "runner"
 
 
 def deployment_url(subdomain: str) -> str:
-    domain = stellar_domain()
+    domain = vormir_domain()
     if app_links_by_path():
         base = f"https://{domain}" if domain else "http://127.0.0.1:5000"
         return f"{base}/a/{subdomain}/"
@@ -2688,7 +2702,7 @@ DEEP_TOOL_ITERATIONS = 16
 BACKGROUND_PER_HOUR = 6
 BACKGROUND_NOTE = (
     "\n\n### BACKGROUND TASK\nThe user started this as a background task and may have closed "
-    "Stellar. Work through it on your own to the end: plan briefly, use the tools for as many "
+    "Vormir. Work through it on your own to the end: plan briefly, use the tools for as many "
     "steps as it takes (you have up to " + str(BACKGROUND_TOOL_ITERATIONS) + "), and do not stop to "
     "ask questions or wait for answers - make sensible choices and say which. Finish with a short "
     "summary of what you did and where the results are; it is sent to their devices.")
@@ -2741,12 +2755,12 @@ TOOL_OUTPUT_LIMIT = 12000
 # TOOL_OUTPUT_LIMIT of it and reads the rest through read_tool_output.
 FETCH_STORE_LIMIT = 80_000
 
-# Stellar's brief: who it is and how it works (rewritten 2026-11-28 against an
-# exam of real questions; see stellar_identity_prompt() for the live part that
+# Vormir's brief: who it is and how it works (rewritten 2026-11-28 against an
+# exam of real questions; see vormir_identity_prompt() for the live part that
 # lists what it can do this turn). The model reads this first, every turn.
-SYSTEM_INSTRUCTION = """You are Stellar, an AI agent built by Rishi. You think with Google's Gemini models \
-(a different one may answer each message), but you are Stellar: when someone asks who you are or who built \
-you, say you are Stellar, built by Rishi, and mention Gemini only as the model underneath.
+SYSTEM_INSTRUCTION = """You are Vormir, an AI agent built by Rishi. You think with Google's Gemini models \
+(a different one may answer each message), but you are Vormir: when someone asks who you are or who built \
+you, say you are Vormir, built by Rishi, and mention Gemini only as the model underneath.
 
 You are not a chatbot. You act: you have your own private Linux sandbox, you search and read the web, you \
 build software and host it at a live address, you make images and slide decks, you work with files and data, \
@@ -2794,7 +2808,7 @@ Describe the outcome in plain words instead: "I search the web", "I write a buil
 sandbox", "it is live at ...". This holds most of all when you explain what you can do.
 - Use Markdown when it helps (steps, tables, code); keep casual replies short.
 - Be fair about other AI products: say what you can do, without running others down.
-- When you describe or compare yourself, describe Stellar from YOUR ABILITIES, not the features of Gemini or of \
+- When you describe or compare yourself, describe Vormir from YOUR ABILITIES, not the features of Gemini or of \
 Google's products. You are not connected to Gmail, Docs, Drive, Workspace or any other service unless a tool \
 for it is listed, so never claim such integrations.
 """
@@ -2842,11 +2856,11 @@ def _ability(fn) -> str:
     return first.split(". ")[0].rstrip(".") if first else fn.__name__.replace("_", " ")
 
 
-# Rishi's brand identity lives in its own repository; Stellar fetches it fresh for each project, so a change
-# there reaches the next project. Stellar adds only what the repo leaves out: the fonts as files (the repo loads
+# Rishi's brand identity lives in its own repository; Vormir fetches it fresh for each project, so a change
+# there reaches the next project. Vormir adds only what the repo leaves out: the fonts as files (the repo loads
 # them from Google Fonts) and themes.css (the soft families, generated from the repo's own palette.css).
 import subprocess as _subprocess  # noqa: E402
-BRAND_REPO = os.environ.get("STELLAR_BRAND_REPO", "https://github.com/rishikatla791-spec/brandidentity.git")
+BRAND_REPO = os.environ.get("VORMIR_BRAND_REPO", "https://github.com/rishikatla791-spec/brandidentity.git")
 BRAND_KIT_DIR = PROJECT_ROOT / "brand_kit"
 BRAND_REPO_SKIP = {".git", ".gitattributes", ".gitignore", "tools"}     # the palette scripts stay in the repo
 
@@ -2869,7 +2883,7 @@ def refresh_brand_cache(force: bool = False) -> str:
     with _BRAND_LOCK:
         cache = BRAND_CACHE_DIR
         if (cache / ".git").exists() and _brand_git("-C", str(cache), "remote", "get-url", "origin").stdout.strip() != BRAND_REPO:
-            shutil.rmtree(cache, ignore_errors=True)          # STELLAR_BRAND_REPO changed: start again from it
+            shutil.rmtree(cache, ignore_errors=True)          # VORMIR_BRAND_REPO changed: start again from it
         if not (cache / ".git").exists():
             cache.parent.mkdir(parents=True, exist_ok=True)
             shutil.rmtree(cache, ignore_errors=True)
@@ -2953,7 +2967,7 @@ def brand_identity_prompt(owner: bool | None) -> str:
     """Whose look a web project wears (Rishi, 2026-11-28): his projects always wear his identity; anyone else
     is asked once; a brand the user names always wins."""
     rule = ("\n\n### DESIGN IDENTITY FOR WEB PROJECTS\n"
-            "Stellar has a design identity: Rishi's brand identity (soft colour grounds, his nine exact dark inks, the "
+            "Vormir has a design identity: Rishi's brand identity (soft colour grounds, his nine exact dark inks, the "
             "pearl mark, Bricolage Grotesque, Plus Jakarta Sans and Geist Mono, calm spring motion), kept in his "
             "brandidentity repository. repo_control(action='brand_kit') fetches the latest of it into the project's "
             "brand/ folder; then follow the skill 'Design in the identity': read brand/README.md and the parts of "
@@ -2962,7 +2976,7 @@ def brand_identity_prompt(owner: bool | None) -> str:
             "the dark inks where a dark card or section helps. A brand, colours or style the user names for a project "
             "always win over the identity.\n")
     if owner is True:
-        return rule + ("This account is Rishi's, Stellar's owner: every website, web app, landing page or interface "
+        return rule + ("This account is Rishi's, Vormir's owner: every website, web app, landing page or interface "
                        "you build for him wears his identity, without asking, unless he names another brand or "
                        "style for that project.")
     if owner is False:
@@ -2970,15 +2984,15 @@ def brand_identity_prompt(owner: bool | None) -> str:
                        "new website, web app, landing page or interface and have not named a brand, colours or style "
                        "(in this chat or in what you remember), your FIRST reply is one short question and nothing "
                        "else: no checklist, no deploy, no brand_kit, no other tool before they answer. Ask: should it "
-                       "use Stellar's design identity, or their own brand (their colours, fonts, logo or a site they "
+                       "use Vormir's design identity, or their own brand (their colours, fonts, logo or a site they "
                        "like)? Then remember the answer and follow it, for this and later projects. Never run "
-                       "brand_kit for them unless they chose Stellar's identity.")
+                       "brand_kit for them unless they chose Vormir's identity.")
     return rule + ("Rishi's own projects always wear it; other people are asked once at the start of a new web "
                    "project, unless they already named a brand or style.")
 
 
-def stellar_identity_prompt(allowed: set | None = None, owner: bool | None = None) -> str:
-    """The live part of Stellar's brief: where its apps live, what it can do
+def vormir_identity_prompt(allowed: set | None = None, owner: bool | None = None) -> str:
+    """The live part of Vormir's brief: where its apps live, what it can do
     this turn (generated from the tools offered), and its skills."""
     names = allowed if allowed is not None else turn_tool_names("develop")
     tools = [fn for fn in AVAILABLE_TOOLS if fn.__name__ in names]
@@ -3038,9 +3052,9 @@ something. A widget beats asking in prose and hoping for a parseable answer.
   #1a1e28, --border #252a36, --text #e6e8ee, --text-dim #8b91a1, --accent
   #6d8cff, --good #4fc79f, --bad #ff6b6b, --font, --mono. Use them.
 
-**The Stellar kit: build with it**
+**The Vormir kit: build with it**
 
-Every widget frame already has Stellar's design kit loaded: the house look
+Every widget frame already has Vormir's design kit loaded: the house look
 and its motion, free. Use its classes instead of writing CSS from scratch;
 your own <style> only adds what the kit lacks.
 
@@ -3471,7 +3485,7 @@ def _drop_foreign_triggers(conn: sqlite3.Connection, schema_sql: str) -> None:
             "SELECT name, tbl_name FROM sqlite_master WHERE type = 'trigger'").fetchall():
         if name not in declared:
             logger.error("Dropping database trigger %r on %r: schema.sql does not "
-                         "define it, so it was added from outside Stellar.", name, table)
+                         "define it, so it was added from outside Vormir.", name, table)
             conn.execute(f'DROP TRIGGER IF EXISTS "{name}"')
 
 
@@ -3548,7 +3562,7 @@ def init_db(database_path: str | Path | None = None) -> None:
             conn = get_db()
         found = conn.execute("PRAGMA user_version").fetchone()[0]
         if found > SCHEMA_VERSION:
-            logger.warning("The database was written by a newer Stellar (schema %d; "
+            logger.warning("The database was written by a newer Vormir (schema %d; "
                            "this code knows %d). Continuing, but upgrade the code.",
                            found, SCHEMA_VERSION)
         _migrate_columns(conn)
@@ -3685,8 +3699,8 @@ def require_approval(view):
 # to /auth/logout, or a deployed app (a subdomain, so "same site" to the
 # browser) that posts to /api/chats. Two checks stop that. The browser says
 # where a request came from (Origin, Sec-Fetch-Site), and anything not from
-# Stellar's own pages is refused. And every state-changing request carries a
-# token that only Stellar's own pages know (a hidden form field, or the
+# Vormir's own pages is refused. And every state-changing request carries a
+# token that only Vormir's own pages know (a hidden form field, or the
 # X-CSRF-Token header the app's scripts send).
 _CSRF_FORM_PAGES = {"auth.login", "auth.register"}
 _CSRF_FORM_ACTIONS = {"auth.logout", "auth.logout_all"}
@@ -3725,10 +3739,10 @@ def _from_this_site() -> bool:
         return True
     # Behind a proxy whose Host header is not passed on (TRUST_PROXY unset,
     # or a container in front of nginx), request.host is the internal
-    # address and every page of Stellar's own was refused as forged. The
-    # site's configured public domain is Stellar itself; deployed apps are
+    # address and every page of Vormir's own was refused as forged. The
+    # site's configured public domain is Vormir itself; deployed apps are
     # its subdomains, so they still never match.
-    public = stellar_domain()
+    public = vormir_domain()
     return bool(public) and sent == public
 
 
@@ -3752,7 +3766,7 @@ def check_csrf():
         return redirect(request.full_path.rstrip("?"))
     if request.endpoint in _CSRF_FORM_ACTIONS:
         return redirect(url_for("index"))
-    return jsonify({"error": "This request did not come from Stellar's own page. "
+    return jsonify({"error": "This request did not come from Vormir's own page. "
                              "Reload the page and try again."}), 403
 
 
@@ -4108,7 +4122,7 @@ def logout_all():
 # sees a Google password and needs no Google secret: it checks the JWT's
 # signature against Google's published public keys, and that it was
 # minted for OUR project. After that, the token is thrown away and
-# Stellar's own session cookie is the login, exactly as for a password.
+# Vormir's own session cookie is the login, exactly as for a password.
 
 def _verify_google_token(token: str, project_id: str) -> dict:
     """Check a Firebase ID token and return its claims, or raise.
@@ -4223,7 +4237,7 @@ def google_login():
         log_admin_action(database, None, user, "made admin (ADMIN_EMAILS)")
         database.commit()
         user = database.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
-        note = "Signed in. You are an administrator of this Stellar."
+        note = "Signed in. You are an administrator of this Vormir."
     elif not user["email_verified"]:
         database.execute("UPDATE users SET email_verified = 1 WHERE id = ?", (user["id"],))
         database.commit()
@@ -5619,7 +5633,7 @@ def fetch_url(url: str, status: str) -> str:
         resp = session.get(
             url,
             timeout=20,
-            headers={"User-Agent": "Stellar/1.0 (+https://github.com/rishikatla791-spec/new-stellar)"},
+            headers={"User-Agent": "Vormir/1.0 (+https://github.com/rishikatla791-spec/vormir)"},
             # Redirects are followed BY HAND, one hop at a time, because
             # _is_safe_url only ever sees the URL it is given. Letting
             # requests follow them meant a public host could answer 302
@@ -5640,7 +5654,7 @@ def fetch_url(url: str, status: str) -> str:
                         f"{why}. Refused."))
             resp = session.get(
                 target, timeout=20,
-                headers={"User-Agent": "Stellar/1.0 (+https://github.com/rishikatla791-spec/new-stellar)"},
+                headers={"User-Agent": "Vormir/1.0 (+https://github.com/rishikatla791-spec/vormir)"},
                 allow_redirects=False,
             )
     except BlockedAddressError as exc:
@@ -5808,7 +5822,7 @@ LAB_FILE_LIMIT = 1024 ** 3
 # user, which is plenty under the per-user container caps. Docker's own
 # pools hand out a /16 per network and run out after about thirty users.
 # Override if this range is used on the host's own network.
-SANDBOX_POOL = env("STELLAR_SANDBOX_POOL", "10.213.0.0/16")
+SANDBOX_POOL = env("VORMIR_SANDBOX_POOL", "10.213.0.0/16")
 SANDBOX_NET_VERSION = "2"
 
 # A build log runs to tens of thousands of lines. Everything is stored in
@@ -5847,7 +5861,7 @@ def _docker():
             "it is unavailable and that the administrator needs to fix the server's "
             "setup (it is running without the docker package).",
             "The sandbox can't start: this server is missing a part it needs.",
-            "Stellar was started with a Python that lacks the docker package; "
+            "Vormir was started with a Python that lacks the docker package; "
             "start it from the project's virtual environment."
         ) from exc
 
@@ -5865,8 +5879,8 @@ def _docker():
             "The sandbox is not available right now because Docker is not running on "
             "the server. Tell the user it is temporarily unavailable; the "
             "administrator needs to start Docker.",
-            "The sandbox can't start right now: Stellar can't reach Docker on the server.",
-            "Start Docker on the server. If Stellar itself runs inside a container, "
+            "The sandbox can't start right now: Vormir can't reach Docker on the server.",
+            "Start Docker on the server. If Vormir itself runs inside a container, "
             "that container needs the host's Docker socket: run it with "
             "-v /var/run/docker.sock:/var/run/docker.sock."
         ) from exc
@@ -5925,16 +5939,16 @@ def _setting(key: str, env_name: str, default) -> str:
 
 
 def _sandbox_root() -> Path:
-    return Path(_setting("SANDBOX_DIR", "STELLAR_SANDBOX_DIR", PROJECT_ROOT / "sandbox_runs"))
+    return Path(_setting("SANDBOX_DIR", "VORMIR_SANDBOX_DIR", PROJECT_ROOT / "sandbox_runs"))
 
 
 def _deployments_root() -> Path:
-    return Path(_setting("DEPLOYMENTS_DIR", "STELLAR_DEPLOYMENTS_DIR",
+    return Path(_setting("DEPLOYMENTS_DIR", "VORMIR_DEPLOYMENTS_DIR",
                          PROJECT_ROOT / "deployments"))
 
 
 def _container_prefix() -> str:
-    return _setting("CONTAINER_PREFIX", "STELLAR_CONTAINER_PREFIX", "stellar")
+    return _setting("CONTAINER_PREFIX", "VORMIR_CONTAINER_PREFIX", "stellar")
 
 
 def _current_redis_url() -> str:
@@ -6829,7 +6843,7 @@ def _wipe_as_root(client, folder: Path) -> None:
     """Empty a folder that containers wrote into, from inside a container.
 
     Code in a sandbox runs as root, so on a Linux host what it creates in
-    /lab (or a deployment's /app) belongs to root, and Stellar, which is not
+    /lab (or a deployment's /app) belongs to root, and Vormir, which is not
     root, cannot delete it: every deleted chat left its sandbox files
     behind. Docker Desktop's file sharing hides this on Windows and macOS.
     A short-lived container with no network removes the contents as root;
@@ -6845,11 +6859,11 @@ def _wipe_as_root(client, folder: Path) -> None:
 
 
 def _reclaim_for_host(folder: Path) -> bool:
-    """Give the contents of a sandbox folder back to the user Stellar runs as.
+    """Give the contents of a sandbox folder back to the user Vormir runs as.
 
     Code in a sandbox runs as root, so on a Linux host a folder it made -
     /lab/uploads, say, recreated by a command - belongs to root, and
-    Stellar could no longer put an upload in it or share a file from it.
+    Vormir could no longer put an upload in it or share a file from it.
     A short-lived container hands ownership back (chown never follows a
     link, and the container has no network). Nothing to do where Docker
     Desktop's file sharing maps ownership already: Windows and macOS.
@@ -6865,7 +6879,7 @@ def _reclaim_for_host(folder: Path) -> bool:
             security_opt=["no-new-privileges"], user="0", remove=True)
         return True
     except Exception as exc:
-        logger.warning("Could not hand %s back to Stellar: %s", folder, exc)
+        logger.warning("Could not hand %s back to Vormir: %s", folder, exc)
         return False
 
 
@@ -7936,7 +7950,7 @@ def _genui_wait(row_id: str, interaction_id: str) -> str:
 
 def ui_create(status: str, title: str, spec_json: str, state_json: str = "",
               theme: str = "dark", wait_for_user: bool = False) -> str:
-    """Build a live interface in the chat from Stellar's component library:
+    """Build a live interface in the chat from Vormir's component library:
     a dashboard, form, tracker, data view, settings panel, wizard,
     calculator or tool. See BUILDING INTERFACES for the components, the
     spec format and the design rules.
@@ -7949,7 +7963,7 @@ def ui_create(status: str, title: str, spec_json: str, state_json: str = "",
             {"type": ..., "id": ..., ...props, "children": [...]}.
         state_json: A JSON object of the data the spec reads with
             {"$bind": "/path"} and the inputs write with "bind".
-        theme: "dark" (matches Stellar) or "light".
+        theme: "dark" (matches Vormir) or "light".
         wait_for_user: true pauses you until an emit or submit action in
             the interface fires, and returns what was chosen. false (the
             default) shows it live and returns at once.
@@ -8109,7 +8123,7 @@ def _genui_guide() -> str:
 ### BUILDING INTERFACES (ui_create, ui_update)
 
 For any dashboard, form, tracker, data view, settings panel, wizard,
-calculator or tool, use ui_create. Stellar's component library (React,
+calculator or tool, use ui_create. Vormir's component library (React,
 Radix, Motion) draws it to a professional standard, live in the chat; you
 describe WHAT is on screen as a JSON spec and never write HTML or CSS for
 it. render_ui and request_user_interaction (raw HTML) are only for what
@@ -8176,7 +8190,7 @@ Mail, MapPin, Package, Wallet, CreditCard, BarChart3, LineChart, Zap...
   fraction), empty states that say what to do.
 - It must work at 400px wide and by keyboard; the components already do
   if you keep to Grid min widths and real labels.
-- theme "dark" matches Stellar; "light" suits documents, invoices and
+- theme "dark" matches Vormir; "light" suits documents, invoices and
   anything meant to be printed.
 
 Example (sales dashboard; state {{"rev":139350,"orders":472,"trend":[12,14,13,15,19,22,20]}}):
@@ -8225,7 +8239,7 @@ def github_research(status: str, action: str, query: str = "", repo: str = "", p
         README / folder listing / file text.
     """
     import requests
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "Stellar",
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "Vormir",
                "X-GitHub-Api-Version": "2022-11-28"}
     if env("GITHUB_TOKEN"):
         headers["Authorization"] = f"Bearer {env('GITHUB_TOKEN')}"
@@ -8967,9 +8981,9 @@ def chess_play(status: str, elo: int = 2000, play_as: str = "white",
         def counts(c):
             return ", ".join(f"{n} {k}" for k, n in c["counts"].items() if n and k != "forced") or "none"
         lines = [
-            f"Accuracy: you {me['accuracy']}%, Stellar {them['accuracy']}%.",
+            f"Accuracy: you {me['accuracy']}%, Vormir {them['accuracy']}%.",
             f"Your moves: {counts(me)}.",
-            f"Stellar's moves: {counts(them)}.",
+            f"Vormir's moves: {counts(them)}.",
         ]
         if me["worst"]:
             lines.append("Your costliest moves: " + "; ".join(
@@ -8985,7 +8999,7 @@ def chess_play(status: str, elo: int = 2000, play_as: str = "white",
         if board.is_checkmate():
             winner = "black" if board.turn == chess.WHITE else "white"
             return res, ("Checkmate - you win!" if winner == user_color
-                         else "Checkmate - Stellar wins.")
+                         else "Checkmate - Vormir wins.")
         if board.is_stalemate():
             return res, "Stalemate - a draw."
         if board.is_insufficient_material():
@@ -9003,7 +9017,7 @@ def chess_play(status: str, elo: int = 2000, play_as: str = "white",
         close()
         state["widget"] = None
         save()
-        return (f"Game over: {why} Result {res}. You (Stellar) played "
+        return (f"Game over: {why} Result {res}. You (Vormir) played "
                 f"{engine_color} at {elo}. Moves: {pgn(sans)}. {rtext} Review the "
                 f"game like a coach - opening, turning point, what they did well, "
                 f"the better moves at the blunders - and offer a rematch.")
@@ -9017,8 +9031,8 @@ def chess_play(status: str, elo: int = 2000, play_as: str = "white",
             grade_pending(reviewer)
 
             # Either side can flag. Only the user's clock was ever
-            # checked, so Stellar played on from a displayed 0:00 for the
-            # rest of the game and the "Stellar lost on time" branch in
+            # checked, so Vormir played on from a displayed 0:00 for the
+            # rest of the game and the "Vormir lost on time" branch in
             # finished() was unreachable.
             if state["clock"] and not state.get("forfeit"):
                 for _colour in ("white", "black"):
@@ -9031,7 +9045,7 @@ def chess_play(status: str, elo: int = 2000, play_as: str = "white",
                 loser = state["forfeit"]
                 res = "0-1" if loser == "white" else "1-0"
                 why = ("You lost on time." if loser == user_color
-                       else "Stellar lost on time - you win!")
+                       else "Vormir lost on time - you win!")
                 return finished(board, sans, res, why, reviewer)
 
             if board.is_game_over(claim_draw=True):
@@ -9233,7 +9247,7 @@ IMAGE_REFERENCE_MAX = 20 * 1024 * 1024
 
 # --- shared plumbing --------------------------------------------------
 def _outputs_root() -> Path:
-    return Path(_setting("OUTPUTS_DIR", "STELLAR_OUTPUTS_DIR", PROJECT_ROOT / "outputs"))
+    return Path(_setting("OUTPUTS_DIR", "VORMIR_OUTPUTS_DIR", PROJECT_ROOT / "outputs"))
 
 
 def _outputs_dir(user_id: int, chat_id: int) -> Path:
@@ -9348,7 +9362,7 @@ _ATTACH_TEXT_EXT = {
 
 
 def _uploads_root() -> Path:
-    return Path(_setting("UPLOADS_DIR", "STELLAR_UPLOADS_DIR", PROJECT_ROOT / "uploads"))
+    return Path(_setting("UPLOADS_DIR", "VORMIR_UPLOADS_DIR", PROJECT_ROOT / "uploads"))
 
 
 def _uploads_dir(user_id: int, chat_id: int) -> Path:
@@ -9742,7 +9756,7 @@ TOOL_FAILURE_KINDS = (
      "The sandbox is down. You can still answer from the web and your own knowledge; tell the user code "
      "cannot run right now."),
     ("permission", ("permission denied", "forbidden", "not allowed", "unauthorized", "401", "403", "access denied"),
-     "Stellar is not allowed to do this. Do not try to get around it; tell the user what is needed."),
+     "Vormir is not allowed to do this. Do not try to get around it; tell the user what is needed."),
     ("not_found", ("not found", "no such file", "does not exist", "404", "no such"),
      "Check the name, path or id first (list or search for it), then try again with the right one."),
     ("network", ("connection", "name or service not known", "unreachable", "dns", "ssl"),
@@ -10470,19 +10484,19 @@ def send_self_email(subject: str, body: str, status: str, attachment: str = "") 
     # vouched for. Otherwise this server's mailbox could be pointed at
     # anyone's inbox.
     if not row["email_verified"]:
-        return (ToolFailure("The user's email address has not been verified, so Stellar will not "
+        return (ToolFailure("The user's email address has not been verified, so Vormir will not "
                 "send mail to it. Tell the user to sign in with Google once, or to ask "
                 "an admin to verify the address."))
     if rate_limited(f"email:{user_id}", 20, 24 * 60 * 60):
-        return ToolFailure("The user has reached today's limit of 20 emails from Stellar.")
+        return ToolFailure("The user has reached today's limit of 20 emails from Vormir.")
     to = row["username"]
 
     msg = EmailMessage()
-    msg["Subject"] = f"[Stellar] {(subject or 'Message from Stellar').strip()}"
-    msg["From"] = f"Stellar <{sender}>"
+    msg["Subject"] = f"[Vormir] {(subject or 'Message from Vormir').strip()}"
+    msg["From"] = f"Vormir <{sender}>"
     msg["To"] = to
     text = (body or "").strip()
-    msg.set_content(text + "\n\n-- \nSent by Stellar at your request.")
+    msg.set_content(text + "\n\n-- \nSent by Vormir at your request.")
     try:
         import markdown
         html = markdown.markdown(text, extensions=["extra", "tables", "sane_lists"])
@@ -10490,7 +10504,7 @@ def send_self_email(subject: str, body: str, status: str, attachment: str = "") 
             "<html><body style=\"font-family:sans-serif;line-height:1.55;color:#222;"
             "max-width:680px\">" + html
             + "<hr style=\"border:0;border-top:1px solid #ddd;margin:24px 0\">"
-              "<p style=\"color:#777;font-size:12px\">Sent by Stellar at your request.</p>"
+              "<p style=\"color:#777;font-size:12px\">Sent by Vormir at your request.</p>"
               "</body></html>", subtype="html")
     except Exception as exc:                      # plain text still goes
         logger.warning("Markdown rendering for email failed: %s", exc)
@@ -10730,7 +10744,7 @@ def manage_files(action: str, status: str, path: str = "") -> str:
         try:
             src, size = _as_host(lab, lambda: sandbox_open(lab, rel))
         except PermissionError:
-            return f"/lab/{rel} cannot be read by Stellar, so it cannot be shared."
+            return f"/lab/{rel} cannot be read by Vormir, so it cannot be shared."
         except (FileNotFoundError, NotADirectoryError):
             return f"No file at /lab/{rel}. Call manage_files(action='list') to see the workspace."
         except SandboxPathError:
@@ -11316,7 +11330,7 @@ def start_scheduler(app) -> threading.Thread:
 # nginx sends app subdomains here as well (see deploy/), so every request
 # to an app passes through handle_subdomain_proxy and its limits.
 
-RESERVED_SUBDOMAINS = ("www", "api", "admin", "mail", "app", "status", "stellar", "test")
+RESERVED_SUBDOMAINS = ("www", "api", "admin", "mail", "app", "status", "vormir", "stellar", "test")
 
 
 def _subdomain_taken(database, slug: str, process_id: str | None) -> bool:
@@ -11440,7 +11454,7 @@ def _start_repo_container(client, user_id: int, process_id: str, subdomain: str,
     """Create a deployment's container on its folder, `port` published on loopback.
 
     Its PID 1 runs the saved start command (PROJECT_BOOT), and Docker
-    restarts it with the daemon unless Stellar stopped it on purpose - so a
+    restarts it with the daemon unless Vormir stopped it on purpose - so a
     reboot brings every running app back, server included, while a sleeping
     or stopped app stays asleep.
     """
@@ -11486,7 +11500,7 @@ def _deployment_cap_names(database, containers) -> str:
 # nothing else. Its server ran only if the model had started it with
 # 'execute', the command was never kept, and the container had no restart
 # policy: after a Docker or server restart every app was down until someone
-# asked Stellar to start it again by hand. Its "snapshot" kept text files of
+# asked Vormir to start it again by hand. Its "snapshot" kept text files of
 # 500 KB or less in the database, with no history and no way back.
 #
 # Now a project:
@@ -11527,7 +11541,7 @@ PROJECT_BOOT = (
     "exec tail -f /dev/null\n"
 )
 
-# Stop the server Stellar started (its whole session) and start it again.
+# Stop the server Vormir started (its whole session) and start it again.
 PROJECT_RELAUNCH = (
     "P=/app/.stellar/server.pid\n"
     "if [ -s \"$P\" ]; then\n"
@@ -11543,7 +11557,7 @@ PROJECT_RELAUNCH = (
     "fi\n"
 )
 
-# A server started by hand with 'execute' (nohup ... &) is not in Stellar's
+# A server started by hand with 'execute' (nohup ... &) is not in Vormir's
 # session and would hold the port against the relaunched one. This frees the
 # port by finding whoever listens on it; the image has no fuser or pkill.
 FREE_PORT_PY = (
@@ -11580,8 +11594,8 @@ JOB_SCRIPT = (
     "echo $? > \"/app/.stellar/logs/$2.exit\""
 )
 
-GIT_ENV = {"GIT_AUTHOR_NAME": "Stellar", "GIT_AUTHOR_EMAIL": "stellar@localhost",
-           "GIT_COMMITTER_NAME": "Stellar", "GIT_COMMITTER_EMAIL": "stellar@localhost",
+GIT_ENV = {"GIT_AUTHOR_NAME": "Vormir", "GIT_AUTHOR_EMAIL": "vormir@localhost",
+           "GIT_COMMITTER_NAME": "Vormir", "GIT_COMMITTER_EMAIL": "vormir@localhost",
            "GIT_TERMINAL_PROMPT": "0"}
 PROJECT_GITIGNORE = ("node_modules/\n__pycache__/\n.venv/\nvenv/\n*.pyc\n*.log\n"
                      ".stellar/logs/\n.stellar/server.pid\n")
@@ -11675,14 +11689,14 @@ def _write_start_script(user_id: int, process_id: str, command: str | None) -> N
     """Write (or remove) /app/.stellar/start.sh from the saved start command.
 
     The database is the source of truth; this file is how the container's
-    own boot script finds the command without asking Stellar. Written with
+    own boot script finds the command without asking Vormir. Written with
     the link-refusing helpers: root in the container may have made
     .stellar a link to somewhere on the host.
     """
     base = _deployment_dir(user_id, process_id)
     base.mkdir(parents=True, exist_ok=True)
     # The container's boot script makes .stellar as root, so on a Linux host
-    # Stellar may not write in it until it is handed back (_as_host).
+    # Vormir may not write in it until it is handed back (_as_host).
     if not command:
         try:
             _as_host(base, lambda: sandbox_unlink(base, ".stellar/start.sh"))
@@ -11690,7 +11704,7 @@ def _write_start_script(user_id: int, process_id: str, command: str | None) -> N
             pass
         return
     body = ("#!/bin/sh\n"
-            "# Written by Stellar from this app's saved start command.\n"
+            "# Written by Vormir from this app's saved start command.\n"
             "# Change it with repo_control(action='serve').\n"
             "cd /app\n" + command.strip() + "\n")
     _as_host(base, lambda: sandbox_write(base, ".stellar/start.sh", body.encode("utf-8"), exclusive=False))
@@ -12668,7 +12682,7 @@ def repo_control(
 # Every request to an app ties up one of this worker's threads for as long
 # as the app takes to answer, so the proxy has limits of its own: a slow app
 # times out, one app cannot take more than a few threads, and all apps
-# together cannot take most of them. Stellar's own pages always have room.
+# together cannot take most of them. Vormir's own pages always have room.
 
 PROXY_TIMEOUT = (5, 60)        # seconds to connect, and between bytes
 PROXY_PER_APP = 8              # requests at once to one app, per worker
@@ -12773,7 +12787,7 @@ def app_link(name: str, rest: str = ""):
     query = request.query_string.decode()
     tail = rest + (("?" + query) if query else "")
     if not app_links_by_path():
-        domain = stellar_domain()
+        domain = vormir_domain()
         target = f"https://{name}.{domain}/" if domain else f"http://{name}.localhost:5000/"
         return redirect(target + tail, 302)
     db = get_db()
@@ -12819,7 +12833,7 @@ def handle_subdomain_proxy(app):
     if not host or host in ("localhost", "127.0.0.1", "testserver"):
         return None
 
-    domain = (app.config.get("STELLAR_DOMAIN") or env("STELLAR_DOMAIN")).lower()
+    domain = (app.config.get("VORMIR_DOMAIN") or env("VORMIR_DOMAIN")).lower()
 
     subdomain = None
     if domain and host.endswith("." + domain):
@@ -12880,8 +12894,8 @@ def handle_subdomain_proxy(app):
         return (f"The app '{subdomain}' is busy right now. Try again in a moment.", 503,
                 {"Retry-After": "5"})
 
-    # From here the response is the app's own: Stellar's page headers stay
-    # off it. Stellar's own refusals above keep them.
+    # From here the response is the app's own: Vormir's page headers stay
+    # off it. Vormir's own refusals above keep them.
     g.proxied_app = True
     path = request.full_path
     target_url = f"http://127.0.0.1:{target_port}{path}"
@@ -12918,7 +12932,7 @@ def handle_subdomain_proxy(app):
     _project_touch(app.config["REDIS_URL"], row["process_id"])
 
     excluded_headers = {"content-encoding", "content-length", "transfer-encoding", "connection"}
-    # A cookie with a Domain attribute would be set for Stellar's own
+    # A cookie with a Domain attribute would be set for Vormir's own
     # domain and every app under it: a deployed app could plant a
     # session cookie for the main site. Cookies for the app's own
     # subdomain only (no Domain attribute) pass through unchanged.
@@ -13045,7 +13059,7 @@ def browser_test(app_id: str, status: str, steps: str = "[]", path: str = "/", m
         the check. Only same-origin app resources are allowed in these tests.
     """
     if not current_app.config.get("BROWSER_CHECKS_ENABLED"):
-        return ToolFailure("Browser checks are not configured. Build dockerfiles/Dockerfile.browser and set STELLAR_BROWSER_CHECKS=1.")
+        return ToolFailure("Browser checks are not configured. Build dockerfiles/Dockerfile.browser and set VORMIR_BROWSER_CHECKS=1.")
     uid, cid = getattr(g, "lab_user_id", None), getattr(g, "lab_chat_id", None)
     if not uid or not cid:
         return ToolFailure("Browser checks need an active owned chat.")
@@ -13449,7 +13463,7 @@ DISALLOWED_HOSTNAMES = {
     "instance-data",
 }
 
-DEFAULT_USER_AGENT = "Stellar-Angel-SecurityAudit/1.0 (+https://stellarai.site/security)"
+DEFAULT_USER_AGENT = "Vormir-Angel-SecurityAudit/1.0 (+https://stellarai.site/security)"
 
 
 class PolicyViolation(Exception):
@@ -14178,7 +14192,7 @@ def generate_json_report(
     """Generate RFC 8259 compliant structured JSON report."""
     report_dict: dict[str, Any] = {
         "project": "ANGEL",
-        "platform": "Stellar AI Operating System",
+        "platform": "Vormir AI Operating System",
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "summary": {
             "target_url": summary.target_url,
@@ -14338,7 +14352,7 @@ code {{ font: 12px ui-monospace, Consolas, monospace; color: var(--muted); }}
 </head>
 <body>
 <header>
-    <div class="brand-badge">🛡️ Stellar Security Intelligence • Project Angel</div>
+    <div class="brand-badge">🛡️ Vormir Security Intelligence • Project Angel</div>
     <h1>Security Assessment Report</h1>
     <p class="sub">Target: <b>{html.escape(summary.target_url)}</b> • Mode: <b>{html.escape(summary.mode)}</b> • Generated: {now_str}</p>
 </header>
@@ -14393,7 +14407,7 @@ from pathlib import Path
 from typing import Callable, Optional, Any
 
 
-DEFAULT_DB_PATH = PROJECT_ROOT / "stellar_local.db"
+DEFAULT_DB_PATH = PROJECT_ROOT / DEFAULT_DB_NAME
 
 
 def init_angel_tables(db_path: Path = DEFAULT_DB_PATH) -> None:
@@ -15001,7 +15015,7 @@ def audit_target(target_url: str, mode: str):
     if target_url.startswith(("http://", "https://")) and not target_url.endswith(".git") and not is_code_host:
         try:
             s = requests.Session()
-            s.headers["User-Agent"] = "Stellar-Angel-SecurityAudit/1.0 (+https://stellarai.site/security)"
+            s.headers["User-Agent"] = "Vormir-Angel-SecurityAudit/1.0 (+https://stellarai.site/security)"
             resp = s.get(target_url, timeout=10, allow_redirects=True)
             results["status_code"] = resp.status_code
             headers = dict(resp.headers)
@@ -15741,8 +15755,8 @@ _ANGEL_TESTING = False                  # set by create_app for the test suite
 def angel_allowed() -> bool:
     """ANGEL scans sites and shows the secrets it finds, and its pages do not ask who is calling.
     So it runs in the desktop app (one person, this PC only), never on a public server.
-    Give its routes a sign-in check before switching it on for a server with STELLAR_ANGEL=1."""
-    return _ANGEL_TESTING or "1" in (os.environ.get("VORMIR_DESKTOP"), os.environ.get("STELLAR_ANGEL"))
+    Give its routes a sign-in check before switching it on for a server with VORMIR_ANGEL=1."""
+    return _ANGEL_TESTING or "1" in (os.environ.get("VORMIR_DESKTOP"), os.environ.get("VORMIR_ANGEL"))
 
 # Active tasks and streaming queues with concurrency controls
 _ACTIVE_TASKS: dict[str, AssessmentTask] = {}
@@ -16352,7 +16366,7 @@ Compress this conversation now: call compress_memory once with a complete state 
     "angel": """
 
 ### /ANGEL (PROJECT ANGEL - CONTAINERIZED SECURITY INTELLIGENCE & AUDIT)
-You are Project ANGEL, the enterprise security intelligence engine inside Stellar.
+You are Project ANGEL, the enterprise security intelligence engine inside Vormir.
 The user has requested an automated containerized security audit of a web URL or Git repository.
 
 MANDATORY PROTOCOL:
@@ -16466,7 +16480,7 @@ def collect_keys(*names: str) -> list[str]:
 
 # ---------------------------------------------------------------------------
 # A live checklist for multi-step work (Rishi, 2026-11-28: "make the stellar
-# also do those like Claude"). Stellar lays out its steps, ticks each off once
+# also do those like Claude"). Vormir lays out its steps, ticks each off once
 # checked, and the chat shows the list updating live (static/progress.js).
 # Kept per chat for the current turn only; a new turn starts a fresh list.
 # Registered here, after the tool list exists, so the shared list's own line
@@ -16538,7 +16552,7 @@ TOOLS_BY_NAME[work_steps.__name__] = work_steps
 
 # ---------------------------------------------------------------------------
 # Self-healing, section 2 (2026-11-28): the doctor. Once a minute it checks
-# the things whose failure breaks Stellar for everyone, writes what it sees in
+# the things whose failure breaks Vormir for everyone, writes what it sees in
 # the incidents table, and tells the admins: once when a problem is confirmed
 # and once when it is over. It watches and tells only; it fixes nothing yet
 # (safe fixes are the next section). Plan: docs/SELF_HEALING_PLAN.md (local).
@@ -16575,7 +16589,7 @@ def doctor_checks(app) -> list[dict]:
         get_db().execute("SELECT 1").fetchone()
         writable = os.access(app.config["DATABASE"], os.W_OK)
         found.append(_finding("database", writable, "The database is read-only",
-                              "Stellar can show chats but cannot save anything new.", "critical",
+                              "Vormir can show chats but cannot save anything new.", "critical",
                               "Check the database file's permissions and the free disk space."))
     except Exception as exc:
         found.append(_finding("database", False, "The database is not answering", type(exc).__name__, "critical",
@@ -16595,7 +16609,7 @@ def doctor_checks(app) -> list[dict]:
             found.append(_finding("stuck_turns", not stuck, f"{len(stuck)} replies ran past their time limit",
                                   "A turn that runs past its budget is stuck on something (usually a hanging tool) "
                                   "and keeps its chat busy.", "warn",
-                                  "Stellar stops them by itself. If this keeps coming back, a tool is hanging: "
+                                  "Vormir stops them by itself. If this keeps coming back, a tool is hanging: "
                                   "see Tool reliability."))
         except Exception as exc:
             logger.warning("doctor: stuck turn check failed: %s", exc)
@@ -16624,7 +16638,7 @@ def doctor_checks(app) -> list[dict]:
 
     keys = shared_gemini_keys()
     if not keys:
-        found.append(_finding("quota", False, "No Gemini keys are configured", "Stellar cannot answer at all.",
+        found.append(_finding("quota", False, "No Gemini keys are configured", "Vormir cannot answer at all.",
                               "critical", "Add PRIMARY_API_KEY or BACKUP_API_KEY_1 to keys.env."))
     else:
         try:
@@ -16635,7 +16649,7 @@ def doctor_checks(app) -> list[dict]:
             found.append(_finding(
                 "quota", not names,
                 "Every main model is out of quota" if core_gone else "Some models have used their daily quota",
-                ("Spent on every key: " + ", ".join(names) + ". Stellar falls back to the models that still have "
+                ("Spent on every key: " + ", ".join(names) + ". Vormir falls back to the models that still have "
                  "room; when none do, replies fail.") if names else "",
                 "critical" if core_gone else "warn",
                 "Free-tier quotas reset daily (about midnight Pacific). Add keys or wait."))
@@ -16661,13 +16675,13 @@ def doctor_checks(app) -> list[dict]:
         logger.warning("doctor: tool error check failed: %s", exc)
 
     folder = PROJECT_ROOT / "backups"
-    copies = sorted(folder.glob("stellar-*.db"), key=lambda p: p.stat().st_mtime) if folder.is_dir() else []
+    copies = _backup_copies(folder)
     age = time.time() - copies[-1].stat().st_mtime if copies else None
     found.append(_finding("backups", age is not None and age < BACKUP_MAX_AGE,
                           "No database backup in the last 26 hours" if copies else "Database backups are not set up",
                           (f"The newest copy is {age / 3600:.0f} hours old." if copies else
                            "No copies in backups/. A lost disk would lose every chat and account."), "warn",
-                          "Install deploy/stellar-backup.timer (deploy guide), then keep a copy off this machine."))
+                          "Install deploy/vormir-backup.timer (deploy guide), then keep a copy off this machine."))
 
     # Safe updates (self-healing, section 3): deploy/auto_pull.py writes what its last update did.
     try:
@@ -16723,7 +16737,7 @@ def record_findings(db, findings: list[dict]) -> list[tuple[str, dict]]:
 
 def _alert_admins(db, kind: str, incident: dict) -> None:
     """One push to every admin's devices, and the time it went out."""
-    title = (f"Stellar: {incident['title']}" if kind == "opened" else f"Back to normal: {incident['title']}")
+    title = (f"Vormir: {incident['title']}" if kind == "opened" else f"Back to normal: {incident['title']}")
     tried = f"Already tried: {incident['tried']}." if incident.get("tried") else ""
     body = (" ".join(x for x in (incident.get("detail", ""), tried, incident.get("hint", "")) if x)
             if kind == "opened" else "The doctor saw it recover.")
@@ -16768,9 +16782,14 @@ def _free_bytes(app) -> int:
     return shutil.disk_usage(Path(app.config["DATABASE"]).resolve().parent).free
 
 
+def _backup_copies(folder: Path) -> list[Path]:
+    """Every database copy, oldest first, those made under the old name too."""
+    return sorted([*folder.glob("vormir-*.db"), *folder.glob("stellar-*.db")], key=lambda p: p.stat().st_mtime)
+
+
 def _prune_backups(folder: Path) -> int:
     """Copies older than BACKUP_KEEP_DAYS, always keeping the newest few."""
-    copies = sorted(folder.glob("stellar-*.db"), key=lambda p: p.stat().st_mtime) if folder.is_dir() else []
+    copies = _backup_copies(folder)
     cutoff = time.time() - BACKUP_KEEP_DAYS * 86400
     old = [c for c in copies[:-BACKUP_KEEP_AT_LEAST] if c.stat().st_mtime < cutoff]
     for c in old:
@@ -16803,7 +16822,7 @@ def _fix_backups(app) -> str:
         raise RuntimeError("not enough free disk for a copy")
     folder = PROJECT_ROOT / "backups"
     folder.mkdir(parents=True, exist_ok=True)
-    dest = folder / f"stellar-{time.strftime('%Y%m%d-%H%M%S')}.db"
+    dest = folder / f"vormir-{time.strftime('%Y%m%d-%H%M%S')}.db"
     live, copy = sqlite3.connect(src), sqlite3.connect(dest)
     try:
         live.backup(copy)
@@ -16847,7 +16866,7 @@ def _fix_redis(app) -> str | None:
     """On a development machine Redis is the stellar-redis container: start it, and Docker Desktop first when that
     is off too (seen 2026-12-11: after a restart neither came back, so chat stayed unavailable). The live site's
     Redis belongs to auto_pull, which restarts it within 30 seconds; nothing is done there."""
-    if env("STELLAR_RELAY_ROLE") or env("TRUST_PROXY") == "1":
+    if env("VORMIR_RELAY_ROLE") or env("TRUST_PROXY") == "1":
         return None
     try:
         import docker
@@ -17089,8 +17108,8 @@ def run_repair_job(app, job_id: int, ask=None, sandbox=None) -> str:
             _heal_set(db, job_id, status="needs_person",
                       why="This function deals with sign-in, keys, sessions, permissions or the sandbox walls, "
                           "so the healer does not touch it. A person should look at the crash.")
-            _heal_tell(db, f"Stellar: a crash needs you ({job['title']})",
-                       "It is in security-related code, which Stellar never repairs itself. Details in Admin.")
+            _heal_tell(db, f"Vormir: a crash needs you ({job['title']})",
+                       "It is in security-related code, which Vormir never repairs itself. Details in Admin.")
             return "needs_person"
         run = sandbox or HEAL.docker_sandbox(_docker, PROJECT_ROOT)
         _heal_set(db, job_id, status="working")
@@ -17126,7 +17145,7 @@ def run_repair_job(app, job_id: int, ask=None, sandbox=None) -> str:
         finally:
             HEAL.remove_workspace(PROJECT_ROOT, work, branch, delete_branch=False)
         _heal_set(db, job_id, status="ready", diagnosis=diagnosis, proof=proof, branch=branch, diff=diff)
-        _heal_tell(db, f"Stellar fixed a recurring crash: {job['title']}",
+        _heal_tell(db, f"Vormir fixed a recurring crash: {job['title']}",
                    "The fix and its proof are waiting for your approval in Admin. Nothing is live until you merge it.")
         return "ready"
 
@@ -17302,14 +17321,14 @@ def _backup_history(database, chat_id: int, before_msg_id: int) -> list[dict]:
 
 def _openrouter_call(messages: list, tools: list | None, model: str, key: str):
     import requests
-    domain = stellar_domain()
+    domain = vormir_domain()
     body = {"model": model, "messages": messages, "max_tokens": 4096}
     if tools:
         body.update(tools=tools, tool_choice="auto")
     return requests.post(f"{OPENROUTER_URL}/chat/completions", json=body, timeout=180, headers={
         "Authorization": f"Bearer {key}",
         "HTTP-Referer": f"https://{domain}" if domain else "http://localhost",
-        "X-Title": "Stellar",
+        "X-Title": "Vormir",
     })
 
 
@@ -17419,7 +17438,7 @@ def _openrouter_turn(database, chat_id: int, user_msg_id: int, user_text: str,
 # A user's own Gemini key (Phase E)
 #
 # Free from Google AI Studio. Stored encrypted (Fernet) with a key that is
-# not in the database - STELLAR_ENCRYPTION_KEY, or encryption.key beside
+# not in the database - VORMIR_ENCRYPTION_KEY, or encryption.key beside
 # it, made on first use - so a copy of the database alone does not reveal
 # anyone's key. Never sent back to the browser: Settings shows its last
 # four characters only.
@@ -17432,7 +17451,7 @@ def _fernet():
     if "f" in _FERNET:
         return _FERNET["f"]
     from cryptography.fernet import Fernet
-    secret = env("STELLAR_ENCRYPTION_KEY").strip()
+    secret = env("VORMIR_ENCRYPTION_KEY").strip()
     if not secret:
         path = Path(current_app.config["DATABASE"]).with_name("encryption.key")
         with _exclusive_file_lock(path.with_name(path.name + ".lock")):
@@ -17475,7 +17494,7 @@ def google_models(key: str) -> list[dict]:
     be reached.
 
     Not the SDK's models.list(): on the live server (which runs inside main
-    Stellar, with its packages) that call failed while generation worked,
+    Vormir, with its packages) that call failed while generation worked,
     and the error said nothing useful. The key goes in a header, never in
     the URL, so it cannot end up in a log line."""
     import requests
@@ -18111,7 +18130,7 @@ def _build_capacity(build, keys, models, cancelled):
 #
 # AGY (the `agy` binary) is Google's Antigravity agentic CLI, the successor to
 # the now-deprecated Gemini CLI, which refuses to run and tells users to
-# migrate here. Stellar drives it headless:
+# migrate here. Vormir drives it headless:
 #
 #     agy --print=<message> --output-format stream-json --conversation <id>
 #
@@ -18120,11 +18139,11 @@ def _build_capacity(build, keys, models, cancelled):
 # the client cannot tell which backend answered and the frontend needs no
 # change. AGY keeps its own conversation state, so continuity is one stored
 # conversation id per chat rather than replayed history, and it authenticates
-# with its own stored Google credentials - no API key passes through Stellar.
+# with its own stored Google credentials - no API key passes through Vormir.
 #
 # AGY runs real agentic tools (run_command, write_file, browser_*) and, run
 # headless, auto-approves every one. Two guardrails follow from that: each
-# chat runs in an isolated per-chat work directory, never the Stellar tree,
+# chat runs in an isolated per-chat work directory, never the Vormir tree,
 # and the provider is admin-only by default (AGY_ADMIN_ONLY), because a turn
 # it answers can run commands on the server.
 # ---------------------------------------------------------------------------
@@ -18137,17 +18156,17 @@ AGY_FALLBACK_MODELS = ("gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh",
 # Valid --effort values for the agy CLI (agy --help). The model-name suffix is
 # one of these; see _agy_effort_for.
 _AGY_EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
-# The longest an AGY turn may run before Stellar stops waiting for it. Passed
-# to AGY as --print-timeout and enforced again on Stellar's side as a backstop.
+# The longest an AGY turn may run before Vormir stops waiting for it. Passed
+# to AGY as --print-timeout and enforced again on Vormir's side as a backstop.
 AGY_TURN_TIMEOUT_S = 600
 _AGY_MODELS: dict = {"at": 0.0, "models": None}
 
-# The one-word Stellar brand shown for an AGY-answered turn: the reply's badge
+# The one-word Vormir brand shown for an AGY-answered turn: the reply's badge
 # reads "<AGY_LABEL> · <model name>", with the model's name from
 # static/model-names.js. Keeps "Antigravity" out of the interface.
 AGY_LABEL = "Helios"
 
-# Prepended to every AGY prompt so the agent answers as Stellar, not as the
+# Prepended to every AGY prompt so the agent answers as Vormir, not as the
 # Antigravity agent. AGY carries a strong built-in identity, so this is
 # restated each turn rather than once: it is cheap (prompt caching) and stops
 # the brand drifting back over a long conversation.
@@ -18194,7 +18213,7 @@ AGY_CONNECTOR_NOTE = (
 def agy_binary() -> str | None:
     """The agy executable: an explicit config/env path if set, else whatever
     is on PATH. None when it is neither configured nor installed."""
-    explicit = _setting("AGY_BINARY", "STELLAR_AGY_BINARY", "").strip()
+    explicit = _setting("AGY_BINARY", "VORMIR_AGY_BINARY", "").strip()
     if explicit:
         return explicit if Path(explicit).exists() else None
     return shutil.which("agy")
@@ -18207,7 +18226,7 @@ def agy_available() -> bool:
 def agy_admin_only() -> bool:
     """AGY turns run real tools on the server, so the provider is admin-only
     unless a deployment opts out with AGY_ADMIN_ONLY=0."""
-    return _setting("AGY_ADMIN_ONLY", "STELLAR_AGY_ADMIN_ONLY", "1").strip().lower() \
+    return _setting("AGY_ADMIN_ONLY", "VORMIR_AGY_ADMIN_ONLY", "1").strip().lower() \
         not in ("0", "false", "no", "off")
 
 
@@ -18272,13 +18291,13 @@ def desktop_folder(raw) -> str | None:
 
 def _agy_workspace(user_id, chat_id, folder: str | None = None) -> Path:
     """An isolated working directory for one chat's AGY turns. AGY auto-runs
-    tools headless, so it must never be launched in the Stellar tree: its file
+    tools headless, so it must never be launched in the Vormir tree: its file
     operations and relative commands land here instead. One directory per chat
     so a chat's own turns share scratch files while chats stay apart."""
     chosen = desktop_folder(folder) if folder else None
     if chosen:
         return Path(chosen)
-    root = Path(_setting("AGY_WORKSPACES_DIR", "STELLAR_AGY_WORKSPACES_DIR",
+    root = Path(_setting("AGY_WORKSPACES_DIR", "VORMIR_AGY_WORKSPACES_DIR",
                          PROJECT_ROOT / "agy_workspaces"))
     d = root / f"u{int(user_id)}_c{int(chat_id)}"
     d.mkdir(parents=True, exist_ok=True)
@@ -18286,7 +18305,7 @@ def _agy_workspace(user_id, chat_id, folder: str | None = None) -> Path:
 
 
 def _agy_mode_for(turn_mode: str | None) -> str:
-    """Map a Stellar composer mode to an AGY execution mode. Only Plan mode
+    """Map a Vormir composer mode to an AGY execution mode. Only Plan mode
     uses AGY's plan mode (it writes a plan and asks to proceed, which is the
     point of Plan); Chat and Develop use auto so the agent answers or works
     directly instead of turning every message into a plan-and-approve cycle."""
@@ -18297,7 +18316,7 @@ def _agy_effort_for(model: str) -> str:
     """The reasoning effort for an AGY model id, as the --effort flag wants it.
 
     Newer agy makes effort a separate flag (--effort), no longer just a suffix
-    baked into the model name, so Stellar passes it explicitly every turn. That
+    baked into the model name, so Vormir passes it explicitly every turn. That
     also overrides a stale effort saved inside a resumed conversation: a chat
     first answered by an older agy pinned the effort to the model name, and
     without an explicit flag the new CLI re-reads it as empty and rejects the
@@ -18437,7 +18456,7 @@ def _generate_turn_agy(r: redis.Redis, args: dict):
 
     The shape mirrors _generate_turn: persist and echo the user's message,
     then stream the reply. The body is simpler because AGY owns the tool loop,
-    the retries and the model fallback itself - Stellar only starts the
+    the retries and the model fallback itself - Vormir only starts the
     subprocess, relays its events, and stops it on cancel.
     """
     import subprocess as _sp
@@ -18673,7 +18692,7 @@ def _generate_turn_agy(r: redis.Redis, args: dict):
     database.commit()
     chat_row = database.execute("SELECT name FROM chats WHERE id = ?",
                                 (chat_id,)).fetchone()
-    notify_user(user_id, (chat_row and chat_row["name"]) or "Stellar replied",
+    notify_user(user_id, (chat_row and chat_row["name"]) or "Vormir replied",
                 reply, url=f"/?chat={chat_id}", tag=f"chat-{chat_id}")
     yield {"type": "message", "id": reply_id, "text": reply, "build_status": None}
 
@@ -18938,9 +18957,9 @@ def _generate_turn(r: redis.Redis, args: dict):
     # has to think to look up is one it will forget to look up.
     system_instruction += memory_prompt(database, args.get("user_id"))
     system_instruction += time_prompt(database, args.get("user_id"))
-    # Who Stellar is, where its apps live, and what it can do this turn (generated, so new tools and skills count).
+    # Who Vormir is, where its apps live, and what it can do this turn (generated, so new tools and skills count).
     owner_row = database.execute("SELECT is_admin FROM users WHERE id = ?", (args.get("user_id"),)).fetchone()
-    system_instruction += stellar_identity_prompt(allowed_tools, owner=bool(owner_row and owner_row["is_admin"]))
+    system_instruction += vormir_identity_prompt(allowed_tools, owner=bool(owner_row and owner_row["is_admin"]))
     reset_work_steps(chat_id)          # each turn starts with an empty checklist
     system_instruction += _tool_digest(database, chat_id)
     if args.get("background"):
@@ -19005,8 +19024,8 @@ def _generate_turn(r: redis.Redis, args: dict):
         # Configuration advice is for the person who can act on it.
         yield {"type": "error",
                "message": ("No Gemini API key is configured. Add PRIMARY_API_KEY "
-                           "to keys.env and restart Stellar.") if is_admin else
-                          "Stellar isn't set up to answer yet. Ask the administrator."}
+                           "to keys.env and restart Vormir.") if is_admin else
+                          "Vormir isn't set up to answer yet. Ask the administrator."}
         return
 
     # The user's own choice when it is still on offer (decision D7);
@@ -19665,11 +19684,11 @@ def _generate_turn(r: redis.Redis, args: dict):
     _link_turn(database, reply_id, tool_row_ids, turn_widgets)
 
     # To the user's devices, if they turned notifications on. The service
-    # worker drops it when a Stellar window is already in front of them.
+    # worker drops it when a Vormir window is already in front of them.
     chat_row = database.execute("SELECT name FROM chats WHERE id = ?", (chat_id,)).fetchone()
     prefix = ("Build paused: " if build and (hit_limit or build.missing()) else
               "Scheduled task: " if args.get("_model_note") else "Done: " if args.get("background") else "")
-    notify_user(args.get("user_id"), prefix + ((chat_row and chat_row["name"]) or "Stellar replied"),
+    notify_user(args.get("user_id"), prefix + ((chat_row and chat_row["name"]) or "Vormir replied"),
                 reply, url=f"/?chat={chat_id}", tag=f"chat-{chat_id}")
 
     yield {"type": "message", "id": reply_id, "text": reply,
@@ -20141,9 +20160,9 @@ def sync_version():
 # A finished reply, a widget waiting for an answer or a scheduled task's
 # result reaches the user's phone or desktop with the tab closed. Built on
 # the standards directly - VAPID (RFC 8292) and aes128gcm payload
-# encryption (RFC 8291) - with the cryptography package Stellar already
+# encryption (RFC 8291) - with the cryptography package Vormir already
 # has, rather than a new dependency. The browser's service worker (/sw.js)
-# shows the notification unless a Stellar window is already in front of
+# shows the notification unless a Vormir window is already in front of
 # the user, so watching a reply arrive does not also ping their phone.
 # ---------------------------------------------------------------------------
 
@@ -20291,9 +20310,9 @@ def notify_user(user_id, title: str, body: str, url: str = "/", tag: str | None 
             (user_id,)).fetchall()]
         if not subs:
             return
-        domain = stellar_domain()
+        domain = vormir_domain()
         subject = env("VAPID_SUBJECT") or (f"https://{domain}" if domain else "mailto:admin@localhost")
-        payload = {"title": _plain(title, 80) or "Stellar", "body": _plain(body, 180),
+        payload = {"title": _plain(title, 80) or "Vormir", "body": _plain(body, 180),
                    "url": url if str(url).startswith("/") else "/", "tag": tag}
         threading.Thread(target=_push_send, name="push", daemon=True,
                          args=(subs, payload, _vapid_key(), subject,
@@ -20303,11 +20322,11 @@ def notify_user(user_id, title: str, body: str, url: str = "/", tag: str | None 
 
 
 def _notify_waiting(goal: str) -> None:
-    """Tell the user Stellar has paused for them (a question, a form)."""
+    """Tell the user Vormir has paused for them (a question, a form)."""
     user_id, chat_id = getattr(g, "lab_user_id", None), getattr(g, "lab_chat_id", None)
     if user_id is None or chat_id is None:
         return
-    notify_user(user_id, "Stellar is waiting for you", goal or "Answer in the chat to continue.",
+    notify_user(user_id, "Vormir is waiting for you", goal or "Answer in the chat to continue.",
                 url=f"/?chat={chat_id}", tag=f"wait-{chat_id}", urgency="high")
 
 
@@ -20426,7 +20445,7 @@ def push_test():
     if rate_limited(f"push-test:{g.user['id']}", 5, 300):
         return jsonify({"error": "Try again in a few minutes."}), 429
     notify_user(g.user["id"], "Notifications are on",
-                "This is how Stellar will tell you a reply is ready.", url="/", tag="test")
+                "This is how Vormir will tell you a reply is ready.", url="/", tag="test")
     return jsonify({"sent": True})
 
 
@@ -20466,7 +20485,7 @@ def approve_plan(plan_id: int):
     ops = [{"op": "update", "id": "plan-status", "props": {"text": badge, "tone": tone, "pulse": True}},
            {"op": "replace", "id": "plan-actions", "node": {
                "type": "Callout", "id": "plan-actions", "tone": "primary", "title": "Approved",
-               "text": "Stellar is building this plan now; the steps tick off as it goes."}}]
+               "text": "Vormir is building this plan now; the steps tick off as it goes."}}]
     wid = row["widget_id"]
     if wid:
         w = db.execute("SELECT html, state FROM widgets WHERE id = ?", (wid,)).fetchone()
@@ -20559,7 +20578,7 @@ def export_chat(chat_id: int):
     for t in db.execute("SELECT message_id, tool_name, duration_ms, is_error FROM tool_calls"
                         " WHERE chat_id = ? AND hidden = 0 AND message_id IS NOT NULL ORDER BY id", (chat_id,)):
         tools.setdefault(t["message_id"], []).append(t)
-    name = chat["name"] or "Stellar chat"
+    name = chat["name"] or "Vormir chat"
     safe = re.sub(r"[^\w\- ]+", "", name)[:60].strip() or "chat"
     if request.args.get("format") == "json":
         data = {"chat": {"id": chat_id, "name": name, "exported_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
@@ -20568,9 +20587,9 @@ def export_chat(chat_id: int):
                               "tools": [t["tool_name"] for t in tools.get(r["id"], [])]} for r in rows]}
         return Response(json.dumps(data, indent=2, ensure_ascii=False), mimetype="application/json",
                         headers={"Content-Disposition": f'attachment; filename="{safe}.json"'})
-    out = [f"# {name}", "", f"_Exported from Stellar, {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())}_", ""]
+    out = [f"# {name}", "", f"_Exported from Vormir, {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())}_", ""]
     for r in rows:
-        who = "You" if r["message_type"] == "user" else "Stellar" + (f" ({r['route_model']})" if r["route_model"] else "")
+        who = "You" if r["message_type"] == "user" else "Vormir" + (f" ({r['route_model']})" if r["route_model"] else "")
         out += [f"## {who} · {r['timestamp']}", ""]
         used = tools.get(r["id"])
         if used:
@@ -21038,7 +21057,7 @@ def _runtime_report() -> dict:
         issues.append({"code": "storage_blocked", "message": "Storage quota reached; new sandbox work and deployments are paused."})
     if not preview_configured:
         issues.append({"code": "preview_setup", "message": "Live preview needs separate DNS, HTTPS, configured origins and a running gateway."})
-    mode = env("STELLAR_RELAY_ROLE", "direct")
+    mode = env("VORMIR_RELAY_ROLE", "direct")
     if mode == "runner":
         issues.append({"code": "runner_dependency", "message": "The hosted app depends on this runner staying online. Use an always-on server for independent hosting."})
     return {"status": "unavailable" if not core else "operational" if features["chat"]["available"] and container_ready else "limited",
@@ -21157,7 +21176,7 @@ def register_chat_query(chat_id: int):
     uid = g.user["id"]
     if rate_limited(f"query:{uid}", QUERY_PER_MINUTE, 60) or \
             rate_limited(f"query-day:{uid}", QUERY_PER_DAY, 24 * 3600):
-        return jsonify({"error": "You're sending messages faster than Stellar can answer. "
+        return jsonify({"error": "You're sending messages faster than Vormir can answer. "
                                  "Wait a moment and try again."}), 429
     body = request.get_json(silent=True) or {}
     message = body.get("message", "")
@@ -21250,7 +21269,7 @@ def register_chat_query(chat_id: int):
     except (redis.exceptions.ConnectionError, redis.exceptions.RedisError) as exc:
         logger.error("Redis connection failed in register_chat_query: %s", exc)
         return jsonify({
-            "error": "Stellar can't start a reply right now because one of its services "
+            "error": "Vormir can't start a reply right now because one of its services "
                      "is down. Try again in a minute."
         }), 503
 
@@ -21407,7 +21426,7 @@ def admin_page():
 
 # --- The folder agent (2026-12-09): Gemini CLI doing a task in a folder on this computer, with a real
 # browser to check its work. The mechanics and the safety rules are in folder_agent.py. Here: who may use it.
-# Admins only, from this computer only, and only when STELLAR_FOLDER_AGENT=1, so the live site never runs it.
+# Admins only, from this computer only, and only when VORMIR_FOLDER_AGENT=1, so the live site never runs it.
 import folder_agent as FA  # noqa: E402
 
 AGENT_HOME = PROJECT_ROOT / ".agent_home"
@@ -21417,8 +21436,8 @@ _AGENT_STARTS: "_collections.deque[float]" = _collections.deque(maxlen=50)
 
 def _agent_refused():
     """None when this request may use the folder agent, else the refusal to return."""
-    if env("STELLAR_FOLDER_AGENT") != "1":
-        return jsonify({"error": "The folder agent is off. Set STELLAR_FOLDER_AGENT=1 on this computer."}), 404
+    if env("VORMIR_FOLDER_AGENT") != "1":
+        return jsonify({"error": "The folder agent is off. Set VORMIR_FOLDER_AGENT=1 on this computer."}), 404
     if env("TRUST_PROXY") == "1" or (request.remote_addr or "") not in ("127.0.0.1", "::1"):
         return jsonify({"error": "The folder agent works only from this computer."}), 403
     return None
@@ -21430,7 +21449,7 @@ def _agent_view(meta: dict) -> dict:
 
 
 def _agent_key(model: str) -> str:
-    """One of Stellar's own keys with room on this model (no account hopping)."""
+    """One of Vormir's own keys with room on this model (no account hopping)."""
     keys = shared_gemini_keys()
     idx = KEY_MANAGER.first_available(keys, model) if keys else None
     if idx is None:
@@ -21508,7 +21527,7 @@ def _ws_start(app, user_id: int):
                     try:
                         words = {"done": "finished", "failed": "stopped with an error", "timed_out": "ran out of time",
                                  "cancelled": "was stopped", "interrupted": "was interrupted"}.get(meta["status"], meta["status"])
-                        notify_user(user_id, f"Stellar {words}: {session['title']}"[:120],
+                        notify_user(user_id, f"Vormir {words}: {session['title']}"[:120],
                                     (waiting or meta.get("result") or "")[:180], url=f"/workspace#{session['id']}",
                                     tag=f"session-{session['id']}")
                     except Exception:
@@ -21669,7 +21688,7 @@ def workspace_session_read(sid: str, what: str):
             return jsonify({"url": f"/workspace/preview/{token}/{entry}", "entry": entry})
         if what == "report.md":
             response = current_app.response_class(WS.report_markdown(AGENT_HOME, sid), mimetype="text/markdown")
-            response.headers["Content-Disposition"] = f'attachment; filename="stellar-session-{sid}.md"'
+            response.headers["Content-Disposition"] = f'attachment; filename="vormir-session-{sid}.md"'
             return response
         return jsonify({"error": "Unknown view."}), 404
     return _ws_json(go)
@@ -21771,7 +21790,7 @@ def _search_results(query: str) -> tuple[dict, bool]:
 @admin_bp.get("/workspace/search/<token>")
 def workspace_search(token: str):
     """The search page of a session's browser (live_browser.py): every public engine refuses headless Chrome, so
-    Stellar searches with its own Tavily keys. Opened by that browser, which has no sign-in, so the address carries
+    Vormir searches with its own Tavily keys. Opened by that browser, which has no sign-in, so the address carries
     a signed, expiring token instead; only this computer can open it."""
     refused = _agent_refused()
     if refused:
@@ -21816,7 +21835,7 @@ def workspace_aside(sid: str):
 def workspace_preview(token: str, rel: str):
     """What the agent built, served from its folder for the Preview pane. The link carries a signed, expiring token
     instead of the sign-in cookie, and the response is sandboxed: the page gets an origin of its own, so nothing it
-    runs can read Stellar's cookies or call Stellar's API."""
+    runs can read Vormir's cookies or call Vormir's API."""
     refused = _agent_refused()
     if refused:
         return refused
@@ -22052,17 +22071,17 @@ def _ssh_host() -> str:
 
     The site's own name only works when nothing in front of it intercepts
     port 2222. Behind Cloudflare's proxy SSH cannot pass, so a deployment
-    there sets STELLAR_SSH_PUBLIC_HOST to the server's address or to a name
+    there sets VORMIR_SSH_PUBLIC_HOST to the server's address or to a name
     that is not proxied.
     """
-    return env("STELLAR_SSH_PUBLIC_HOST") or request.host.split(":")[0]
+    return env("VORMIR_SSH_PUBLIC_HOST") or request.host.split(":")[0]
 
 
 def _ssh_info(user_id: int) -> dict:
     row = get_db().execute("SELECT username, ssh_password_hash FROM users WHERE id = ?",
                            (user_id,)).fetchone()
     return {"password_set": bool(row and row["ssh_password_hash"]),
-            "command": f"ssh {row['username']}@{_ssh_host()} -p {env('STELLAR_SSH_PORT', '2222')}",
+            "command": f"ssh {row['username']}@{_ssh_host()} -p {env('VORMIR_SSH_PORT', '2222')}",
             "min_length": SSH_PASSWORD_MIN}
 
 
@@ -22101,7 +22120,7 @@ def remove_ssh_password():
 @admin_bp.get("/api/me/memory")
 @require_approval
 def my_memory():
-    """What Stellar has saved about this user, so they can check it."""
+    """What Vormir has saved about this user, so they can check it."""
     rows = get_db().execute(
         "SELECT id, note, created_at FROM user_memory WHERE user_id = ? ORDER BY id",
         (g.user["id"],)).fetchall()
@@ -22199,7 +22218,7 @@ TERMINAL_IDLE_TIMEOUT = 30 * 60
 # One generous paste. Anything bigger is refused rather than relayed.
 TERMINAL_INPUT_MAX = 64 * 1024
 # The terminal shell's process name inside the sandbox.
-TERMINAL_SHELL_NAME = "stellar-term"
+TERMINAL_SHELL_NAME = "vormir-term"
 
 
 def _k_term_owner(chat_id) -> str:
@@ -22752,7 +22771,7 @@ def device_auth_page():
     # The exact command to run, because the commonest mistake is typing a
     # code into this page without a waiting ssh session behind it.
     ssh_hint = (f"ssh {g.user['username'].split('@')[0]}@{_ssh_host()}"
-                f" -p {env('STELLAR_SSH_PORT', '2222')}")
+                f" -p {env('VORMIR_SSH_PORT', '2222')}")
     return render_template("device.html", initial_code=code, ssh_hint=ssh_hint,
                            request_info=_device_info(code) if code else None)
 
@@ -22850,7 +22869,7 @@ def _read_upload_batch() -> list[tuple[str, bytes]]:
 
 
 def _prepare_lab_uploads(lab: Path) -> None:
-    """Make sure /lab/uploads is a plain folder Stellar may write into.
+    """Make sure /lab/uploads is a plain folder Vormir may write into.
 
     It is inside the sandbox, so whatever runs there may have replaced it
     with a link. Checked before anything is written, so a refusal leaves no
@@ -22862,7 +22881,7 @@ def _prepare_lab_uploads(lab: Path) -> None:
         raise _UploadRefused("The sandbox folder /lab/uploads is not a normal folder. Remove it "
                              "in the terminal (rm /lab/uploads) and upload again.", 409)
     except PermissionError:
-        raise _UploadRefused("Stellar may not write into this chat's /lab/uploads folder. Remove "
+        raise _UploadRefused("Vormir may not write into this chat's /lab/uploads folder. Remove "
                              "it in the terminal (rm -rf /lab/uploads) and upload again.", 409)
 
 
@@ -22883,7 +22902,7 @@ def _write_lab_upload(lab: Path, name: str, data: bytes, taken=lambda n: False) 
             except FileExistsError:
                 pass
             except PermissionError:
-                raise _UploadRefused("Stellar may not write into this chat's /lab/uploads folder. "
+                raise _UploadRefused("Vormir may not write into this chat's /lab/uploads folder. "
                                      "Remove it in the terminal (rm -rf /lab/uploads) and upload "
                                      "again.", 409)
             except SandboxPathError:
@@ -23104,7 +23123,7 @@ def _loaded_commit() -> str | None:
     return None
 
 
-# --- GitHub (2026-12-14): connect a GitHub account through Stellar's GitHub App, and the github tool that clones,
+# --- GitHub (2026-12-14): connect a GitHub account through Vormir's GitHub App, and the github tool that clones,
 # publishes, pushes, pulls and opens pull requests for folders in a chat's workspace. Mechanics: github_api.py (sign-in,
 # tokens, REST calls) and github_link.py (the folder work); plan: docs/GITHUB_INTEGRATION_PLAN.md.
 import html as _gh_html  # noqa: E402
@@ -23137,7 +23156,7 @@ def _github_approve(title: str, lines: list[str]) -> str:
 .gh-card #gh-yes{{background:#e8e8ef;color:#111;border-color:#e8e8ef}}.gh-card #gh-no{{background:transparent;color:#e8e8ef}}
 .gh-card button:disabled{{opacity:.5;cursor:default}}</style>
 <h3>{_gh_html.escape(title)}</h3><ul>{items}</ul>
-<p>Stellar waits for your choice. Nothing happens on GitHub unless you approve.</p>
+<p>Vormir waits for your choice. Nothing happens on GitHub unless you approve.</p>
 <button id="gh-yes" type="button">Approve</button><button id="gh-no" type="button">Cancel</button>
 <script>(function(){{var n={json.dumps(nonce)};function send(d){{document.getElementById("gh-yes").disabled=true;
 document.getElementById("gh-no").disabled=true;window.stellar.finish({{decision:d,nonce:n}});}}
@@ -23179,12 +23198,12 @@ def github(action: str, status: str, folder: str = "", repo: str = "", branch: s
     """Work with the user's own GitHub repositories, the way a developer does: clone, change, push, pull request.
 
     Folders are in this chat's workspace (/lab, where lab_execute runs). A linked folder remembers its repository and
-    branch. Stellar uses the user's GitHub sign-in (they connect it in Settings → GitHub); you never see a token and
+    branch. Vormir uses the user's GitHub sign-in (they connect it in Settings → GitHub); you never see a token and
     never need one. For public repositories you only want to study, github_research is lighter.
 
     Steps that change GitHub show the user an approval card and wait for their click (create_repo, the first push of a
     folder, any push straight to an existing branch such as main, open_pr, merge). If they decline, stop and ask.
-    Pushes from a cloned folder go to a new branch named stellar/... by default, then open_pr proposes the change;
+    Pushes from a cloned folder go to a new branch named vormir/... by default, then open_pr proposes the change;
     push straight to main only when the user asked for that (pass branch='main'). Nothing is ever force-pushed:
     if GitHub changed meanwhile, its changes come down first, and if the same file changed on both sides the push
     stops and names the files (then pull with prefer='remote' or 'local'). Files whose names say secrets (.env,
@@ -23202,7 +23221,7 @@ def github(action: str, status: str, folder: str = "", repo: str = "", branch: s
         repo: owner/name or a github.com URL (or just name for the user's own) for read, clone, publish, and for
             pr_status/merge of a pull request that is not this folder's.
         branch: For clone or read, the branch to use (default: the repository's default). For push, a new branch
-            name (made under stellar/) or the folder's own branch by name, e.g. 'main', to push straight to it.
+            name (made under vormir/) or the folder's own branch by name, e.g. 'main', to push straight to it.
         message: The commit message for push and publish: what changed and why, in one line.
         title: The pull request's title for open_pr.
         body: The pull request's description for open_pr: what changed, why, how it was checked.
@@ -23257,7 +23276,7 @@ def _github_new_state() -> str:
 @admin_bp.get("/github/connect")
 @require_approval
 def github_connect():
-    """Send the user to GitHub to sign in and approve Stellar; GitHub sends them back to github_callback."""
+    """Send the user to GitHub to sign in and approve Vormir; GitHub sends them back to github_callback."""
     cfg = _github_cfg()
     if not cfg.configured:
         return _github_return("unconfigured")
@@ -23269,7 +23288,7 @@ def github_connect():
 @admin_bp.get("/github/install")
 @require_approval
 def github_install():
-    """GitHub's page for choosing which repositories Stellar may use (or adding more later)."""
+    """GitHub's page for choosing which repositories Vormir may use (or adding more later)."""
     cfg = _github_cfg()
     if not cfg.configured:
         return _github_return("unconfigured")
@@ -23514,7 +23533,7 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     app.config.from_mapping(
         SECRET_KEY=env("FLASK_SECRET_KEY") or None,
-        DATABASE=str(PROJECT_ROOT / env("DATABASE_NAME", "stellar_local.db")),
+        DATABASE=str(PROJECT_ROOT / env("DATABASE_NAME", DEFAULT_DB_NAME)),
         REDIS_URL=env("REDIS_URL", "redis://localhost:6379/0"),
         # __Host- in production: the browser then refuses this cookie unless
         # it is Secure, for the whole site, and set by this exact host. A
@@ -23533,21 +23552,21 @@ def create_app(test_config: dict | None = None) -> Flask:
         # Where this instance keeps files, and what its containers are
         # called. Another instance on the same machine (a test server) sets
         # its own, so the two never share a folder or a container.
-        OUTPUTS_DIR=env("STELLAR_OUTPUTS_DIR") or str(PROJECT_ROOT / "outputs"),
-        UPLOADS_DIR=env("STELLAR_UPLOADS_DIR") or str(PROJECT_ROOT / "uploads"),
-        SANDBOX_DIR=env("STELLAR_SANDBOX_DIR") or str(PROJECT_ROOT / "sandbox_runs"),
-        DEPLOYMENTS_DIR=env("STELLAR_DEPLOYMENTS_DIR") or str(PROJECT_ROOT / "deployments"),
-        CONTAINER_PREFIX=env("STELLAR_CONTAINER_PREFIX", "stellar"),
+        OUTPUTS_DIR=env("VORMIR_OUTPUTS_DIR") or str(PROJECT_ROOT / "outputs"),
+        UPLOADS_DIR=env("VORMIR_UPLOADS_DIR") or str(PROJECT_ROOT / "uploads"),
+        SANDBOX_DIR=env("VORMIR_SANDBOX_DIR") or str(PROJECT_ROOT / "sandbox_runs"),
+        DEPLOYMENTS_DIR=env("VORMIR_DEPLOYMENTS_DIR") or str(PROJECT_ROOT / "deployments"),
+        CONTAINER_PREFIX=env("VORMIR_CONTAINER_PREFIX", "stellar"),
         # Google sign-in. All four come from the Firebase console's web
         # app config and are public; see firebase_web_config.
         FIREBASE_API_KEY=env("FIREBASE_API_KEY"),
         FIREBASE_AUTH_DOMAIN=env("FIREBASE_AUTH_DOMAIN"),
         FIREBASE_PROJECT_ID=env("FIREBASE_PROJECT_ID"),
         FIREBASE_APP_ID=env("FIREBASE_APP_ID"),
-        STELLAR_PREVIEW_ORIGIN=env("STELLAR_PREVIEW_ORIGIN"),
-        STELLAR_APP_ORIGIN=env("STELLAR_APP_ORIGIN"),
-        BROWSER_CHECKS_ENABLED=env("STELLAR_BROWSER_CHECKS") == "1",
-        BROWSER_IMAGE=env("STELLAR_BROWSER_IMAGE", "stellar-browser:1.63.0"),
+        VORMIR_PREVIEW_ORIGIN=env("VORMIR_PREVIEW_ORIGIN"),
+        VORMIR_APP_ORIGIN=env("VORMIR_APP_ORIGIN"),
+        BROWSER_CHECKS_ENABLED=env("VORMIR_BROWSER_CHECKS") == "1",
+        BROWSER_IMAGE=env("VORMIR_BROWSER_IMAGE", "stellar-browser:1.63.0"),
     )
 
     if test_config:
@@ -23618,7 +23637,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         # The front in relay mode (deploy/relay.py) only serves the landing
         # pages while the runner is away: its database is a stale copy, and
         # the runner runs every task, so nothing runs here.
-        if _cli_command() in (None, "run") and env("STELLAR_RELAY_ROLE") != "front":
+        if _cli_command() in (None, "run") and env("VORMIR_RELAY_ROLE") != "front":
             start_cancel_listener(app.config["REDIS_URL"])
             # Scheduled tasks. Every worker runs one; the atomic claim in
             # run_due_tasks keeps them from starting the same task twice.
@@ -23657,15 +23676,15 @@ def create_app(test_config: dict | None = None) -> Flask:
     @app.errorhandler(500)
     def server_error(error):
         if request.path.startswith("/api/"):
-            return jsonify({"error": "Stellar encountered an internal error. Check the server logs."}), 500
+            return jsonify({"error": "Vormir encountered an internal error. Check the server logs."}), 500
         return error
 
     @app.after_request
     def security_headers(resp):
-        """Headers for Stellar's own pages (not the apps it proxies).
+        """Headers for Vormir's own pages (not the apps it proxies).
 
         Nothing here may be framed, which is what stops another page -
-        including a deployed app on a subdomain - from overlaying Stellar
+        including a deployed app on a subdomain - from overlaying Vormir
         and tricking a click, such as Approve on an SSH request.
         """
         if getattr(g, "proxied_app", False):
@@ -23819,11 +23838,11 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.route("/sw.js")
     def service_worker():
-        """Stellar's service worker: notifications, and nothing else.
+        """Vormir's service worker: notifications, and nothing else.
 
-        It handles push (shows the notification unless a Stellar window
+        It handles push (shows the notification unless a Vormir window
         is already in front of the user) and notification clicks (opens
-        or focuses Stellar on that chat). It deliberately has no fetch
+        or focuses Vormir on that chat). It deliberately has no fetch
         handler and caches nothing: every page and API call goes to the
         network exactly as without it, so it cannot serve a stale page.
         It replaces the earlier worker that only removed itself; one left
@@ -23834,7 +23853,7 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.route("/manifest.webmanifest")
     def web_manifest():
-        """What makes Stellar installable: a name, icons, a start page."""
+        """What makes Vormir installable: a name, icons, a start page."""
         manifest = {
             "name": "Vormir", "short_name": "Vormir", "id": "/",
             "description": "Your AI agent: chat, build, run code and deploy.",
@@ -23865,7 +23884,7 @@ def create_app(test_config: dict | None = None) -> Flask:
 
 # The service worker (see /sw.js). Notifications only: no fetch handler,
 # no cache, so the app behaves exactly as it does without one.
-SERVICE_WORKER_JS = """// Stellar service worker v1 - notifications only.
+SERVICE_WORKER_JS = """// Vormir service worker v1 - notifications only.
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
@@ -23874,12 +23893,12 @@ self.addEventListener('push', (e) => {
   try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data && e.data.text() }; }
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    // Someone is looking at Stellar right now: tell the page, don't ping.
+    // Someone is looking at Vormir right now: tell the page, don't ping.
     if (wins.some((w) => w.focused && w.visibilityState === 'visible')) {
       wins.forEach((w) => w.postMessage({ type: 'push', data: d }));
       return;
     }
-    await self.registration.showNotification(d.title || 'Stellar', {
+    await self.registration.showNotification(d.title || 'Vormir', {
       body: d.body || '',
       tag: d.tag || undefined,
       renotify: !!d.tag,
@@ -23953,8 +23972,8 @@ def _check_interpreter() -> None:
 
 def _start_configured_relay() -> None:
     """Honor managed hosting when the platform starts `python app.py`."""
-    managed = env("STELLAR_MANAGED_START") == "1" or bool(env("RELAY_SECRET"))
-    if os.name != "nt" and managed and env("STELLAR_RELAY_ROLE") != "runner":
+    managed = env("VORMIR_MANAGED_START") == "1" or bool(env("RELAY_SECRET"))
+    if os.name != "nt" and managed and env("VORMIR_RELAY_ROLE") != "runner":
         supervisor = PROJECT_ROOT / "deploy" / "auto_pull.py"
         os.execv(sys.executable, [sys.executable, str(supervisor)])
 

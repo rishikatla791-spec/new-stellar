@@ -1,4 +1,4 @@
-/* One session in the workspace: the turns as a chat (your message, then Stellar's steps folded into one line, its
+/* One session in the workspace: the turns as a chat (your message, then Vormir's steps folded into one line, its
    answer, the result and its checks), the live turn as it works, and the composer for follow-ups.
    Everything the agent wrote is shown as text, never parsed as HTML. Used by ws-shell.js through window.WSSession. */
 (function () {
@@ -117,9 +117,9 @@
     return { plus: plus ? +plus[1] : 0, minus: minus ? +minus[1] : 0 };
   }
   const STATUS_WORDS = { done: "Done", failed: "Stopped with an error", cancelled: "Stopped", timed_out: "Stopped: the time limit was reached",
-    interrupted: "Interrupted: Stellar restarted while it worked", running: "Working" };
+    interrupted: "Interrupted: Vormir restarted while it worked", running: "Working" };
 
-  /* ------------------------------------------------------------ one turn: your message, then Stellar's block */
+  /* ------------------------------------------------------------ one turn: your message, then Vormir's block */
   function Turn(view, meta) {
     this.view = view; this.meta = meta;
     this.rows = new Map(); this.answer = ""; this.todos = null; this.stats = null; this.total = 0;
@@ -128,7 +128,7 @@
     const who = el("div", "ws-me-who");
     const orb = el("span", "ln-orb-css"); orb.setAttribute("aria-hidden", "true");
     this.whoMeta = el("em");
-    who.append(orb, document.createTextNode("Stellar"), this.whoMeta);
+    who.append(orb, document.createTextNode("Vormir"), this.whoMeta);
     this.summary = el("button", "ws-summary"); this.summary.type = "button"; this.summary.setAttribute("aria-expanded", "false");
     this.sumText = el("span", "ws-t", "Starting…"); this.sumAdd = el("span", "add");
     this.summary.append(icon("check"), this.sumText, this.sumAdd, icon("chevron-right"));
@@ -169,7 +169,7 @@
         if (failed) {
           const err = e.error || {};
           const policy = err.type === "policy_violation";
-          const text = policy ? "Blocked by Stellar's safety rules." : (err.message || (typeof err === "string" ? err : "") || e.output || "");
+          const text = policy ? "Blocked by Vormir's safety rules." : (err.message || (typeof err === "string" ? err : "") || e.output || "");
           if (text) li.append(el("pre", "", short(text, 700)));
         }
         break;
@@ -220,7 +220,7 @@
       this._verbTimer = setInterval(() => { i = (i + 1) % VERBS.length; this.verb.lastChild.textContent = VERBS[i] + "…"; }, 3200);
     }
   };
-  /* After the turn: its state, the result card (a page it built) and Stellar's own checks. */
+  /* After the turn: its state, the result card (a page it built) and Vormir's own checks. */
   Turn.prototype.paintEnd = function (isLast, details) {
     const m = this.meta, view = this.view;
     this.paintLive();
@@ -253,10 +253,10 @@
     if (m.unverified) problems.unshift("The report says the work was checked, but the browser never opened a page.");
     if (problems.length) {
       const box = el("div", "ws-checks");
-      const body = el("div"); body.append(el("b", "", "Stellar's checks"));
+      const body = el("div"); body.append(el("b", "", "Vormir's checks"));
       const ul = el("ul"); problems.slice(0, 8).forEach(p => ul.append(el("li", "", short(p, 240)))); body.append(ul);
       const fix = el("button", "ws-pill dark", "Fix these"); fix.type = "button";
-      fix.addEventListener("click", () => view.send("Stellar's review found these problems. Fix each one, then check the result again in the browser:\n- " + problems.join("\n- ")));
+      fix.addEventListener("click", () => view.send("Vormir's review found these problems. Fix each one, then check the result again in the browser:\n- " + problems.join("\n- ")));
       box.append(icon("alert"), body, fix);
       this.extras.append(box);
     }

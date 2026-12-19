@@ -1,6 +1,6 @@
 """themes.css: the identity led by any one of its soft families, every pairing contrast-checked.
 
-Stellar runs this when it puts Rishi's brand identity into a project, on the palette.css it just fetched from
+Vormir runs this when it puts Rishi's brand identity into a project, on the palette.css it just fetched from
 github.com/rishikatla791-spec/brandidentity, so the themes always match the repo as it is today.
 
     python brand_kit/tools/make_themes.py <palette.css> [<themes.css>]
@@ -97,7 +97,7 @@ def themes_css(palette_css: str) -> tuple[str, list[str]]:
             continue
         blocks.append(theme(name, r[name], chosen))
         report.append(f"{name}: ok (button {chosen['fill']}, text {chosen['text']}, border {chosen['border']})")
-    head = ("/* Soft families: lead a page with any soft colour of the identity. Made by Stellar from this project's\n"
+    head = ("/* Soft families: lead a page with any soft colour of the identity. Made by Vormir from this project's\n"
             " * palette.css (brand_kit/tools/make_themes.py); do not edit by hand. Load after tokens.css and\n"
             " * palette.css, then set it on <html>:   <html lang=\"en\" data-soft=\"ice\">\n"
             " * No attribute = the default soft violet. The nine dark inks (--ln-*) never change. */\n")

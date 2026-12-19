@@ -1,4 +1,4 @@
-/* Stellar landing page: scrolling, reveals, card light and the demo.
+/* Vormir landing page: scrolling, reveals, card light and the demo.
  *
  * Everything that moves with the scroll is computed in one place
  * (updateScene), once per frame at most, and written as CSS custom
@@ -11,7 +11,7 @@
   const root = document.documentElement;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-  const silk = window.stellarSilk;
+  const silk = window.vormirSilk;
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const smoothstep = (a, b, x) => {

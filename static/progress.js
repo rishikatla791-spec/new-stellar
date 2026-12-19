@@ -1,7 +1,7 @@
-/* Stellar shows its work like Claude does (Rishi, 2026-11-28): a live checklist of
+/* Vormir shows its work like Claude does (Rishi, 2026-11-28): a live checklist of
    the steps it is working through, and how long the reply has taken and what it has
    cost ("1m 36s · 1.5K tokens"). Loaded after main.js, which announces every turn
-   event ("stellar:turn-event") and the end of a turn ("stellar:turn-end").
+   event ("vormir:turn-event") and the end of a turn ("vormir:turn-end").
 
    - The steps come from the work_steps tool (app.py): each call's tool_end event
      carries the whole checklist, which is redrawn in place.
@@ -105,7 +105,7 @@
     return card;
   }
 
-  document.addEventListener("stellar:turn-event", (e) => {
+  document.addEventListener("vormir:turn-event", (e) => {
     const { turn, ev } = e.detail || {};
     if (!turn || !ev) return;
     const st = state(turn);
@@ -118,7 +118,7 @@
     tick(turn, st);
   });
 
-  document.addEventListener("stellar:turn-end", (e) => {
+  document.addEventListener("vormir:turn-end", (e) => {
     const { turn } = e.detail || {};
     const st = turn && turns.get(turn);
     if (!st) return;

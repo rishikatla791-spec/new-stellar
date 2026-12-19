@@ -6,7 +6,7 @@
   {% block color_scheme %}<meta name="color-scheme" content="dark">{% endblock %}
   {# Read by every script that changes something on the server; see check_csrf. #}
   <meta name="csrf-token" content="{{ csrf_token() }}">
-  <title>{% block title %}Stellar{% endblock %}</title>
+  <title>{% block title %}Vormir{% endblock %}</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   <link rel="alternate icon" href="{{ url_for('static', filename='favicon.ico') }}">
   {# Installable: the manifest names the app and its icons (see web_manifest). #}
@@ -14,7 +14,7 @@
   {% block theme_color %}<meta name="theme-color" content="#0b1020">{% endblock %}
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Stellar">
+  <meta name="apple-mobile-web-app-title" content="Vormir">
   <link rel="stylesheet" href="{{ url_for('static', filename='main.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='look.css') }}">
   {% block head %}{% endblock %}

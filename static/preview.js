@@ -1,4 +1,4 @@
-/* Owned live previews. The frame never receives the Stellar session. */
+/* Owned live previews. The frame never receives the Vormir session. */
 (() => {
   "use strict";
   const pane = document.getElementById("preview-pane");
@@ -40,7 +40,7 @@
       }
       byId("test").disabled = !config.browser_checks;
       say(config.enabled ? "Choose a running project. Wake stopped projects from Deploy."
-        : "Preview setup required: configure STELLAR_PREVIEW_ORIGIN and STELLAR_APP_ORIGIN, then start the gateway.");
+        : "Preview setup required: configure VORMIR_PREVIEW_ORIGIN and VORMIR_APP_ORIGIN, then start the gateway.");
       if (selected && projects.some((p) => p.id === selected)) {
         byId("project").value = selected;
         await launch();
@@ -132,7 +132,7 @@
     refresh();
     byId("project").focus();
   });
-  document.addEventListener("stellar:preview", (event) => {
+  document.addEventListener("vormir:preview", (event) => {
     const id = event.detail?.projectId;
     if (typeof id !== "string" || !/^[0-9a-f]{12}$/.test(id)) return;
     pane.hidden = false;

@@ -1,4 +1,4 @@
--- Stellar database schema.
+-- Vormir database schema.
 --
 -- Applied by init_db() in app.py on every start, and by `flask init-db`.
 -- Safe to re-run: every statement uses IF NOT EXISTS, so running it against
@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS users (
     -- because an email address can change and this id never does.
     google_sub    TEXT,
     display_name  TEXT,
-    -- Stellar is invite-only: a registered user cannot chat until an admin
+    -- Vormir is invite-only: a registered user cannot chat until an admin
     -- approves them. Enforced by the @require_approval decorator.
     is_approved   INTEGER NOT NULL DEFAULT 0,
     is_admin      INTEGER NOT NULL DEFAULT 0,
@@ -246,7 +246,7 @@ CREATE TABLE IF NOT EXISTS repo_history (
 -- Long commands run in a project's container in the background, so a build
 -- that takes twenty minutes is not killed at the ten-minute tool limit. The
 -- output goes to /app/.stellar/logs/<job_id>.log inside the project; this
--- row is how Stellar finds it again, in this turn or a later one.
+-- row is how Vormir finds it again, in this turn or a later one.
 CREATE TABLE IF NOT EXISTS project_jobs (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     job_id      TEXT NOT NULL UNIQUE,

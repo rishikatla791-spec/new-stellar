@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Authorize SSH session · Stellar{% endblock %}
+{% block title %}Authorize SSH session · Vormir{% endblock %}
 
 {#
   Approving a code gives the SSH connection that printed it a shell in YOUR
@@ -17,7 +17,7 @@
 {% block body %}
 <main class="auth">
   <div class="auth-card">
-    <h1 class="auth-logo">Stellar</h1>
+    <h1 class="auth-logo">Vormir</h1>
     <p class="auth-sub">Authorize an SSH session</p>
 
     {% if request_info %}
@@ -120,7 +120,7 @@
         approve.disabled = deny.disabled = false;
       }
     } catch (err) {
-      show("Couldn't reach Stellar. Check your connection and try again.", 'error');
+      show("Couldn't reach Vormir. Check your connection and try again.", 'error');
       approve.disabled = deny.disabled = false;
     }
   }
