@@ -1,0 +1,274 @@
+# Builds real PowerPoint, Excel and Word files through Office's own automation, on screen, so the user
+# watches them appear and can edit everything after: native text, tables and charts, no pictures of them.
+# desk-office.js checks the request and sends a plan; desk-helper.js keeps this running. No API key.
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+
+$CHART = @{ bar = 57; column = 51; line = 65; pie = 5; doughnut = -4120; area = 1 }
+$LAYOUT = @{ title = 1; content = 2; two = 4; only = 6 }
+$AUTOMATION_NO_MACROS = 3
+$THEMES = @{
+    dark  = @{ back = '0B0B10'; text = 'F4F4F6'; soft = 'A5A5B2'; panel = '1A1A22' }
+    light = @{ back = 'FFFFFF'; text = '14141A'; soft = '5C5C69'; panel = 'F1F1F5' }
+}
+
+# Office wants colours as blue-green-red numbers.
+function Get-Color([string]$hex) { [Convert]::ToInt32($hex.Substring(4, 2) + $hex.Substring(2, 2) + $hex.Substring(0, 2), 16) }
+
+function Start-Office([string]$name) {
+    try { $app = New-Object -ComObject "$name.Application" } catch { throw "Microsoft $name isn't installed on this PC." }
+    $app.AutomationSecurity = $AUTOMATION_NO_MACROS              # files open without their macros
+    $app
+}
+
+function Get-Grid($rows) {
+    $rows = @($rows)
+    $wide = ($rows | ForEach-Object { @($_.cells).Count } | Measure-Object -Maximum).Maximum
+    $grid = New-Object 'object[,]' $rows.Count, $wide
+    for ($r = 0; $r -lt $rows.Count; $r++) {
+        $cells = @($rows[$r].cells)
+        for ($c = 0; $c -lt $cells.Count; $c++) { $grid[$r, $c] = $cells[$c] }
+    }
+    , $grid
+}
+
+# --- PowerPoint ---
+function Set-Theme($master, $theme, [string]$accent) {
+    $colors = $master.Theme.ThemeColorScheme
+    $map = @{ 1 = $theme.text; 2 = $theme.back; 3 = $theme.soft; 4 = $theme.panel; 5 = $accent; 6 = '6FD6C2'; 7 = 'F2B880'; 8 = 'E58FB1'; 9 = '8FB8F2'; 10 = 'C7D97A' }
+    foreach ($k in $map.Keys) { $colors.Colors($k).RGB = (Get-Color $map[$k]) }
+    $master.Theme.ThemeFontScheme.MajorFont(1).Name = 'Segoe UI Semibold'
+    $master.Theme.ThemeFontScheme.MinorFont(1).Name = 'Segoe UI'
+    $master.Background.Fill.Solid()
+    $master.Background.Fill.ForeColor.RGB = (Get-Color $theme.back)
+}
+
+function Set-Place($shape, $x, $y, $w, $h) { $shape.Left = $x; $shape.Top = $y; $shape.Width = $w; $shape.Height = $h }
+
+function Add-Chart($slide, $chart, $theme, $x, $y, $w, $h) {
+    $shape = $slide.Shapes.AddChart2(-1, $CHART["$($chart.kind)"], $x, $y, $w, $h, $true)
+    $c = $shape.Chart
+    $c.ChartData.Activate()
+    $book = $c.ChartData.Workbook
+    $grid = Get-Grid $chart.rows
+    try {
+        $sheet = $book.Worksheets.Item(1)
+        [void]$sheet.Cells.ClearContents()
+        $range = $sheet.Range($sheet.Cells.Item(1, 1), $sheet.Cells.Item($grid.GetLength(0), $grid.GetLength(1)))
+        $range.Value2 = $grid
+        $c.SetSourceData("='$($sheet.Name)'!$($range.Address())", 2)
+    } finally { $book.Close() }
+    $c.HasTitle = $false
+    $round = $chart.kind -eq 'pie' -or $chart.kind -eq 'doughnut'
+    $c.HasLegend = $round -or $grid.GetLength(1) -gt 2
+    if ($c.HasLegend) {
+        $c.Legend.Position = -4107
+        $c.Legend.Font.Size = 14
+        $c.Legend.Font.Color = (Get-Color $theme.text)
+    }
+    if (-not $round) {
+        foreach ($i in 1, 2) {
+            $axis = $c.Axes($i)
+            $axis.TickLabels.Font.Size = 14
+            $axis.TickLabels.Font.Color = (Get-Color $theme.soft)
+        }
+        if ($c.Axes(2).HasMajorGridlines) { $c.Axes(2).MajorGridlines.Format.Line.ForeColor.RGB = (Get-Color $theme.panel) }
+        if ($chart.kind -eq 'bar' -or $chart.kind -eq 'column') { $c.ChartGroups(1).GapWidth = 60 }
+        if ($chart.kind -eq 'bar') { $c.Axes(1).ReversePlotOrder = $true }      # first label on top, as given
+    }
+    if ($grid.GetLength(1) -eq 2) {
+        $series = $c.SeriesCollection(1)
+        $series.HasDataLabels = $true
+        $labels = $series.DataLabels()
+        $labels.Font.Size = 14
+        $labels.Font.Color = (Get-Color $(if ($round) { '14141A' } else { $theme.text }))
+    }
+    $shape.AlternativeText = "$($chart.kind) chart"
+}
+
+function Add-Table($slide, $rows, $theme, $x, $y, $w, $h) {
+    $grid = Get-Grid $rows
+    $high = [Math]::Min($h, 34 * $grid.GetLength(0))
+    $shape = $slide.Shapes.AddTable($grid.GetLength(0), $grid.GetLength(1), $x, $y, $w, $high)
+    for ($r = 1; $r -le $grid.GetLength(0); $r++) {
+        for ($c = 1; $c -le $grid.GetLength(1); $c++) {
+            $cell = $shape.Table.Cell($r, $c).Shape
+            $cell.Fill.Solid()
+            $cell.Fill.ForeColor.RGB = (Get-Color $(if ($r -eq 1) { $theme.panel } else { $theme.back }))
+            $range = $cell.TextFrame.TextRange
+            $range.Text = "$($grid[($r - 1), ($c - 1)])"
+            $range.Font.Size = $(if ($grid.GetLength(0) -gt 8) { 12 } else { 15 })
+            $range.Font.Bold = $(if ($r -eq 1) { -1 } else { 0 })
+            $range.Font.Color.RGB = (Get-Color $theme.text)
+            $cell.TextFrame.VerticalAnchor = 3
+        }
+    }
+}
+
+function Add-Picture($slide, [string]$file, $x, $y, $w, $h) {
+    $pic = $slide.Shapes.AddPicture($file, 0, -1, $x, $y)
+    $pic.LockAspectRatio = -1
+    $pic.Width = $pic.Width * [Math]::Min($w / $pic.Width, $h / $pic.Height)
+    $pic.Left = $x + ($w - $pic.Width) / 2
+}
+
+function Set-FirstSlide($slide, $s, $theme) {
+    $title = $slide.Shapes.Title
+    Set-Place $title 72 150 816 130
+    $title.TextFrame.TextRange.Font.Size = 48
+    $title.TextFrame.TextRange.ParagraphFormat.Alignment = 1
+    $title.TextFrame.VerticalAnchor = 4
+    $sub = $slide.Shapes.Placeholders.Item(2)
+    if (-not $s.subtitle) { $sub.Delete(); return }
+    Set-Place $sub 72 296 816 70
+    $sub.TextFrame.TextRange.Text = "$($s.subtitle)"
+    $sub.TextFrame.TextRange.Font.Size = 22
+    $sub.TextFrame.TextRange.Font.Color.RGB = (Get-Color $theme.soft)
+    $sub.TextFrame.TextRange.ParagraphFormat.Alignment = 1
+}
+
+function Set-Bullets($slide, $bullets, $wide) {
+    $body = $slide.Shapes.Placeholders.Item(2)
+    Set-Place $body 56 130 $wide 350
+    $range = $body.TextFrame.TextRange
+    $range.Text = $bullets -join "`r"
+    $length = ($bullets | Measure-Object -Property Length -Sum).Sum * 848 / $wide
+    $range.Font.Size = $(if ($length -gt 900) { 15 } elseif ($length -gt 520) { 18 } else { 21 })
+    $range.ParagraphFormat.SpaceAfter = 8
+    $body.TextFrame2.AutoSize = 2                                # shrink if it still doesn't fit
+}
+
+function New-Deck($a) {
+    $app = Start-Office 'PowerPoint'
+    $app.Visible = -1
+    $deck = $app.Presentations.Add(-1)
+    $deck.PageSetup.SlideWidth = 960
+    $deck.PageSetup.SlideHeight = 540
+    $theme = $THEMES["$($a.theme)"]
+    $master = $deck.SlideMaster
+    Set-Theme $master $theme $a.accent
+    $view = $deck.Windows.Item(1).View
+    $n = 0
+    foreach ($s in @($a.slides)) {
+        $n++
+        $aside = [bool]($s.chart -or $s.table -or $s.image)
+        $bullets = @($s.bullets | Where-Object { $_ })
+        $layout = if ($n -eq 1 -and -not $aside -and -not $bullets.Count) { 'title' } elseif ($bullets.Count -and $aside) { 'two' } elseif ($bullets.Count) { 'content' } else { 'only' }
+        $slide = $deck.Slides.AddSlide($n, $master.CustomLayouts.Item($LAYOUT[$layout]))
+        $view.GotoSlide($n)
+        $title = $slide.Shapes.Title
+        $title.TextFrame.TextRange.Text = "$($s.title)"
+        if ($s.notes) { $slide.NotesPage.Shapes.Placeholders.Item(2).TextFrame.TextRange.Text = "$($s.notes)" }
+        if ($layout -eq 'title') { Set-FirstSlide $slide $s $theme; continue }
+        Set-Place $title 56 34 848 72
+        $title.TextFrame.TextRange.Font.Size = 32
+        $title.TextFrame.VerticalAnchor = 3
+        if ($layout -eq 'two') { $slide.Shapes.Placeholders.Item(3).Delete() }
+        if ($bullets.Count) { Set-Bullets $slide $bullets $(if ($layout -eq 'two') { 370 } else { 848 }) }
+        $x = if ($layout -eq 'two') { 446 } else { 56 }
+        $w = 904 - $x
+        if ($s.chart) { Add-Chart $slide $s.chart $theme $x 130 $w 350 }
+        elseif ($s.table) { Add-Table $slide $s.table $theme $x 134 $w 350 }
+        elseif ($s.image) { Add-Picture $slide "$($s.image)" $x 130 $w 350 }
+    }
+    $view.GotoSlide(1)
+    $deck.SaveAs($a.path, 24)
+    @{ path = $a.path; made = "$n slides" }
+}
+
+# --- Excel ---
+function New-Workbook($a) {
+    $app = Start-Office 'Excel'
+    $app.Visible = $true
+    $book = $app.Workbooks.Add(-4167)                            # one empty sheet
+    $n = 0
+    foreach ($s in @($a.sheets)) {
+        $n++
+        $sheet = if ($n -eq 1) { $book.Worksheets.Item(1) } else { $book.Worksheets.Add([Type]::Missing, $book.Worksheets.Item($book.Worksheets.Count)) }
+        $sheet.Name = "$($s.name)"
+        $grid = Get-Grid $s.rows
+        $range = $sheet.Range($sheet.Cells.Item(1, 1), $sheet.Cells.Item($grid.GetLength(0), $grid.GetLength(1)))
+        $range.Formula = $grid
+        $range.Font.Name = 'Segoe UI'
+        $table = $sheet.ListObjects.Add(1, $range, $null, 1)
+        $table.TableStyle = 'TableStyleMedium2'
+        [void]$range.Columns.AutoFit()
+        if ($s.chart) {
+            $shape = $sheet.Shapes.AddChart2(-1, $CHART["$($s.chart)"], $range.Left + $range.Width + 24, 12, 520, 300)
+            $shape.Chart.SetSourceData($range, 2)
+        }
+    }
+    $book.Worksheets.Item(1).Activate()
+    $book.SaveAs($a.path, 51)
+    @{ path = $a.path; made = "$n sheet(s)" }
+}
+
+# --- Word. Its built-in styles go by number, so they are right in every language. ---
+$STYLE = @{ title = -63; heading = -2; subheading = -3; bullet = -49; text = -1 }
+function New-Document($a) {
+    $app = Start-Office 'Word'
+    $app.Visible = $true
+    $doc = $app.Documents.Add()
+    $doc.Styles.Item(-1).Font.Name = 'Segoe UI'
+    $n = 0
+    foreach ($b in @($a.blocks)) {
+        $n++
+        if ($n -gt 1) { $doc.Content.InsertParagraphAfter() }
+        $range = $doc.Paragraphs.Item($doc.Paragraphs.Count).Range
+        if ($b.kind -ne 'table') {
+            $range.Text = "$($b.text)"
+            $range.Style = $doc.Styles.Item($STYLE["$($b.kind)"])
+            continue
+        }
+        $range.Style = $doc.Styles.Item(-1)
+        $grid = Get-Grid $b.rows
+        $table = $doc.Tables.Add($range, $grid.GetLength(0), $grid.GetLength(1))
+        $table.Borders.Enable = 1
+        $table.Rows.Item(1).Range.Font.Bold = 1
+        for ($r = 1; $r -le $grid.GetLength(0); $r++) {
+            for ($c = 1; $c -le $grid.GetLength(1); $c++) { $table.Cell($r, $c).Range.Text = "$($grid[($r - 1), ($c - 1)])" }
+        }
+    }
+    $doc.SaveAs2($a.path, 16)
+    @{ path = $a.path; made = "$n parts" }
+}
+
+# --- a PDF of an Office file; the file itself is left alone ---
+function Save-Pdf($a) {
+    $app = Start-Office $a.app
+    $all = switch ($a.app) { 'PowerPoint' { $app.Presentations } 'Excel' { $app.Workbooks } 'Word' { $app.Documents } }
+    $file = $null
+    foreach ($f in $all) { if ($f.FullName -eq $a.from) { $file = $f } }
+    $mine = -not $file                                           # the user may have it open: then it stays open
+    if ($mine) {
+        $file = switch ($a.app) { 'PowerPoint' { $all.Open($a.from, -1, 0, 0) } 'Excel' { $all.Open($a.from, 0, $true) } 'Word' { $all.Open($a.from, $false, $true) } }
+    }
+    try {
+        switch ($a.app) {
+            'PowerPoint' { $file.SaveCopyAs($a.path, 32) }
+            'Excel' { $file.ExportAsFixedFormat(0, $a.path) }
+            'Word' { $file.ExportAsFixedFormat($a.path, 17) }
+        }
+    } finally {
+        if ($mine) {
+            switch ($a.app) { 'PowerPoint' { $file.Close() } 'Excel' { $file.Close($false) } 'Word' { $file.Close(0) } }
+            if ($all.Count -eq 0) { $app.Quit() }
+        }
+    }
+    @{ path = $a.path; made = 'a PDF' }
+}
+
+function Invoke-Request($a) {
+    switch ($a.op) {
+        'ping' { @{ ok = $true } }
+        'slides' { New-Deck $a }
+        'workbook' { New-Workbook $a }
+        'document' { New-Document $a }
+        'pdf' { Save-Pdf $a }
+        default { throw "Unknown request $($a.op)." }
+    }
+}
+
+. (Join-Path $PSScriptRoot 'desk-loop.ps1')
