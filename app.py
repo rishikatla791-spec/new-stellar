@@ -3690,6 +3690,8 @@ def require_approval(view):
 # X-CSRF-Token header the app's scripts send).
 _CSRF_FORM_PAGES = {"auth.login", "auth.register"}
 _CSRF_FORM_ACTIONS = {"auth.logout", "auth.logout_all"}
+# Signed by a bearer token in a header, which no other site's page can send (desktop/serve.py).
+_CSRF_BEARER = {"desktop_service"}
 
 
 def csrf_token() -> str:
@@ -3733,6 +3735,8 @@ def _from_this_site() -> bool:
 def check_csrf():
     """A refusal response for a forged request, or None to let it through."""
     if request.method in ("GET", "HEAD", "OPTIONS", "TRACE"):
+        return None
+    if request.endpoint in _CSRF_BEARER:
         return None
     ok = _from_this_site()
     if ok and current_app.config.get("CSRF_TOKENS", True):

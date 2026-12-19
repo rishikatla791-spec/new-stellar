@@ -50,7 +50,9 @@ redis.Redis.from_url = staticmethod(_fake_from_url)
 import threading  # noqa: E402
 
 import app as A  # noqa: E402
-from flask import abort, redirect, request  # noqa: E402
+import service_connectors as SC  # noqa: E402
+import service_tools  # noqa: E402
+from flask import abort, jsonify, redirect, request  # noqa: E402
 
 
 # fakeredis runs Lua only with the lupa package, which this app does not need:
@@ -162,6 +164,8 @@ def build_app():
     data = Path(_required("VORMIR_DATA_DIR"))
     data.mkdir(parents=True, exist_ok=True)
     token = _required("DESKTOP_TOKEN")
+    # Helios's process gets this one's environment: the window's way in is not for it.
+    os.environ.pop("DESKTOP_TOKEN", None)
     owner = os.environ.get("VORMIR_OWNER", "you@vormir.local").strip() or "you@vormir.local"
 
     flask_app = A.create_app({
@@ -187,6 +191,23 @@ def build_app():
         user = A.get_db().execute("SELECT * FROM users WHERE username = ?", (owner,)).fetchone()
         A._start_session(user)
         return redirect("/")
+
+    @flask_app.post("/desktop/service")
+    def desktop_service():
+        """A service tool call from the app's connector server (desktop/main.js), with the launch token."""
+        given = request.headers.get("Authorization", "").encode()
+        if not hmac.compare_digest(given, f"Bearer {token}".encode()):
+            abort(403)
+        body = request.get_json(silent=True)
+        body = body if isinstance(body, dict) else {}
+        args = body.get("args")
+        user = A.get_db().execute("SELECT id FROM users WHERE username = ?", (owner,)).fetchone()
+        try:
+            text = service_tools.run(str(body.get("service") or ""), args if isinstance(args, dict) else {},
+                                     lambda name: SC.access_token(A._sc_store(), user["id"], name))
+        except SC.ConnectorError as exc:
+            return jsonify(error=str(exc)), 400
+        return jsonify(text=text)
 
     # The app runs from the project folder: a changed template shows on the next page load.
     flask_app.config["TEMPLATES_AUTO_RELOAD"] = True
