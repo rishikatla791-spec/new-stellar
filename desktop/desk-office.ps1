@@ -63,6 +63,46 @@ function Open-ChartData($chartData) {
     throw "Excel didn't open the chart's data. $script:chartError"
 }
 
+# Excel goes away with the chart's sheet. Anything still pointing into it then can crash it, so let go first.
+function Close-ChartData($book, $parts) {
+    foreach ($part in $parts) { if ($part) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($part) } }
+    $book.Close()
+    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($book)
+    [GC]::Collect()
+    [GC]::WaitForPendingFinalizers()
+}
+
+# Does the chart itself hold these numbers? It keeps its own copy, made a moment after the sheet changes.
+function Test-ChartData($c, $grid) {
+    try {
+        $columns = $grid.GetLength(1) - 1
+        if ($c.SeriesCollection().Count -ne $columns) { return $false }
+        for ($s = 1; $s -le $columns; $s++) {
+            $values = @($c.SeriesCollection($s).Values)
+            if ($values.Count -ne $grid.GetLength(0) - 1) { return $false }
+            for ($r = 0; $r -lt $values.Count; $r++) {
+                if ($null -eq $values[$r] -or [double]$values[$r] -ne [double]$grid[($r + 1), $s]) { return $false }
+            }
+        }
+        $true
+    } catch { $false }                                           # Office is busy: ask again
+}
+
+# Point the chart at its data and wait until it has it: closing the sheet before that leaves it empty.
+function Set-ChartData($c, $sheet, $range, $grid) {
+    $source = "='$($sheet.Name)'!$($range.Address())"
+    $until = [DateTime]::Now.AddMilliseconds($CHART_WAIT_MS)
+    do {
+        $c.SetSourceData($source, 2)
+        $c.Refresh()
+        for ($i = 0; $i -lt 10; $i++) {
+            if (Test-ChartData $c $grid) { return }
+            Start-Sleep -Milliseconds 100
+        }
+    } while ([DateTime]::Now -lt $until)
+    throw "The chart didn't take its numbers. Try again."
+}
+
 function Add-Chart($slide, $chart, $theme, $x, $y, $w, $h) {
     $shape = $slide.Shapes.AddChart2(-1, $CHART_TYPES["$($chart.kind)"], $x, $y, $w, $h, $true)
     $c = $shape.Chart
@@ -73,8 +113,9 @@ function Add-Chart($slide, $chart, $theme, $x, $y, $w, $h) {
         [void]$sheet.Cells.ClearContents()
         $range = $sheet.Range($sheet.Cells.Item(1, 1), $sheet.Cells.Item($grid.GetLength(0), $grid.GetLength(1)))
         $range.Value2 = $grid
-        $c.SetSourceData("='$($sheet.Name)'!$($range.Address())", 2)
-    } finally { $book.Close() }
+        Set-ChartData $c $sheet $range $grid
+    } finally { Close-ChartData $book @($range, $sheet) }
+    if (-not (Test-ChartData $c $grid)) { throw "The chart lost its numbers. Try again." }
     $c.HasTitle = $false
     $round = $chart.kind -eq 'pie' -or $chart.kind -eq 'doughnut'
     $c.HasLegend = $round -or $grid.GetLength(1) -gt 2

@@ -400,7 +400,8 @@ function createConnectors({ getWindow, send, dataDir, onStop, bar, service }) {
         const head = r.ready ? `The chat is open${r.chat ? ` with ${r.chat}` : ""}${args.text ? ", the message filled in and not sent" : ""}.`
           : r.same ? `WhatsApp shows the chat with ${r.chat}, which already had this same message in its box, not sent. Check that this is the right person before sending.`
           : `That chat did NOT open: the number may not be on WhatsApp, or WhatsApp is still loading.${r.chat ? ` It still shows ${r.chat}.` : ""} Don't type or send anything in it.`;
-        return text(`${head}\n${r.read ? readText(r.read) : r.readError}`);
+        const extra = r.extra ? "\nThe box ALSO holds text that was there before, so the whole of it would be sent. Set the box to exactly this message with desktop_act set_value and read it again before sending." : "";
+        return text(`${head}${extra}\n${r.read ? readText(r.read) : r.readError}`);
       }
       default: return text(await quick.call(name, args));
     }

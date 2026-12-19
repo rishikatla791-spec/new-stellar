@@ -108,6 +108,24 @@ test("whatsapp: the chat that was already open is never taken for the one asked 
   draft.before(read(box("Ann", "Hi")));
   assert.equal(draft.now(read(box("Ann", "Hi"))), false, "the same words were already there");
   assert.equal(draft.same(), true);
+  assert.equal(draft.extra(), false);
+  const joined = chatOpened("Hi");
+  joined.before(read(box("Ann")));
+  assert.equal(joined.now(read(box("Bob", "an old draft Hi"))), true);
+  assert.equal(joined.extra(), true, "an earlier draft would be sent too");
+});
+
+test("Office crashing once starts over; any other failure is told", async () => {
+  const { quick, desktop } = setup();
+  const told = [];
+  let calls = 0, fail = "The RPC server is unavailable. (Exception from HRESULT: 0x800706BA)";
+  quick.office = { kill: () => told.push("kill"), call: async () => { calls += 1; if (calls === 1) throw new Error(fail); return { made: "1 slides" }; } };
+  desktop.stepEpoch = desktop.epoch;
+  assert.deepEqual(await quick._office("slides", {}), { made: "1 slides" });
+  assert.deepEqual(told, ["kill"]);
+  calls = 0; fail = "That folder is read only.";
+  await assert.rejects(quick._office("slides", {}), /read only/);
+  assert.equal(calls, 1);
 });
 
 test("desktop_run takes the quick tools as steps", async () => {

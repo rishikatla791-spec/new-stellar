@@ -16,6 +16,8 @@
 const { execFile } = require("node:child_process");
 const officePlan = require("./desk-office");
 
+// What Windows says when the Office program behind a call has closed.
+const OFFICE_GONE = /0x800706B[AE]|0x80010108|RPC server|disconnected from its clients/i;
 const OFFICE_TIMEOUT_MS = 110000;     // a long deck with charts; the bridge waits 120 s
 const DOCKER_TIMEOUT_MS = 20000;
 const DOCKER_OUTPUT = 12000;
@@ -225,6 +227,18 @@ class QuickTools {
     }, { change: true });
   }
 
+  /** Office programs crash now and then, and one that did answers nothing: start over, once. */
+  async _office(op, plan) {
+    const until = Date.now() + OFFICE_TIMEOUT_MS;
+    try { return await this.office.call(op, plan, OFFICE_TIMEOUT_MS); }
+    catch (err) {
+      if (!OFFICE_GONE.test(err.message)) throw err;
+      this.desktop._alive(this.desktop.stepEpoch);
+      this.office.kill();
+      return this.office.call(op, plan, Math.max(until - Date.now(), 1));
+    }
+  }
+
   async officeTool(a = {}) {
     const pdf = a.action === "pdf";
     const kind = pdf ? { ext: "pdf" } : officePlan.KINDS[a.action];
@@ -238,7 +252,7 @@ class QuickTools {
     return this._step("files", `${pdf ? "Save a PDF" : `Build in ${kind.app}`}: ${last(path)}`, async () => {
       await this.files.makeRoom(path, a.overwrite === true);
       this.desktop._alive(this.desktop.stepEpoch);
-      const r = await this.office.call(a.action, { ...plan, path }, OFFICE_TIMEOUT_MS);
+      const r = await this._office(a.action, { ...plan, path });
       return `Done: ${r.made}, saved as ${r.path}${pdf ? "" : `, open in ${kind.app}`}.`;
     }, { change: true, risk: a.overwrite ? "This may replace a file." : null });
   }
@@ -304,7 +318,7 @@ class QuickTools {
     const since = Date.now();
     const { read, readError } = await this.desktop.readSoon(win.handle,
       (r) => (ready = opened.now(r)) || (opened.same() && Date.now() - since > CHAT_SAME_MS), CHAT_READ_MS);
-    return { window: win, read, readError, ready, same: !ready && opened.same(), chat: opened.chat() };
+    return { window: win, read, readError, ready, same: !ready && opened.same(), extra: opened.extra(), chat: opened.chat() };
   }
 }
 
@@ -316,7 +330,8 @@ function chatOpened(message) {
   const look = (r) => {
     const parts = (r && r.elements) || [];
     const box = parts.find((e) => /edit/i.test(e.role) && /^type a message/i.test(e.name || ""));
-    return { chat: box ? box.name : null, filled: !!box && !!wanted && tidy(box.value).includes(wanted),
+    const value = tidy(box && box.value).replace(/(\u2026|\.\.\.)$/, "");
+    return { chat: box ? box.name : null, extra: !!wanted && !tidy(message).startsWith(value), filled: !!box && !!wanted && tidy(box.value).includes(wanted),
       starting: parts.some((e) => /^starting chat$/i.test(e.name || "")) };
   };
   let before = look(null), started = false, last = before;
@@ -330,6 +345,8 @@ function chatOpened(message) {
     },
     // The same chat with the same words as before the link: asked twice, or another chat's draft.
     same: () => !!last.chat && !last.starting && before.filled && last.filled && last.chat === before.chat,
+    // The link adds to what the box already held.
+    extra: () => !!last.filled && last.extra,
     chat: () => (last.chat ? tidy(last.chat.replace(/^type a message( to)?/i, "")) : ""),
   };
 }
