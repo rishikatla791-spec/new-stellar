@@ -18160,6 +18160,9 @@ _AGY_EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
 # The longest an AGY turn may run before Vormir stops waiting for it. Passed
 # to AGY as --print-timeout and enforced again on Vormir's side as a backstop.
 AGY_TURN_TIMEOUT_S = 600
+# In the desktop app a turn may hold a long job the user is watching, such as a
+# picture drawn stroke by stroke in Paint, and they can press Stop at any time.
+AGY_DESKTOP_TURN_TIMEOUT_S = 3600
 _AGY_MODELS: dict = {"at": 0.0, "models": None}
 
 # The one-word Vormir brand shown for an AGY-answered turn: the reply's badge
@@ -18210,6 +18213,34 @@ AGY_CONNECTOR_NOTE = (
     "window and check it is that chat or address. If a desktop tool says the user paused, stopped or "
     "said no, stop at once and tell them what you were doing.\n\n"
 )
+
+
+def agy_turn_timeout() -> int:
+    """The longest one turn may run, in seconds."""
+    return AGY_DESKTOP_TURN_TIMEOUT_S if os.environ.get("VORMIR_DESKTOP") == "1" else AGY_TURN_TIMEOUT_S
+
+
+def agy_skills_note(skills_dir: Path | None = None) -> str:
+    """The skills that are folders (skills/<name>/SKILL.md, with their scripts and
+    examples), for Helios: what each is for, and where its file is. Like the one-file
+    skills, nothing is registered: a folder added now is known at the next message."""
+    lines = []
+    for path in sorted((skills_dir or SKILLS_DIR).glob("*/SKILL.md")):
+        try:
+            with path.open(encoding="utf-8") as file:
+                head = file.read(4000)
+        except OSError as exc:
+            logger.warning("skill %s unreadable: %s", path.parent.name, exc)
+            continue
+        found = re.match(r"---\s*\n(.*?)\n---", head, re.S)
+        fields = dict(re.findall(r"^(name|description):\s*(.+)$", found.group(1), re.M)) if found else {}
+        if fields.get("description"):
+            lines.append(f"- {fields.get('name', path.parent.name).strip()}: {fields['description'].strip()} File: {path}")
+    if not lines:
+        return ""
+    return ("Your skills. Before starting work that one fits, read its file with your file viewer, in parts if it is "
+            "long (an appendix of code can wait until you need it), and then do the work exactly the way it says, "
+            "with the scripts beside it. Never write into a skill's folder:\n" + "\n".join(lines) + "\n\n")
 
 
 def agy_binary() -> str | None:
@@ -18478,7 +18509,7 @@ def _agy_start(binary: str, chat_id, model: str, agy_mode: str, workspace: Path,
     cmd += ["--output-format", "stream-json",
             "--model", model, "--effort", _agy_effort_for(model), "--mode", agy_mode]
     if prompt is not None:
-        cmd += ["--print-timeout", f"{AGY_TURN_TIMEOUT_S}s"]
+        cmd += ["--print-timeout", f"{agy_turn_timeout()}s"]
     if conversation_id:
         cmd += ["--conversation", conversation_id]
     proc = _sp.Popen(
@@ -18613,7 +18644,7 @@ def _generate_turn_agy(r: redis.Redis, args: dict):
     # this turn's attachments are staged in the chat's own folder (never in the
     # user's project folder) so AGY can read them.
     attach_note = _agy_attachment_preamble(attached, _agy_workspace(user_id, chat_id))
-    connector_note = AGY_CONNECTOR_NOTE if os.environ.get("VORMIR_MCP_URL", "").strip() else ""
+    connector_note = AGY_CONNECTOR_NOTE + agy_skills_note() if os.environ.get("VORMIR_MCP_URL", "").strip() else ""
     prompt = (f"{AGY_IDENTITY}{connector_note}{attach_note}"
               f"{_instant_note(database, chat_id, args.get('done_note'))}{message}")
 
@@ -18668,7 +18699,7 @@ def _generate_turn_agy(r: redis.Redis, args: dict):
             if cancelled():
                 cancelled_turn = True
                 break
-            if time.time() - start > AGY_TURN_TIMEOUT_S + 30:
+            if time.time() - start > agy_turn_timeout() + 30:
                 logger.warning("AGY turn for chat %s overran; stopping it", chat_id)
                 break
             try:

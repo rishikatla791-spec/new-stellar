@@ -326,6 +326,59 @@ class AgyConnectors(unittest.TestCase):
         self.assertTrue(prompt.endswith("Hello there"))
         self.assertNotIn("--settings", cmd)
 
+    def test_helios_gets_its_skills_in_the_desktop_app_only(self):
+        _, prompt = self.turn_prompt({"VORMIR_MCP_URL": "http://127.0.0.1:9/mcp"})
+        self.assertIn("- paint-draw: ", prompt)
+        self.assertIn(str(A.SKILLS_DIR / "paint-draw" / "SKILL.md"), prompt)
+        _, prompt = self.turn_prompt({"VORMIR_MCP_URL": ""})
+        self.assertNotIn("paint-draw", prompt)
+
+
+class HeliosSkills(unittest.TestCase):
+    """A skill that is a folder (skills/<name>/SKILL.md) is named to Helios, never pasted."""
+
+    def note(self, **files):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, body in files.items():
+                (Path(folder) / name).mkdir()
+                (Path(folder) / name / "SKILL.md").write_text(body, encoding="utf-8")
+            return A.agy_skills_note(Path(folder))
+
+    def test_names_what_it_is_for_and_where_it_is(self):
+        note = self.note(knit="---\nname: knit\ndescription: Knits a scarf.\n---\nSecret steps")
+        self.assertIn("- knit: Knits a scarf. File: ", note)
+        self.assertIn(str(Path("knit") / "SKILL.md"), note)
+        self.assertNotIn("Secret steps", note)
+
+    def test_one_without_a_description_is_left_out(self):
+        self.assertEqual(self.note(odd="just text", half="---\nname: half\n---\nbody"), "")
+
+    def test_the_paint_skill_is_whole_and_has_no_pictures(self):
+        folder = A.SKILLS_DIR / "paint-draw"
+        for name in ("SKILL.md", "scripts/paint.py", "scripts/strokes.py", "examples/eyes/1_drawing.json.gz",
+                     "examples/eyes/2_finish.json.gz"):
+            self.assertTrue((folder / name).is_file(), name)
+        self.assertEqual([p.name for p in folder.rglob("*") if p.suffix.lower() in (".jpg", ".png")], [])
+
+    def test_the_code_in_the_skill_is_the_code_that_runs(self):
+        folder = A.SKILLS_DIR / "paint-draw"
+        text = (folder / "SKILL.md").read_text(encoding="utf-8")
+        for name in ("scripts/paint.py", "scripts/strokes.py"):
+            code = text.split(f"<!-- file: {name} -->\n~~~python\n", 1)[1].split("\n~~~", 1)[0]
+            self.assertEqual(code.strip(), (folder / name).read_text(encoding="utf-8").strip(), name)
+
+    def test_other_models_say_what_drawing_needs(self):
+        skill = next(s for s in A.load_skills() if s["name"] == "Paint draw")
+        self.assertIn("Helios", skill["body"])
+
+
+class AgyTurnLimit(unittest.TestCase):
+    def test_longer_in_the_desktop_app(self):
+        with patch.dict("os.environ", {"VORMIR_DESKTOP": "1"}):
+            self.assertEqual(A.agy_turn_timeout(), A.AGY_DESKTOP_TURN_TIMEOUT_S)
+        with patch.dict("os.environ", {"VORMIR_DESKTOP": ""}):
+            self.assertEqual(A.agy_turn_timeout(), A.AGY_TURN_TIMEOUT_S)
+
 
 class AgyGating(unittest.TestCase):
     def test_admin_only_by_default(self):

@@ -486,7 +486,7 @@ app.on("before-quit", () => {
   app.isQuitting = true;
   stopServer();
   removeConnection();
-  if (connectors) { connectors.helper.kill(); connectors.system.kill(); connectors.office.kill(); connectors.hud.destroy(); }
+  if (connectors) { connectors.desktop.painter.kill(); connectors.helper.kill(); connectors.system.kill(); connectors.office.kill(); connectors.hud.destroy(); }
 });
 app.on("will-quit", () => globalShortcut.unregisterAll());
 app.on("window-all-closed", () => app.quit());

@@ -276,8 +276,9 @@ const TOOLS = [
     inputSchema: obj({ window_handle: { type: "string" }, find: { type: "string" } }) },
   { name: "desktop_act", connector: "desktop", description: "Use a part of a window by its id from the last desktop_read: click (presses it, even without moving the mouse), double_click, right_click, focus, set_value (fills a field with text), toggle, expand, collapse, select, scroll_into_view.",
     inputSchema: obj({ element_id: { type: "number" }, action: { type: "string", enum: ["click", "double_click", "right_click", "focus", "set_value", "toggle", "expand", "collapse", "select", "scroll_into_view"] }, text: { type: "string", description: "For set_value" } }, ["element_id"]) },
-  { name: "desktop_screenshot", connector: "desktop", description: "See this computer's screen (or one window, by window_handle) as an image. Positions for desktop_click, desktop_drag and desktop_scroll are this image's pixels. Apps the user hid are blacked out. Use it when desktop_read can't describe an app, or to check a result.",
-    inputSchema: obj({ display: { type: "number", description: "Display index, 0 first; default the main one" }, window_handle: { type: "string" } }) },
+  { name: "desktop_screenshot", connector: "desktop", description: "See this computer's screen (or one window, by window_handle) as an image. Positions for desktop_click, desktop_drag and desktop_scroll are this image's pixels. Apps the user hid are blacked out. Use it when desktop_read can't describe an app, or to check a result. For a close-up, give region: a part of the last screenshot, enlarged from the real screen.",
+    inputSchema: obj({ display: { type: "number", description: "Display index, 0 first; default the main one" }, window_handle: { type: "string" },
+      region: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4, description: "[left, top, right, bottom] in the last screenshot's pixels" } }) },
   { name: "desktop_click", connector: "desktop", description: "Click at a point of the last desktop_screenshot (its pixels). Prefer desktop_act when the thing has an id.",
     inputSchema: obj({ x: { type: "number" }, y: { type: "number" }, button: { type: "string", enum: ["left", "right", "middle"] }, clicks: { type: "number", description: "2 for a double click" } }, ["x", "y"]) },
   { name: "desktop_drag", connector: "desktop", description: "Drag with the left button from one point of the last desktop_screenshot to another (move files, select text, resize).",
@@ -298,6 +299,11 @@ const TOOLS = [
     inputSchema: obj({ steps: { type: "array", items: { type: "object" }, description: "e.g. [{\"do\":\"open_app\",\"name\":\"Notepad\"},{\"do\":\"type\",\"text\":\"Hello\"},{\"do\":\"key\",\"keys\":\"ctrl+s\"}]" }, read_after: { type: "boolean", description: "Read the window in front at the end; default true" } }, ["steps"]) },
   { name: "desktop_clipboard", connector: "desktop", description: "Read the clipboard's text (the user is asked first), or write text to it.",
     inputSchema: obj({ action: { type: "string", enum: ["read", "write"] }, text: { type: "string" } }, ["action"]) },
+  { name: "desktop_paint", connector: "desktop", description: "Draw a picture live in Microsoft Paint with thousands of real mouse strokes, from a plan made with your paint-draw skill: read that skill first. windows lists the open Paint windows and says which Python to plan with; layout shows where Paint's controls are; check says whether a plan fits and how long it takes; marks draws a small test; draw draws the plan, or only its groups from..to; status waits up to 45 s and says how far it is; stop ends it. A drawing goes on in the background: keep calling status until it says DONE or STOPPED.",
+    inputSchema: obj({ action: { type: "string", enum: ["windows", "layout", "check", "marks", "draw", "status", "stop"] }, hwnd: { type: "string", description: "The Paint window's number, from windows" },
+      plan: { type: "string", description: "Full path of the plan, .json or .json.gz" }, at: { type: "string", description: "X,Y of the picture's corner on the canvas; left out, it is centred" },
+      from: { type: "number", description: "First group to draw, 0 first" }, to: { type: "number", description: "Stop before this group" }, pace: { type: "number", description: "Seconds between mouse moves, default 0.001" },
+      verify: { type: "boolean", description: "false: don't check colours on the canvas" } }, ["action"]) },
   ...QUICK_TOOLS,
   { name: "desktop_instant", connector: "desktop", description: "Do a common thing from one plain sentence, in a fraction of a second: \"remind me in 20 minutes to call Dad\", \"set a timer for 5 minutes\", \"show my reminders\", \"weather in Delhi\", \"play Believer on YouTube\", \"search GitHub for flask\", \"open gmail\", \"open display settings\", \"take a screenshot\", \"put Chrome on the left and Notepad on the right\", \"close Notepad\". Several can be joined with \"and\". It says so when it doesn't know one; then use the other tools.",
     inputSchema: obj({ request: { type: "string" } }, ["request"]) },
@@ -421,6 +427,7 @@ function createConnectors({ getWindow, send, dataDir, onStop, bar, service }) {
         else if (r.readError) lines.push(`Couldn't read the window in front: ${r.readError}`);
         return text(lines.join("\n"));
       }
+      case "desktop_paint": return text(await desktop.paint(args));
       case "desktop_clipboard": return text(await desktop.clipboard(args));
       case "whatsapp_chat": {
         const r = await quick.call(name, args);

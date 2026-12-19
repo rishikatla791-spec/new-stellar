@@ -239,6 +239,18 @@ public static class VxDesk
             area = win;
             shotOf = h;
         }
+        // A close-up: this part of the screen, [left, top, width, height], enlarged.
+        double grow = 1.0;
+        object part;
+        if (a.TryGetValue("region", out part) && part is System.Collections.IEnumerable && !(part is string))
+        {
+            var p = ((System.Collections.IEnumerable)part).Cast<object>().Select(o => Convert.ToInt32(o)).ToArray();
+            if (p.Length != 4) throw new ArgumentException("A region has four numbers.");
+            area = Rectangle.Intersect(new Rectangle(p[0], p[1], p[2], p[3]), WF.SystemInformation.VirtualScreen);
+            if (area.Width < 8 || area.Height < 8) throw new ArgumentException("That region is not on screen.");
+            shotOf = IntPtr.Zero;
+            grow = 3.0;
+        }
         int max = Math.Max(320, Math.Min(Int(a, "max", 1600), 3840));
         int quality = Math.Max(40, Math.Min(Int(a, "quality", 80), 95));
         var hide = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -252,7 +264,8 @@ public static class VxDesk
             foreach (var o in (System.Collections.IEnumerable)selfObj) self.Add(Convert.ToInt64(o));
 
         POINT cur; GetCursorPos(out cur);
-        double scale = Math.Min(1.0, (double)max / area.Width);
+        double scale = Math.Min(grow, (double)max / area.Width);
+        if (grow > 1.0) scale = Math.Min(scale, (double)max / area.Height);
         int w = Math.Max(1, (int)Math.Round(area.Width * scale)), hgt = Math.Max(1, (int)Math.Round(area.Height * scale));
         int hidden = 0;
         using (var full = new Bitmap(area.Width, area.Height, PixelFormat.Format24bppRgb))

@@ -154,6 +154,7 @@ function describe(step) {
     case "clipboard": return step.action === "write" ? "Copy text to the clipboard" : "Read the clipboard";
     case "read": return `Read ${step.appName || "the window"}`;
     case "screenshot": return "Look at the screen";
+    case "paint": return "Draw in Paint";
     default: return VERBS[step.kind] || "Act";
   }
 }

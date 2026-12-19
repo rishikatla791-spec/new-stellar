@@ -9,6 +9,8 @@
         own windows never used.
      4. The pointer is shown moving to it (desk-overlay.js), then it is done
         (desk-helper.js) and kept in desktop-log.jsonl.
+   A drawing in Paint (desk-paint.js) is one step that goes on after it returns; until it
+   ends, Helios may look but not click or type.
    Steps run one at a time. Stop on the bar (halt) ends the task and leaves Desktop
    on; the shortcut, the bar's close button or the title bar (stop, setEnabled) switch
    it off at once. Either way a step in progress is killed. */
@@ -18,6 +20,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const policy = require("./desk-policy");
 const { FLASH_MS, stoneState } = require("./desk-stone");
+const { Painter } = require("./desk-paint");
 
 const IDLE_AFTER_MS = 3500;
 const GLIDE_MS = 110;                // how long the pointer glides to a click: quick, but still visible
@@ -36,6 +39,10 @@ const MAX_TYPE = 5000;
 const STEP_TIMEOUT_MS = 25000;
 const HALT_MS = 20000;         // how long Stop holds when no Vormir chat is running (AGY used from a terminal)
 const MAX_LINE = 300;
+const MIN_REGION = 8;
+const PAINT_APP = "mspaint.exe";
+const PAINT_FIRST_MS = 20000;  // how long starting a drawing waits: short ones are then over
+const PAINT_WAIT_MS = 45000;   // how long asking about one waits
 const STOPPED = "Desktop was stopped or paused, so this step didn't happen. Tell the user what you were doing.";
 
 const clip = (s, n) => { const t = String(s == null ? "" : s).replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n) + "\u2026" : t; };
@@ -43,11 +50,13 @@ const center = (b) => [Math.round(b[0] + b[2] / 2), Math.round(b[1] + b[3] / 2)]
 const short = (r) => clip(typeof r === "string" ? r : JSON.stringify(r), 120);
 
 class DesktopConnector {
-  constructor({ helper, system = null, office = null, hud, dataDir, selfPids, send }) {
+  constructor({ helper, system = null, office = null, painter = new Painter(), hud, dataDir, selfPids, send }) {
     this.helper = helper;
     this.system = system;              // the desk-system.ps1 helper, for desk-quick.js
     this.office = office;              // the desk-office.ps1 helper, started when first used
     this.quick = null;                 // desk-quick.js's tools, as steps of run()
+    this.painter = painter;            // a drawing in Paint
+    painter.onChange = () => this._painted();
     this.hud = hud;
     this.dataDir = dataDir;            // () => folder for rules and the log
     this.selfPids = selfPids;          // () => Set of Vormir's own process ids
@@ -100,10 +109,11 @@ class DesktopConnector {
 
   /* --- the session ----------------------------------------------------------- */
   snapshot() {
+    const acting = this.acting || (this.painter.busy ? `Draw in Paint${this.painter.layer ? `: ${this.painter.layer}` : ""}` : null);
     const s = {
-      enabled: this.enabled, paused: this.paused, halted: this.halted, acting: this.acting, waiting: this.waiting,
+      enabled: this.enabled, paused: this.paused, halted: this.halted, acting, waiting: this.waiting,
       thinking: this.thinking, flash: this.flash, line: this.line, shortcut: this.shortcut,
-      active: this.enabled && (!!this.acting || !!this.waiting || Date.now() - this.lastStepAt < IDLE_AFTER_MS),
+      active: this.enabled && (!!acting || !!this.waiting || Date.now() - this.lastStepAt < IDLE_AFTER_MS),
     };
     return { ...s, state: stoneState(s, Date.now()) };
   }
@@ -184,6 +194,8 @@ class DesktopConnector {
   /** What Vormir's chat is doing: thinking, done (with the reply), failed (with why) or idle. */
   turn(phase, text = "") {
     if (!this.enabled) return;
+    // The reply was stopped or broke off: nobody is left to look after a drawing.
+    if (this.thinking && (phase === "failed" || phase === "idle")) this._stopPainting();
     const wasHalted = this.halted;
     this.line = clip(text, MAX_LINE);
     this.thinking = phase === "thinking";
@@ -203,12 +215,33 @@ class DesktopConnector {
     const wasDragging = this.dragging;
     this.dragging = false;
     this.hud.cancelAsk();
+    const wasPainting = this.painter.kill();
     this.helper.kill();
     if (this.system) this.system.kill();
     if (this.office) this.office.kill();
-    if (wasDragging) this.helper.call("release").catch(() => {}).finally(() => this.helper.kill());
+    if (wasDragging || wasPainting) this.helper.call("release").catch(() => {}).finally(() => this.helper.kill());
     this.acting = null;
     this.waiting = null;
+  }
+
+  // Stop a drawing but nothing else. Killed mid-stroke, it leaves the mouse button down: let it go.
+  _stopPainting() {
+    if (!this.painter.kill()) return false;
+    this.helper.call("release").catch(() => {});
+    return true;
+  }
+
+  // The drawing moved on or ended.
+  _painted() {
+    if (!this.enabled) return;
+    if (!this.painter.busy) {
+      this.lastPointer = null;         // the drawing moved the mouse, not the user
+      this.lastStepAt = Date.now();
+      const how = this.painter.result || "";
+      this._record({ kind: "paint", text: "Draw in Paint", app: "Paint", status: how.startsWith("DONE") ? "done" : "stopped", detail: clip(how, 200) });
+      if (/the user moved the mouse/.test(how)) { this.pause("you moved the mouse"); return; }
+    }
+    this.emitState();
   }
 
   /** Stop the task; Desktop stays on, ready for the next request. */
@@ -235,6 +268,7 @@ class DesktopConnector {
 
   pause(why) {
     this.epoch += 1;
+    this._stopPainting();
     this.paused = why;
     this.hud.cancelAsk();
     this._record({ kind: "session", text: `Paused: ${why}`, status: "stopped" });
@@ -301,6 +335,9 @@ class DesktopConnector {
       try { return await runStep(epoch); } finally { this.stepEpoch = null; }
     };
     const runStep = async (epoch) => {
+      if (spec.input && this.painter.busy) {
+        throw new Error("A drawing is under way in Paint and has the mouse. Call desktop_paint with action status until it is done, or with action stop to end it.");
+      }
       if (spec.input) await this._checkTakeover();
       const t = (await spec.target()) || {};
       const level = policy.levelFor(this.rules, t.win, this.selfPids());
@@ -383,19 +420,29 @@ class DesktopConnector {
   _at(pt) { this.hud.clearPath(pt.x, pt.y); return this._h("at", pt); }
 
   /* --- the tools -------------------------------------------------------------- */
-  async screenshot({ display, window_handle: handle } = {}, { max = 1600, quality = 78 } = {}) {
+  async screenshot({ display, window_handle: windowHandle, region } = {}, { max = 1600, quality = 78 } = {}) {
+    const part = region ? this._region(region) : null;       // a close-up is of the screen
+    const handle = part ? null : windowHandle;
     return this.step({
       kind: "screenshot", input: false,
       target: async () => (handle ? { win: await this._window(handle) } : {}),
       perform: async () => {
         const shot = await this._h("screenshot", {
           display: Number.isInteger(display) ? display : -1, handle: handle ? Number(handle) : 0,
-          max, quality, hide: policy.hiddenApps(this.rules), self: [...this.selfPids()].filter(Number.isInteger),
+          ...(part ? { region: part } : {}), max, quality, hide: policy.hiddenApps(this.rules), self: [...this.selfPids()].filter(Number.isInteger),
         });
         this.lastShot = { width: shot.width, height: shot.height, scale: shot.scale, origin: shot.origin, handle: handle ? Number(handle) : 0 };
         return shot;
       },
     });
+  }
+
+  // Two corners in the last screenshot's pixels, as a place on the screen: [left, top, width, height].
+  _region(region) {
+    if (!Array.isArray(region) || region.length !== 4) throw new Error("region is [left, top, right, bottom] in the last screenshot's pixels.");
+    const a = policy.toScreen(this.lastShot, region[0], region[1]), b = policy.toScreen(this.lastShot, region[2], region[3]);
+    if (b.x - a.x < MIN_REGION || b.y - a.y < MIN_REGION) throw new Error("That region is too small, or its corners are the wrong way round: left, top, right, bottom.");
+    return [a.x, a.y, b.x - a.x, b.y - a.y];
   }
 
   async read({ window_handle: handle, find } = {}) {
@@ -640,6 +687,45 @@ class DesktopConnector {
         throw new Error("do is one of act, click, drag, scroll, type, key, window, open_app, read, wait, system, media, files, find_file, open_file, office.");
       }
     }
+  }
+
+  /**
+   * Draw in Microsoft Paint from a plan of strokes (skills/paint-draw). windows, layout and check
+   * only look; marks and draw take the mouse and go on after this returns; status and stop are about that.
+   */
+  async paint(request = {}) {
+    const { action } = request;
+    if (action === "stop") {
+      const was = this._stopPainting();
+      return was ? "Stopped. What is on the canvas stays." : "No drawing was under way.";
+    }
+    if (action === "status") {
+      await this.painter.wait(PAINT_WAIT_MS);
+      return this.painter.report();
+    }
+    const draws = action === "draw" || action === "marks";
+    const about = request.hwnd === undefined || request.hwnd === null || request.hwnd === "" ? null : request.hwnd;
+    const epoch = this.epoch;
+    const said = await this.step({
+      kind: draws ? "paint" : "read", input: draws, details: {},
+      target: async () => {
+        const win = about === null ? { appName: "Paint" } : await this._window(about);
+        if (about !== null && String(win.app || "").toLowerCase() !== PAINT_APP) throw new Error("That window isn't Paint. Use action windows for the open Paint windows.");
+        return { win, near: win.bounds ? center(win.bounds) : undefined };
+      },
+      perform: async (t) => {
+        if (!draws) return this.painter.look(request);
+        if (about !== null) {
+          await this._h("window", { handle: Number(t.win.handle), action: "focus" });
+          await new Promise((r) => setTimeout(r, FOCUS_SETTLE_MS));
+        }
+        await this.painter.begin(request, () => epoch === this.epoch && this.enabled && !this.halted && !this.paused);
+        return null;
+      },
+    });
+    if (!draws) return said;
+    await this.painter.wait(PAINT_FIRST_MS);
+    return this.painter.report();
   }
 
   async clipboard({ action = "read", text = "" } = {}) {
