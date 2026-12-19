@@ -1,4 +1,4 @@
-"""The folder agent (2026-12-09): Gemini CLI working in a folder, streamed into Stellar, undoable, and steady
+"""The folder agent (2026-12-09): Gemini CLI working in a folder, streamed into Vormir, undoable, and steady
 under load ("handle a lot of users without crashing ... without any loose connections").
 
 A fake Gemini (a tiny Python script printing stream-json events and writing a file) stands in for the real CLI,
@@ -221,7 +221,7 @@ class RunTests(Base):
         meta = self.start("claims")
         end = wait_end(self.home, meta["id"])
         self.assertTrue(end.get("unverified"))
-        self.assertTrue(end["result"].startswith("Stellar's check: the report says the work was checked"))
+        self.assertTrue(end["result"].startswith("Vormir's check: the report says the work was checked"))
         self.assertTrue(any(e["type"] == "warning" for e in FA.read_events(self.home, meta["id"])[0]))
         honest = self.start("claims navigates", folder=FA.resolve_folder("honest", [self.root], []))
         end2 = wait_end(self.home, honest["id"])
@@ -367,7 +367,7 @@ class RunTests(Base):
 
 
 class RouteTests(unittest.TestCase):
-    """Admins only, this computer only, only when STELLAR_FOLDER_AGENT=1; steady with many users at once."""
+    """Admins only, this computer only, only when VORMIR_FOLDER_AGENT=1; steady with many users at once."""
 
     def setUp(self):
         import app as A
@@ -395,7 +395,7 @@ class RouteTests(unittest.TestCase):
                   patch.object(FA, "gemini_command", lambda: [sys.executable, str(fake)]),
                   patch.object(A, "_agent_key", lambda model: "the-runs-key"),
                   patch.object(A, "install_brand_kit", lambda folder: self.installed.append(folder) or (["a"], [], "abc", "")),
-                  patch.dict(os.environ, {"STELLAR_FOLDER_AGENT": "1"})):
+                  patch.dict(os.environ, {"VORMIR_FOLDER_AGENT": "1"})):
             p.start()
             self.addCleanup(p.stop)
         self.addCleanup(lambda: [FA.cancel_run(self.home, m["id"]) for m in FA.list_runs(self.home, 200)
@@ -408,7 +408,7 @@ class RouteTests(unittest.TestCase):
         return c
 
     def test_off_unless_turned_on(self):
-        with patch.dict(os.environ, {"STELLAR_FOLDER_AGENT": ""}):
+        with patch.dict(os.environ, {"VORMIR_FOLDER_AGENT": ""}):
             self.assertEqual(self.client(1).get("/api/agent/runs").status_code, 404)
 
     def test_not_for_other_users_or_other_computers(self):

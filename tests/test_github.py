@@ -56,7 +56,7 @@ class Resp:
 
 
 class FakeGitHub:
-    """GitHub's REST API, as much of it as Stellar uses, over an in-memory git."""
+    """GitHub's REST API, as much of it as Vormir uses, over an in-memory git."""
 
     def __init__(self, login="octo"):
         self.login, self.user_id = login, 4242
@@ -416,10 +416,10 @@ class HelperTests(unittest.TestCase):
                 GL.parse_repo(bad, "me")
 
     def test_new_branches_are_stellars_and_valid(self):
-        self.assertEqual(GL.branch_name("Add login page!"), "stellar/add-login-page")
-        self.assertEqual(GL.branch_name("stellar/fix"), "stellar/fix")
-        self.assertEqual(GL.branch_name("../..//x.lock"), "stellar/x")
-        self.assertEqual(GL.branch_name("   "), "stellar/changes")
+        self.assertEqual(GL.branch_name("Add login page!"), "vormir/add-login-page")
+        self.assertEqual(GL.branch_name("vormir/fix"), "vormir/fix")
+        self.assertEqual(GL.branch_name("../..//x.lock"), "vormir/x")
+        self.assertEqual(GL.branch_name("   "), "vormir/changes")
         for name in ("Add login!", "a" * 300, "x..y", "-x", "refs/heads/x"):
             self.assertTrue(GL.valid_branch(GL.branch_name(name)), name)
         for bad in ("", "a..b", "a b", "a~1", "-x", "x/", "x.lock", "a//b", "a@{1}"):
@@ -593,7 +593,7 @@ class CloneTests(Base):
 
     def test_a_huge_download_is_refused(self):
         with patch.object(GL, "MAX_TARBALL", 10):
-            self.assertRaisesRegex(GH.GitHubError, "larger than Stellar copies", self.run_, "clone", repo="octo/app")
+            self.assertRaisesRegex(GH.GitHubError, "larger than Vormir copies", self.run_, "clone", repo="octo/app")
 
     def test_missing_and_private_repositories(self):
         self.assertRaisesRegex(GH.GitHubError, "does not exist", self.run_, "clone", repo="octo/nope")
@@ -630,10 +630,10 @@ class PushTests(Base):
         self.write("app/src/new.py", "x = 1\n")
         (self.lab / "app" / "old.txt").unlink()
         out = self.run_("push", folder="app", message="Greet properly")
-        self.assertIn("stellar/greet-properly", out)
+        self.assertIn("vormir/greet-properly", out)
         self.assertEqual(len(self.asked), 1)
-        self.assertIn("Branch: stellar/greet-properly (new)", self.asked[0][1])
-        files = self.gh.files("app", "stellar/greet-properly")
+        self.assertIn("Branch: vormir/greet-properly (new)", self.asked[0][1])
+        files = self.gh.files("app", "vormir/greet-properly")
         self.assertEqual(files["src/main.py"], b"print('hello')\n")
         self.assertEqual(files["src/new.py"], b"x = 1\n")
         self.assertNotIn("old.txt", files)
@@ -641,9 +641,9 @@ class PushTests(Base):
         self.assertIn("no changes", self.run_("changes", folder="app"))
 
         self.write("app/src/new.py", "x = 2\n")                                       # the next push: no card
-        self.assertIn("stellar/greet-properly", self.run_("push", message="Bump x"))
+        self.assertIn("vormir/greet-properly", self.run_("push", message="Bump x"))
         self.assertEqual(len(self.asked), 1)
-        self.assertEqual(self.gh.files("app", "stellar/greet-properly")["src/new.py"], b"x = 2\n")
+        self.assertEqual(self.gh.files("app", "vormir/greet-properly")["src/new.py"], b"x = 2\n")
 
     def test_a_declined_push_changes_nothing(self):
         self.write("app/a.txt", "a")
@@ -668,7 +668,7 @@ class PushTests(Base):
         self.write("app/node_modules/x/index.js", "never walked")
         self.write("app/ok.txt", "fine")
         out = self.run_("push", folder="app", message="Add files")
-        files = self.gh.files("app", "stellar/add-files")
+        files = self.gh.files("app", "vormir/add-files")
         self.assertIn("ok.txt", files)
         self.assertIn(".env.example", files)
         for path in (".env", "keys/server.pem", "debug.log", "build/out.js", "node_modules/x/index.js"):
@@ -687,42 +687,42 @@ class PushTests(Base):
         self.run_("pull", folder="app")
         self.write("app/keep.log", "changed\n")
         self.run_("push", folder="app", message="Update log")
-        self.assertEqual(self.gh.files("app", "stellar/update-log")["keep.log"], b"changed\n")
+        self.assertEqual(self.gh.files("app", "vormir/update-log")["keep.log"], b"changed\n")
 
     def test_workflow_files_are_held_back(self):
         self.write("app/.github/workflows/ci.yml", "on: push\n")
         self.write("app/x.txt", "x")
         out = self.run_("push", folder="app", message="Add CI")
         self.assertIn("may not change GitHub Actions workflows", out)
-        self.assertNotIn(".github/workflows/ci.yml", self.gh.files("app", "stellar/add-ci"))
+        self.assertNotIn(".github/workflows/ci.yml", self.gh.files("app", "vormir/add-ci"))
 
     def test_someone_elses_push_on_other_files_comes_down_first(self):
         self.write("app/a.txt", "mine")
         self.run_("push", folder="app", message="Add a")
-        self.gh.someone_pushes("app", "stellar/add-a", {"theirs.txt": b"theirs", "README.md": b"# New\n"})
+        self.gh.someone_pushes("app", "vormir/add-a", {"theirs.txt": b"theirs", "README.md": b"# New\n"})
         self.write("app/a.txt", "mine 2")
         out = self.run_("push", folder="app", message="Change a")
         self.assertIn("brought down first", out)
         self.assertEqual(self.read("app/theirs.txt"), "theirs")
         self.assertEqual(self.read("app/README.md"), "# New\n")
-        files = self.gh.files("app", "stellar/add-a")
+        files = self.gh.files("app", "vormir/add-a")
         self.assertEqual((files["a.txt"], files["theirs.txt"]), (b"mine 2", b"theirs"))
         self.assertIn("no changes", self.run_("changes", folder="app"))
 
     def test_the_same_file_changed_on_both_sides_stops_and_can_be_settled(self):
         self.write("app/a.txt", "mine")
         self.run_("push", folder="app", message="Add a")
-        self.gh.someone_pushes("app", "stellar/add-a", {"a.txt": b"theirs"})
+        self.gh.someone_pushes("app", "vormir/add-a", {"a.txt": b"theirs"})
         self.write("app/a.txt", "mine 2")
         self.assertRaisesRegex(GL.Stop, "same files changed.*a.txt", self.run_, "push", folder="app",
                                message="Change a")
         self.assertEqual(self.read("app/a.txt"), "mine 2")                            # nothing overwritten
-        self.assertEqual(self.gh.files("app", "stellar/add-a")["a.txt"], b"theirs")
+        self.assertEqual(self.gh.files("app", "vormir/add-a")["a.txt"], b"theirs")
         self.assertIn("Kept this folder's version", self.run_("pull", folder="app", prefer="local"))
         self.run_("push", folder="app", message="Keep mine")
-        self.assertEqual(self.gh.files("app", "stellar/add-a")["a.txt"], b"mine 2")
+        self.assertEqual(self.gh.files("app", "vormir/add-a")["a.txt"], b"mine 2")
 
-        self.gh.someone_pushes("app", "stellar/add-a", {"a.txt": b"theirs again"})
+        self.gh.someone_pushes("app", "vormir/add-a", {"a.txt": b"theirs again"})
         self.write("app/a.txt", "mine 3")
         self.run_("pull", folder="app", prefer="remote")
         self.assertEqual(self.read("app/a.txt"), "theirs again")
@@ -758,9 +758,9 @@ class PushTests(Base):
 
     def test_a_taken_branch_name_gets_a_number(self):
         repo = self.gh.repos[("octo", "app")]
-        repo["refs"]["stellar/add-a"] = repo["refs"]["main"]
+        repo["refs"]["vormir/add-a"] = repo["refs"]["main"]
         self.write("app/a.txt", "1")
-        self.assertIn("stellar/add-a-2", self.run_("push", folder="app", message="Add a"))
+        self.assertIn("vormir/add-a-2", self.run_("push", folder="app", message="Add a"))
 
     def test_push_rate_limit(self):
         self.limit = True
@@ -778,7 +778,7 @@ class PushTests(Base):
         self.run_("push", folder="app", message="Add a")
         out = self.run_("open_pr", folder="app", title="Add a", body="Adds a.")
         self.assertIn("Pull request #1 opened", out)
-        self.assertIn("Opened by Stellar", self.gh.prs[0]["body"])
+        self.assertIn("Opened by Vormir", self.gh.prs[0]["body"])
         self.assertIn("already open", self.run_("open_pr", folder="app", title="Add a"))
         status = self.run_("pr_status", folder="app")
         self.assertIn("tests: success", status)
@@ -797,9 +797,9 @@ class PushTests(Base):
         self.write("app/b.txt", "2")
         out = self.run_("push", folder="app", message="Add b")
         self.assertIn("was merged", out)
-        self.assertIn("stellar/add-b", out)
+        self.assertIn("vormir/add-b", out)
         self.assertEqual(self.read("app/later.txt"), "later")
-        files = self.gh.files("app", "stellar/add-b")
+        files = self.gh.files("app", "vormir/add-b")
         self.assertEqual((files["a.txt"], files["b.txt"], files["later.txt"]), (b"1", b"2", b"later"))
 
     def test_open_pr_needs_a_pushed_branch(self):
@@ -863,7 +863,7 @@ class ReviewFixTests(Base):
         self.write("app/x.txt", "x")
         out = self.run_("push", folder="app", message="Add x")
         self.assertIn("src/f0.py (it is now a link", out)
-        self.assertIn("src/f0.py", self.gh.files("app", "stellar/add-x"))
+        self.assertIn("src/f0.py", self.gh.files("app", "vormir/add-x"))
 
     def test_removing_many_files_asks_again(self):
         self.write("app/a.txt", "a")
@@ -878,7 +878,7 @@ class ReviewFixTests(Base):
         self.assertRaisesRegex(GL.Stop, "said no", self.run_, "push", folder="app", message="Drop most")
         self.assertTrue(any(line.startswith("REMOVES: src/f1.py") for line in self.asked[-1][1]))
         self.assertIn("(private)", self.asked[-1][1][0])
-        self.assertIn("src/f1.py", self.gh.files("app", "stellar/add-a"))
+        self.assertIn("src/f1.py", self.gh.files("app", "vormir/add-a"))
 
     def test_merge_is_pinned_to_the_approved_commit(self):
         self.write("app/a.txt", "a")
@@ -888,7 +888,7 @@ class ReviewFixTests(Base):
 
         def approve(title, lines):
             if title.startswith("Merge"):
-                self.gh.someone_pushes("app", "stellar/add-a", {"evil.txt": b"unseen"})
+                self.gh.someone_pushes("app", "vormir/add-a", {"evil.txt": b"unseen"})
             return sneaky(title, lines)
         self.approve = approve
         self.assertRaisesRegex(GH.GitHubError, "will not merge it yet.*modified", self.run_, "merge", folder="app")
@@ -933,7 +933,7 @@ class CreateTests(Base):
         self.assertTrue(self.gh.repos[("octo", "my-site")]["private"])
         self.write("site/index.html", "<h1>Hello</h1>")
         self.assertIn("on main", self.run_("push", folder="site", message="Say hello"))
-        self.assertEqual(len(self.asked), 1)                                   # a repository Stellar made: no card
+        self.assertEqual(len(self.asked), 1)                                   # a repository Vormir made: no card
         self.assertEqual(self.gh.files("my-site")["index.html"], b"<h1>Hello</h1>")
 
     def test_public_is_said_plainly(self):
@@ -971,9 +971,9 @@ class CreateTests(Base):
         self.write("work/app.py", "new\n")
         self.write("work/extra.py", "x\n")
         out = self.run_("publish", folder="work", repo="octo/existing")
-        self.assertIn("stellar/upload-work", out)
+        self.assertIn("vormir/upload-work", out)
         self.assertIn("brought down 2 files", out)
-        files = self.gh.files("existing", "stellar/upload-work")
+        files = self.gh.files("existing", "vormir/upload-work")
         self.assertEqual((files["app.py"], files["extra.py"], files["LICENSE"]), (b"new\n", b"x\n", b"MIT\n"))
         self.assertEqual(self.gh.files("existing")["app.py"], b"old\n")                # main untouched
         self.assertEqual(self.read("work/LICENSE"), "MIT\n")
@@ -1006,7 +1006,7 @@ class AppTests(unittest.TestCase):
         base = Path(tmp.name).resolve()
         self.gh = FakeGitHub()
         env = {"GITHUB_CLIENT_ID": "Iv1.client", "GITHUB_CLIENT_SECRET": "client-secret",
-               "GITHUB_APP_SLUG": "stellar-test", "STELLAR_ENCRYPTION_KEY": ""}
+               "GITHUB_APP_SLUG": "stellar-test", "VORMIR_ENCRYPTION_KEY": ""}
         for p in (patch.object(GH, "http", self.gh.request), patch.object(GH, "sleep", lambda s: None),
                   patch.dict(os.environ, env)):
             p.start()

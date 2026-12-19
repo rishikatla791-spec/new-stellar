@@ -1,4 +1,4 @@
-"""Projects in Rishi's identity (2026-11-28): Stellar fetches his brandidentity repo into a project and picks
+"""Projects in Rishi's identity (2026-11-28): Vormir fetches his brandidentity repo into a project and picks
 what the project needs. His projects always wear it; others are asked first; a brand the user names wins.
 "Not always soft violet, we have a lot more other soft colors."
 
@@ -139,8 +139,8 @@ class BriefTests(unittest.TestCase):
             self.assertIn("brandidentity repository", text)
 
     def test_the_rule_comes_with_the_project_tool_only(self):
-        self.assertIn("DESIGN IDENTITY", A.stellar_identity_prompt(A.turn_tool_names("develop"), owner=True))
-        self.assertNotIn("DESIGN IDENTITY", A.stellar_identity_prompt({"web_search"}, owner=True))
+        self.assertIn("DESIGN IDENTITY", A.vormir_identity_prompt(A.turn_tool_names("develop"), owner=True))
+        self.assertNotIn("DESIGN IDENTITY", A.vormir_identity_prompt({"web_search"}, owner=True))
 
     def test_the_skill_teaches_the_repo(self):
         skill = next(s for s in A.load_skills() if s["name"] == "Design in the identity")

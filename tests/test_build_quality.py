@@ -42,7 +42,7 @@ class QualityTests(unittest.TestCase):
         for request in ('Can you build a booking website?', 'Could you please create a dashboard?',
                         'Please redesign the frontend', 'Develop an application'):
             self.assertTrue(is_build_task(request),request)
-        for request in ('Can New Stellar build a website?', 'How would you build this app?',
+        for request in ('Can Vormir build a website?', 'How would you build this app?',
                         'Explain how to develop a frontend', 'What should I create?'):
             self.assertFalse(is_build_task(request),request)
 

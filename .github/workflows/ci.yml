@@ -1,5 +1,5 @@
 # Runs the test suite on every push and pull request: on Linux, with Redis
-# and Docker, the way Stellar runs on a server. The suite is offline - no
+# and Docker, the way Vormir runs on a server. The suite is offline - no
 # API calls and no keys - so it needs no secrets.
 name: tests
 
@@ -87,7 +87,7 @@ jobs:
       FLASK_SECRET_KEY: ci-only-not-a-secret-0123456789abcdef0123456789abcdef
       REDIS_URL: redis://:ci-only-redis-password@127.0.0.1:6379/0
       # Docker is available here, so the sections that need it must run.
-      STELLAR_REQUIRE_DOCKER: "1"
+      VORMIR_REQUIRE_DOCKER: "1"
     steps:
       - uses: actions/checkout@v4
 
@@ -115,6 +115,7 @@ jobs:
 
       - name: Run the suite
         run: |
+          .venv/bin/python tests/test_rename.py
           .venv/bin/python tests/test_reliability.py
           .venv/bin/python tests/test_build_workflow.py
           .venv/bin/python tests/test_build_quality.py

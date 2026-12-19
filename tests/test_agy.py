@@ -137,7 +137,7 @@ class AgyProvider(unittest.TestCase):
         route = next(e for e in events if e["type"] == "route")
         self.assertEqual(route["tier"], "agy")
         self.assertEqual(route["model"], A.AGY_DEFAULT_MODEL)
-        # Branded as Stellar's own backend, never "Antigravity".
+        # Branded as Vormir's own backend, never "Antigravity".
         self.assertEqual(route["label"], A.AGY_LABEL)
         self.assertNotIn("Antigravity", route["label"])
         tokens = "".join(e["text"] for e in events if e["type"] == "token")
@@ -147,8 +147,8 @@ class AgyProvider(unittest.TestCase):
         message = next(e for e in events if e["type"] == "message")
         self.assertEqual(message["text"], "Hello world")
 
-        # The prompt went in attached to --print, after the Stellar identity
-        # preamble, and AGY ran in the per-chat workspace, never the Stellar tree.
+        # The prompt went in attached to --print, after the Vormir identity
+        # preamble, and AGY ran in the per-chat workspace, never the Vormir tree.
         print_arg = next(c for c in captured["cmd"] if c.startswith("--print="))
         self.assertTrue(print_arg.endswith("Hello there"))
         self.assertIn("You are Vormir", print_arg)

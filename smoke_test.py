@@ -29,12 +29,12 @@ sys.path.insert(0, str(Path(__file__).parent))
 # its workspace. Set before importing app, so every code path sees them,
 # including threads with no app context and the processes the suite starts.
 SCRATCH = Path(tempfile.mkdtemp(prefix="stellar-smoke-"))
-for _var, _sub in (("STELLAR_SANDBOX_DIR", "sandbox_runs"),
-                   ("STELLAR_DEPLOYMENTS_DIR", "deployments"),
-                   ("STELLAR_OUTPUTS_DIR", "outputs"),
-                   ("STELLAR_UPLOADS_DIR", "uploads")):
+for _var, _sub in (("VORMIR_SANDBOX_DIR", "sandbox_runs"),
+                   ("VORMIR_DEPLOYMENTS_DIR", "deployments"),
+                   ("VORMIR_OUTPUTS_DIR", "outputs"),
+                   ("VORMIR_UPLOADS_DIR", "uploads")):
     os.environ[_var] = str(SCRATCH / _sub)
-os.environ["STELLAR_CONTAINER_PREFIX"] = "stltest"
+os.environ["VORMIR_CONTAINER_PREFIX"] = "stltest"
 
 import app as A  # noqa: E402
 _cui = A  # chess board widget, now in app.py
@@ -48,11 +48,11 @@ def _test_redis_url(db: int) -> str:
 
     Taken from REDIS_URL (keys.env, loaded by importing app) because Redis
     now requires a password; only the database number changes, and only
-    that database is ever flushed. STELLAR_TEST_REDIS overrides it.
+    that database is ever flushed. VORMIR_TEST_REDIS overrides it.
     """
     import os
     from urllib.parse import urlsplit, urlunsplit
-    base = (os.environ.get("STELLAR_TEST_REDIS") or os.environ.get("REDIS_URL")
+    base = (os.environ.get("VORMIR_TEST_REDIS") or os.environ.get("REDIS_URL")
             or "redis://127.0.0.1:6379/0")
     p = urlsplit(base)
     return urlunsplit((p.scheme, p.netloc, f"/{db}", "", ""))
@@ -154,11 +154,11 @@ def main() -> int:
         print(f"\n  Redis is not reachable at {_without_password(REDIS_TEST_URL)}"
               f" ({type(exc).__name__}).")
         print("  The suite needs it. Start it (python docker_setup.py starts one in Docker),")
-        print("  check REDIS_URL in keys.env, or point STELLAR_TEST_REDIS at another server.\n")
+        print("  check REDIS_URL in keys.env, or point VORMIR_TEST_REDIS at another server.\n")
         return 2
     redis_lib.from_url(REDIS_TEST_URL).flushdb()
 
-    print("\n  Stellar smoke test" + ("  (live)" if LIVE else "  (offline)") + "\n")
+    print("\n  Vormir smoke test" + ("  (live)" if LIVE else "  (offline)") + "\n")
 
     # --- schema ------------------------------------------------------
     conn = sqlite3.connect(tmp)
@@ -879,14 +879,14 @@ def main() -> int:
               "if (creating) return creating;" in _mjs
               and "await creating" in _send and "await creating" in _upl)
         _doc_src = _mjs[_mjs.index("function widgetDocument"):][:6000]
-        check("every widget frame gets the Stellar kit: styles and motion",
+        check("every widget frame gets the Vormir kit: styles and motion",
               "${WIDGET_KIT_CSS}" in _doc_src and "${WIDGET_KIT_JS}" in _doc_src
               and ".s-card{" in _mjs and "data-count" in _mjs and "prefers-reduced-motion" in _mjs)
         _kit_js = _mjs[_mjs.index("const WIDGET_KIT_JS"):_mjs.index("function widgetDocument")]
         check("the kit's script cannot break out of its template",
               "`" not in _kit_js.split("`", 1)[1].rsplit("`", 1)[0] and "${" not in _kit_js)
         check("the model is told to build with the kit",
-              "The Stellar kit" in A.GENERATIVE_UI_GUIDE and "data-count" in A.GENERATIVE_UI_GUIDE)
+              "The Vormir kit" in A.GENERATIVE_UI_GUIDE and "data-count" in A.GENERATIVE_UI_GUIDE)
         _look = (Path(__file__).parent / "static" / "look.css").read_text(encoding="utf-8")
         check("widgets arrive with motion, and a live view shows its updates",
               "@keyframes widget-in" in _look and "just-updated" in _look and "is-live" in _look
@@ -1489,7 +1489,7 @@ def main() -> int:
 
         # subdomain routing via test client, under an explicitly configured
         # domain (there is no built-in one any more)
-        app.config["STELLAR_DOMAIN"] = "example.test"
+        app.config["VORMIR_DOMAIN"] = "example.test"
         # 1. Unknown subdomain -> 404
         r_unk = c.get("/", headers={"Host": "nonexistent-app.example.test"})
         check("unknown subdomain is 404", r_unk.status_code == 404)
@@ -1509,7 +1509,7 @@ def main() -> int:
         _db.commit()
         r_unapp = c.get("/", headers={"Host": "unapp-test.example.test"})
         check("unapproved owner app is 403", r_unapp.status_code == 403)
-        app.config["STELLAR_DOMAIN"] = ""
+        app.config["VORMIR_DOMAIN"] = ""
         check("with no domain configured, apps route under localhost",
               c.get("/", headers={"Host": "my-awesome-project.localhost"}).status_code == 503)
 
@@ -1617,7 +1617,7 @@ def main() -> int:
         _db.commit()
         if docker_up:
             _g.lab_user_id, _g.lab_chat_id = _ab, _abc
-            app.config["STELLAR_DOMAIN"] = "example.test"
+            app.config["VORMIR_DOMAIN"] = "example.test"
             _pr = A.repo_control("deploy", "s", project_name="Phase One App", port=8000)
             _prow = _db.execute("SELECT * FROM repo_history WHERE project_name = 'Phase One App'"
                                 ).fetchone()
@@ -1639,7 +1639,7 @@ def main() -> int:
                   "http.server" in (A._deployment_dir(_ab, _ppid) / ".stellar" / "start.sh").read_text())
 
             # A Docker or server restart: the container's own boot script
-            # brings the server back with no help from Stellar.
+            # brings the server back with no help from Vormir.
             _pct.restart(timeout=5)
             check("after its container restarts, the server comes back by itself",
                   A._probe_port(_cl.containers.get(A._repo_container_name(_ppid)), 8000, wait=20) == 200)
@@ -1729,7 +1729,7 @@ def main() -> int:
                   _del.status_code == 200 and _gone is None and _ct_gone
                   and c.get("/", headers=_host).status_code == 404
                   and A.generate_unique_subdomain("phase one app", _db) != _prow["subdomain"])
-            app.config["STELLAR_DOMAIN"] = ""
+            app.config["VORMIR_DOMAIN"] = ""
             _g.lab_user_id, _g.lab_chat_id = _uid, _cid
         else:
             skip("Phase 1 project lifecycle (Docker not reachable)")
@@ -1821,8 +1821,8 @@ def main() -> int:
           and A._classify_error(Exception("Server disconnected")) == "transient")
 
     # A service worker belongs to an ORIGIN, so one left behind by any other
-    # project on 127.0.0.1:5000 kept intercepting Stellar's requests and
-    # failing them. Stellar's own worker (notifications) replaces any old
+    # project on 127.0.0.1:5000 kept intercepting Vormir's requests and
+    # failing them. Vormir's own worker (notifications) replaces any old
     # one at once, and has no fetch handler, so it can never intercept or
     # fail a request itself.
     _sw = c.get("/sw.js")
@@ -1838,13 +1838,13 @@ def main() -> int:
     _man = c.get("/manifest.webmanifest")
     _mj = _man.get_json(force=True) if _man.status_code == 200 else {}
     _icons_dir = Path(__file__).parent / "static" / "icons"
-    check("Stellar is installable: a manifest with a name, a start page and real icons",
+    check("Vormir is installable: a manifest with a name, a start page and real icons",
           "manifest+json" in _man.headers.get("Content-Type", "") and _mj.get("display") == "standalone"
           and any(i.get("purpose") == "maskable" for i in _mj.get("icons", []))
           and all((_icons_dir / Path(i["src"]).name).exists() for i in _mj.get("icons", []))
           and 'rel="manifest"' in c.get("/").get_data(as_text=True))
     check("the service worker shows notifications, opens the chat on click, and stays quiet "
-          "when Stellar is already in front of the user",
+          "when Vormir is already in front of the user",
           "showNotification" in _swt and "notificationclick" in _swt and "focused" in _swt)
 
     from cryptography.hazmat.primitives import hashes as _hh, serialization as _ser
@@ -2099,7 +2099,7 @@ def main() -> int:
             _bmid = A._insert_message(_bdb, _bchat, "user", "what time is it in Kolkata?")
             _bdb.commit()
             _brows = []
-            _gen = A._openrouter_turn(_bdb, _bchat, _bmid, "what time is it in Kolkata?", "You are Stellar.",
+            _gen = A._openrouter_turn(_bdb, _bchat, _bmid, "what time is it in Kolkata?", "You are Vormir.",
                                       lambda: False, _brows)
             _bevents = []
             try:
@@ -2109,7 +2109,7 @@ def main() -> int:
                 _bresult = _stop.value
     finally:
         A._openrouter_call, A.openrouter_keys, A._openrouter_models = _real
-    check("the backup model can call Stellar's tools and answer from what they return",
+    check("the backup model can call Vormir's tools and answer from what they return",
           _bresult == ("It is evening in Kolkata.", "good/model:free")
           and [e["type"] for e in _bevents] == ["tool_start", "tool_end"]
           and _bevents[1]["name"] == "get_current_time" and len(_brows) == 1)
@@ -2462,7 +2462,7 @@ def main() -> int:
                            "preview", "terminal", "files", "restore", "stop"}
           and "const modeSwitch" in _mjs_m and "async function runSlash" in _mjs_m
           and "mode: opts.mode || state.mode" in _mjs_m)
-    check("a plan card's buttons work only from cards Stellar drew, and only for known commands",
+    check("a plan card's buttons work only from cards Vormir drew, and only for known commands",
           '["approve_plan", "revise_plan"].includes(msg.name)' in _mjs_m and "command" in _gjs)
 
     _mjs_e = (Path(__file__).parent / "static" / "main.js").read_text(encoding="utf-8")
@@ -2778,7 +2778,7 @@ def main() -> int:
     # --- google sign-in -------------------------------------------------
     # Google's signature check is replaced by a table of known tokens: the
     # real one needs a token Google signed, which a test cannot mint. What
-    # is tested is everything Stellar decides once a token is trusted.
+    # is tested is everything Vormir decides once a token is trusted.
     _tokens = {}
 
     def _fake_verify(token, project_id):
@@ -3272,7 +3272,7 @@ def main() -> int:
 
     _gw = (Path(__file__).parent / "ssh_gateway.py").read_text(encoding="utf-8")
     check("the gateway listens on loopback unless told otherwise",
-          (os.environ.get("STELLAR_SSH_HOST") or ssh_gateway.DEFAULT_SSH_HOST) == "127.0.0.1")
+          (os.environ.get("VORMIR_SSH_HOST") or ssh_gateway.DEFAULT_SSH_HOST) == "127.0.0.1")
     check("device codes are long enough not to be guessed while pending",
           "token_hex(4)" in _gw and "token_hex(2)" not in _gw)
     check("a denied SSH session is turned away at once",
@@ -3304,7 +3304,7 @@ def main() -> int:
         _r_client.delete(_k)
     try:
         _P = ssh_gateway.paramiko
-        _srv = ssh_gateway.StellarSSHServer(("198.51.100.7", 50000))
+        _srv = ssh_gateway.VormirSSHServer(("198.51.100.7", 50000))
         check("an email asks for its SSH password; any other name gets browser approval",
               _srv.get_allowed_auths("a@b.com") == "password"
               and _srv.check_auth_none("a@b.com") == _P.AUTH_FAILED
@@ -3313,13 +3313,13 @@ def main() -> int:
         check("the right SSH password signs in as that account",
               _srv.check_auth_password("A@B.com", "correct horse battery") == _P.AUTH_SUCCESSFUL
               and _srv.user_id == _ssh_uid)
-        _other = ssh_gateway.StellarSSHServer(("198.51.100.8", 50001))
+        _other = ssh_gateway.VormirSSHServer(("198.51.100.8", 50001))
         check("a wrong password, an unknown account or an unapproved one does not",
               _other.check_auth_password("a@b.com", "wrong password!") == _P.AUTH_FAILED
               and _other.check_auth_password("nobody@x.com", "correct horse battery") == _P.AUTH_FAILED
               and _other.check_auth_password("pending-ssh@x.com", "correct horse battery")
               == _P.AUTH_FAILED and _other.user_id is None)
-        _lock = ssh_gateway.StellarSSHServer(("198.51.100.9", 50002))
+        _lock = ssh_gateway.VormirSSHServer(("198.51.100.9", 50002))
         for _ in range(ssh_gateway.PASSWORD_FAILURES_ALLOWED):
             _lock.check_auth_password("a@b.com", "guess guess guess")
         check("after five wrong passwords even the right one is refused for a while",
@@ -3900,7 +3900,7 @@ def main() -> int:
                       (_u5,))
         _dbm.commit()
     _notes = c.get("/api/me/memory").get_json()
-    check("the user can list what Stellar remembers", any(n["note"] == "Prefers metric units"
+    check("the user can list what Vormir remembers", any(n["note"] == "Prefers metric units"
                                                          for n in _notes))
     _nid = next(n["id"] for n in _notes if n["note"] == "Prefers metric units")
     check("and delete a note", c.delete(f"/api/me/memory/{_nid}").status_code == 204
@@ -4152,9 +4152,9 @@ def main() -> int:
     check("renaming says the old address redirects", "redirects" in _ren)
     check("a retired name cannot be taken by another app", _taken == "old-name-2")
     check("but the app it belonged to may take it back", _back == "old-name")
-    app.config["STELLAR_DOMAIN"] = "example.test"
+    app.config["VORMIR_DOMAIN"] = "example.test"
     _redir = c.get("/some/page?x=1", headers={"Host": "old-name.example.test"})
-    app.config["STELLAR_DOMAIN"] = ""
+    app.config["VORMIR_DOMAIN"] = ""
     check("the old address redirects to the new one, path and all",
           _redir.status_code == 302
           and _redir.headers["Location"] == "https://new-name.example.test/some/page?x=1"
@@ -4220,7 +4220,7 @@ def main() -> int:
     _real_route, _real_timeout = A._deployment_route, A.PROXY_TIMEOUT
     A._deployment_route = lambda uid, pid: _slow.server_address[1]
     A.PROXY_TIMEOUT = (2, 1)
-    app.config["STELLAR_DOMAIN"] = "example.test"
+    app.config["VORMIR_DOMAIN"] = "example.test"
     try:
         _t0 = _time6.monotonic()
         _late = c.get("/", headers={"Host": "slow-app.example.test"})
@@ -4245,7 +4245,7 @@ def main() -> int:
             h.release()
     finally:
         A._deployment_route, A.PROXY_TIMEOUT = _real_route, _real_timeout
-        app.config["STELLAR_DOMAIN"] = ""
+        app.config["VORMIR_DOMAIN"] = ""
         _slow.shutdown()
 
     # The deployment cap (decision D3), counted from Docker.
@@ -4330,7 +4330,7 @@ def main() -> int:
                 pass
 
         # Deleting a chat removes its container too, and the files code in
-        # it wrote - which on a Linux host belong to root, not to Stellar.
+        # it wrote - which on a Linux host belong to root, not to Vormir.
         _lc = c.post("/api/chats").get_json()["id"]
         with app.app_context():
             from flask import g as _g9
@@ -4499,10 +4499,10 @@ def main() -> int:
 
     # The deployment files say what this README and guide say.
     _dep8 = A.PROJECT_ROOT / "deploy"
-    _nginx8 = (_dep8 / "nginx_stellar.conf").read_text(encoding="utf-8")
+    _nginx8 = (_dep8 / "nginx_vormir.conf").read_text(encoding="utf-8")
     _guide8 = (_dep8 / "deploy_guide.md").read_text(encoding="utf-8")
-    _snip8 = (_dep8 / "stellar_proxy_snippet.conf").read_text(encoding="utf-8")
-    _unit8 = (_dep8 / "gunicorn_stellar.service").read_text(encoding="utf-8")
+    _snip8 = (_dep8 / "vormir_proxy_snippet.conf").read_text(encoding="utf-8")
+    _unit8 = (_dep8 / "gunicorn_vormir.service").read_text(encoding="utf-8")
     check("the deploy files use the example.com placeholder, not a real domain",
           "stellarai" not in _nginx8 + _guide8 and "example.com" in _nginx8)
     check("the service applies the schema before any worker starts",
@@ -4510,11 +4510,11 @@ def main() -> int:
     check("app subdomains get short timeouts and a connection cap; the main site long ones",
           "limit_conn per_app" in _nginx8 and "proxy_read_timeout    120s" in _nginx8
           and "proxy_read_timeout    3600s" in _nginx8 and "proxy_read_timeout" not in _snip8)
-    check("nginx sends HSTS and shows a page while Stellar restarts",
-          "Strict-Transport-Security" in _nginx8 and "stellar-down.html" in _nginx8)
+    check("nginx sends HSTS and shows a page while Vormir restarts",
+          "Strict-Transport-Security" in _nginx8 and "vormir-down.html" in _nginx8)
     check("the SSH gateway and the backups have services of their own",
-          all((_dep8 / f).exists() for f in ("stellar-ssh.service", "stellar-backup.service",
-                                            "stellar-backup.timer", "errors/stellar-down.html")))
+          all((_dep8 / f).exists() for f in ("vormir-ssh.service", "vormir-backup.service",
+                                            "vormir-backup.timer", "errors/vormir-down.html")))
     _readme8 = (A.PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
     check("the README covers setup, configuration, the first admin, running and testing",
           all(k in _readme8 for k in ("requirements.lock", "keys.env", "docker_setup.py",
@@ -4523,7 +4523,7 @@ def main() -> int:
     # With Redis unreachable the suite says why and stops, instead of a
     # traceback halfway through.
     _nored8 = _sp8.run([sys.executable, str(Path(__file__).resolve())],
-                       env=dict(os.environ, STELLAR_TEST_REDIS="redis://127.0.0.1:1/0"),
+                       env=dict(os.environ, VORMIR_TEST_REDIS="redis://127.0.0.1:1/0"),
                        capture_output=True, text=True, timeout=180)
     check("with Redis unreachable the suite says why and exits with code 2",
           _nored8.returncode == 2 and "Redis is not reachable" in _nored8.stdout
@@ -4661,12 +4661,12 @@ def main() -> int:
         check("a same-site deployed app is refused too",
               _cs.post("/api/chats", headers={"X-CSRF-Token": _tok,
                                               "Sec-Fetch-Site": "same-site"}).status_code == 403)
-        _was_domain = app.config.get("STELLAR_DOMAIN")
-        app.config["STELLAR_DOMAIN"] = "stellar.example"
+        _was_domain = app.config.get("VORMIR_DOMAIN")
+        app.config["VORMIR_DOMAIN"] = "stellar.example"
         try:
             # Behind a proxy that does not pass the Host header on, this
             # process sees its internal address, not the public one.
-            check("Stellar's own public domain is accepted behind a proxy",
+            check("Vormir's own public domain is accepted behind a proxy",
                   _cs.post("/api/chats", headers={"X-CSRF-Token": _tok,
                                                   "Origin": "https://stellar.example"}
                            ).status_code == 201)
@@ -4675,7 +4675,7 @@ def main() -> int:
                                                   "Origin": "https://shop.stellar.example"}
                            ).status_code == 403)
         finally:
-            app.config["STELLAR_DOMAIN"] = _was_domain
+            app.config["VORMIR_DOMAIN"] = _was_domain
         _forged = app.test_client()
         _fr = _forged.post("/auth/login", data={"username": "csrf@x.com",
                                                 "password": "hunter2hunter2"},
@@ -4754,9 +4754,9 @@ def main() -> int:
                     _os2.environ[_k] = _v
     check("mail is never sent to an address nobody verified", "not been verified" in _unv)
 
-    # Frames: nothing of Stellar's may be framed by another page.
+    # Frames: nothing of Vormir's may be framed by another page.
     _home = c.get("/")
-    check("Stellar's pages refuse to be framed",
+    check("Vormir's pages refuse to be framed",
           _home.headers.get("X-Frame-Options") == "DENY"
           and "frame-ancestors 'none'" in _home.headers.get("Content-Security-Policy", "")
           and c.get("/device").headers.get("X-Frame-Options") == "DENY")
@@ -4815,20 +4815,20 @@ def main() -> int:
                      " status, host_port) VALUES (?, 'Cookie App', 'proc-cookie', 'cookie-app',"
                      " 'running', ?)", (_uid_of("a@b.com"), _srv.server_address[1]))
         _db4.commit()
-    app.config["STELLAR_DOMAIN"] = "example.test"
+    app.config["VORMIR_DOMAIN"] = "example.test"
     _real_route2 = A._deployment_route
     A._deployment_route = lambda uid, pid: _srv.server_address[1]
     try:
         _px = app.test_client().get("/", headers={"Host": "cookie-app.example.test"})
     finally:
         A._deployment_route = _real_route2
-        app.config["STELLAR_DOMAIN"] = ""
+        app.config["VORMIR_DOMAIN"] = ""
         _srv.shutdown()
     _cookies = _px.headers.getlist("Set-Cookie")
-    check("a deployed app keeps its own cookies but cannot set Stellar's domain",
+    check("a deployed app keeps its own cookies but cannot set Vormir's domain",
           _px.status_code == 200 and any(x.startswith("own=1") for x in _cookies)
           and not any("domain=" in x.lower() for x in _cookies))
-    check("proxied apps are not given Stellar's frame headers",
+    check("proxied apps are not given Vormir's frame headers",
           "X-Frame-Options" not in _px.headers)
 
     # SSH approval is decided once, even when two decisions race.
@@ -5002,40 +5002,40 @@ def main() -> int:
         A._secret_values.cache_clear()
 
     with app.test_request_context():
-        _old_domain = app.config.get("STELLAR_DOMAIN")
-        app.config["STELLAR_DOMAIN"] = ""
-        _local = A.deployment_url("demo") if not A.env("STELLAR_DOMAIN") else "http://demo.localhost:5000/"
-        app.config["STELLAR_DOMAIN"] = "example.com"
+        _old_domain = app.config.get("VORMIR_DOMAIN")
+        app.config["VORMIR_DOMAIN"] = ""
+        _local = A.deployment_url("demo") if not A.env("VORMIR_DOMAIN") else "http://demo.localhost:5000/"
+        app.config["VORMIR_DOMAIN"] = "example.com"
         _public = A.deployment_url("demo")
-        app.config["STELLAR_DOMAIN"] = _old_domain
+        app.config["VORMIR_DOMAIN"] = _old_domain
     check("deployment links use the configured domain, or localhost when there is none",
           _local == "http://demo.localhost:5000/" and _public == "https://demo.example.com/")
 
     # Served from a runner through main Stellar (deploy/relay.py), apps are
-    # linked as /a/<name>/ on Stellar's own address; elsewhere /a/<name>/
+    # linked as /a/<name>/ on Vormir's own address; elsewhere /a/<name>/
     # just sends a visitor to the subdomain.
-    _old_domain = app.config.get("STELLAR_DOMAIN")
-    _old_role = os.environ.get("STELLAR_RELAY_ROLE")
-    app.config["STELLAR_DOMAIN"] = "example.com"
+    _old_domain = app.config.get("VORMIR_DOMAIN")
+    _old_role = os.environ.get("VORMIR_RELAY_ROLE")
+    app.config["VORMIR_DOMAIN"] = "example.com"
     try:
         _ac = app.test_client()
         _sub = _ac.get("/a/demo/x/y?z=1")
         check("/a/<name>/ sends a visitor to the app's subdomain on an ordinary server",
               _sub.status_code == 302 and _sub.headers.get("Location") == "https://demo.example.com/x/y?z=1")
-        os.environ["STELLAR_RELAY_ROLE"] = "runner"
+        os.environ["VORMIR_RELAY_ROLE"] = "runner"
         with app.test_request_context():
             _path_link = A.deployment_url("demo")
         _missing = _ac.get("/a/no-such-app-here/")
-        check("on a runner, deployed apps are linked as /a/<name>/ on Stellar's own address",
+        check("on a runner, deployed apps are linked as /a/<name>/ on Vormir's own address",
               _path_link == "https://example.com/a/demo/")
         check("on a runner, /a/<name>/ for an app that does not exist is a 404",
               _missing.status_code == 404)
     finally:
-        app.config["STELLAR_DOMAIN"] = _old_domain
+        app.config["VORMIR_DOMAIN"] = _old_domain
         if _old_role is None:
-            os.environ.pop("STELLAR_RELAY_ROLE", None)
+            os.environ.pop("VORMIR_RELAY_ROLE", None)
         else:
-            os.environ["STELLAR_RELAY_ROLE"] = _old_role
+            os.environ["VORMIR_RELAY_ROLE"] = _old_role
 
     # The relay front (deploy/relay.py): it answers its own status, refuses
     # announcements that are not signed with RELAY_SECRET or that point
@@ -5263,8 +5263,8 @@ def main() -> int:
     if failures:
         print(f"  {len(failures)} FAILED: {', '.join(failures)}\n")
         return 1
-    if skipped and os.environ.get("STELLAR_REQUIRE_DOCKER") == "1":
-        print("  STELLAR_REQUIRE_DOCKER=1, so skipped sections count as a failure.\n")
+    if skipped and os.environ.get("VORMIR_REQUIRE_DOCKER") == "1":
+        print("  VORMIR_REQUIRE_DOCKER=1, so skipped sections count as a failure.\n")
         return 1
     print("  All checks passed.\n")
     return 0

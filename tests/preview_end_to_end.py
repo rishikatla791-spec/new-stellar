@@ -110,14 +110,14 @@ async def main():
             parent = f"https://stellar.localhost:{main_server.server_port}"
             # Bind the gateway before choosing its public origin, then update
             # the validated config once the ephemeral port is known.
-            app.config.update(STELLAR_APP_ORIGIN=parent, STELLAR_PREVIEW_ORIGIN="https://preview.localhost:1")
+            app.config.update(VORMIR_APP_ORIGIN=parent, VORMIR_PREVIEW_ORIGIN="https://preview.localhost:1")
             redis = redis_async.Redis.from_url(app.config["REDIS_URL"], socket_timeout=3)
             gateway = Gateway(dict(app.config), redis, client)
             gateway_server = TestServer(gateway.application(), access_log=None)
             ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             ssl_context.load_cert_chain(*certfiles)
             await gateway_server.start_server(ssl=ssl_context)
-            app.config["STELLAR_PREVIEW_ORIGIN"] = f"https://preview.localhost:{gateway_server.port}"
+            app.config["VORMIR_PREVIEW_ORIGIN"] = f"https://preview.localhost:{gateway_server.port}"
             from app import PreviewConfig
             gateway.config = PreviewConfig.from_mapping(app.config)
             thread = threading.Thread(target=main_server.serve_forever, daemon=True)

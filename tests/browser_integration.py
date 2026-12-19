@@ -50,9 +50,9 @@ def main():
         else:
             raise AssertionError("Fixture did not start")
         steps = [{"action": "expect_title", "text": "Fixture"},
-                 {"action": "fill", "selector": "#name", "value": "Stellar"},
+                 {"action": "fill", "selector": "#name", "value": "Vormir"},
                  {"action": "click", "selector": "#go"},
-                 {"action": "expect_text", "text": "Stellar"}]
+                 {"action": "expect_text", "text": "Vormir"}]
         cases = [("desktop", "/", steps, False, True),
                  ("mobile", "/", steps, True, True),
                  ("assertion", "/", [{"action": "expect_visible", "selector": "#does-not-exist"}], False, False),

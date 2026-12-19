@@ -1,4 +1,4 @@
-"""Real Chromium checks against the actual Stellar page and preview scripts.
+"""Real Chromium checks against the actual Vormir page and preview scripts.
 
 Only the launch/test responses and remote iframe contents are controlled
 fixtures. This test uses a disposable local DB and no production account.
@@ -93,8 +93,8 @@ def main():
             "SESSION_COOKIE_SECURE": False, "CSRF_TOKENS": False,
             "DATABASE": str(folder / "ui.db"), "OUTPUTS_DIR": str(folder / "outputs"),
             "SANDBOX_DIR": str(folder / "labs"), "DEPLOYMENTS_DIR": str(folder / "apps"),
-            "STELLAR_APP_ORIGIN": "https://stellar.example.org",
-            "STELLAR_PREVIEW_ORIGIN": "https://preview.example.net", "BROWSER_CHECKS_ENABLED": True})
+            "VORMIR_APP_ORIGIN": "https://stellar.example.org",
+            "VORMIR_PREVIEW_ORIGIN": "https://preview.example.net", "BROWSER_CHECKS_ENABLED": True})
         with app.app_context():
             A.init_db()
             db = A.get_db()

@@ -19,8 +19,8 @@ class OperationsTests(unittest.TestCase):
         self.app = A.create_app({'TESTING': True, 'BACKGROUND_THREADS': False, 'SECRET_KEY': 'operations-test',
             'DATABASE': str(root / 'test.db'), 'CSRF_TOKENS': False,
             'OUTPUTS_DIR': str(root / 'outputs'), 'DEPLOYMENTS_DIR': str(root / 'deployments'),
-            'SANDBOX_DIR': str(root / 'labs'), 'STELLAR_APP_ORIGIN': 'https://app.example.org',
-            'STELLAR_PREVIEW_ORIGIN': 'https://preview.example.net', 'BROWSER_CHECKS_ENABLED': True})
+            'SANDBOX_DIR': str(root / 'labs'), 'VORMIR_APP_ORIGIN': 'https://app.example.org',
+            'VORMIR_PREVIEW_ORIGIN': 'https://preview.example.net', 'BROWSER_CHECKS_ENABLED': True})
         with self.app.app_context():
             A.init_db()
             db = A.get_db()
@@ -96,7 +96,7 @@ class OperationsTests(unittest.TestCase):
 
     def test_missing_provider_and_preview_have_actionable_messages(self):
         A.user_gemini_key.return_value = None
-        self.app.config['STELLAR_PREVIEW_ORIGIN'] = ''
+        self.app.config['VORMIR_PREVIEW_ORIGIN'] = ''
         data = self.client.get('/api/runtime').get_json()
         self.assertFalse(data['features']['chat']['available'])
         self.assertIn('Settings', data['features']['chat']['reason'])
@@ -104,7 +104,7 @@ class OperationsTests(unittest.TestCase):
         self.assertIn('HTTPS', data['features']['preview']['reason'])
 
     def test_browser_checks_do_not_require_public_preview_dns(self):
-        self.app.config['STELLAR_PREVIEW_ORIGIN'] = ''
+        self.app.config['VORMIR_PREVIEW_ORIGIN'] = ''
         data = self.client.get('/api/runtime').get_json()
         self.assertFalse(data['features']['preview']['available'])
         self.assertTrue(data['features']['browser']['available'])

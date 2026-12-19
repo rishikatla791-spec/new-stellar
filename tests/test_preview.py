@@ -27,8 +27,8 @@ class FakeRedis:
 class Capabilities(unittest.TestCase):
     def setUp(self):
         self.config = PreviewConfig.from_mapping({"DATABASE": "audit.db",
-            "STELLAR_APP_ORIGIN": "https://stellar.example.org",
-            "STELLAR_PREVIEW_ORIGIN": "https://preview.example.net"})
+            "VORMIR_APP_ORIGIN": "https://stellar.example.org",
+            "VORMIR_PREVIEW_ORIGIN": "https://preview.example.net"})
 
     def test_invalid_origins_fail_closed(self):
         for value in (None, "", "http://public.example", "https://x/a", "https://u:p@x",
@@ -41,8 +41,8 @@ class Capabilities(unittest.TestCase):
         for host in ("stellar.example.org", "child.stellar.example.org", "example.org"):
             with self.subTest(host=host), self.assertRaises(ValueError):
                 PreviewConfig.from_mapping({"DATABASE": "audit.db",
-                    "STELLAR_APP_ORIGIN": "https://stellar.example.org",
-                    "STELLAR_PREVIEW_ORIGIN": "https://" + host})
+                    "VORMIR_APP_ORIGIN": "https://stellar.example.org",
+                    "VORMIR_PREVIEW_ORIGIN": "https://" + host})
 
     def test_single_use_capability_and_scope(self):
         r = FakeRedis()
@@ -162,8 +162,8 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             async def get(self, key): return self.data.get(key)
             async def setex(self, key, ttl, value): self.data[key] = value
         self.redis = AsyncRedis()
-        config = {"DATABASE": self.db, "STELLAR_APP_ORIGIN": "https://stellar.example.org",
-                  "STELLAR_PREVIEW_ORIGIN": "https://preview.example.net"}
+        config = {"DATABASE": self.db, "VORMIR_APP_ORIGIN": "https://stellar.example.org",
+                  "VORMIR_PREVIEW_ORIGIN": "https://preview.example.net"}
         self.docker = MagicMock()
         self.container = self.docker.containers.get.return_value
         self.container.status = "running"

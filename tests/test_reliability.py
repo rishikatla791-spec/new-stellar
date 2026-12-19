@@ -150,7 +150,7 @@ class ReliabilityTests(unittest.TestCase):
             self.assertIn('Invalid arguments', text)
 
     def test_origin_validation_preserves_host_and_rejects_bad_syntax(self):
-        with patch.object(A, 'stellar_domain', return_value='app.example.com'):
+        with patch.object(A, 'vormir_domain', return_value='app.example.com'):
             for origin, expected in [('https://app.example.com',True), ('null',False), ('https://app.example.com/path',False), ('https://user@app.example.com',False), ('https://evil.example.com',False)]:
                 with self.app.test_request_context('/api/chats', method='POST', headers={'Origin':origin}):
                     self.assertEqual(A._from_this_site(), expected, origin)

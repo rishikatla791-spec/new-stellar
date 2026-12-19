@@ -40,11 +40,11 @@ class DesktopFolder(unittest.TestCase):
             self.assertIsNone(A.desktop_folder(root.anchor))
 
     def test_the_workspace_is_the_chosen_folder_only_when_valid(self):
-        with patch.dict(os.environ, {"VORMIR_DESKTOP": "1", "STELLAR_AGY_WORKSPACES_DIR": str(self.dir / "ws")}):
+        with patch.dict(os.environ, {"VORMIR_DESKTOP": "1", "VORMIR_AGY_WORKSPACES_DIR": str(self.dir / "ws")}):
             self.assertEqual(A._agy_workspace(1, 2, str(self.dir)), self.dir)
             default = A._agy_workspace(1, 2, str(self.dir / "missing"))
             self.assertEqual(default.name, "u1_c2")
-        with patch.dict(os.environ, {"VORMIR_DESKTOP": "", "STELLAR_AGY_WORKSPACES_DIR": str(self.dir / "ws")}):
+        with patch.dict(os.environ, {"VORMIR_DESKTOP": "", "VORMIR_AGY_WORKSPACES_DIR": str(self.dir / "ws")}):
             self.assertEqual(A._agy_workspace(1, 2, str(self.dir)).name, "u1_c2")
 
 

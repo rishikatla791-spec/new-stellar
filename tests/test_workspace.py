@@ -260,7 +260,7 @@ class RouteTests(unittest.TestCase):
                   patch.object(LB, "get", lambda home, sid, start=True: self.hub),
                   patch.object(A, "_tavily_post", lambda payload: (self.tavily_calls.append(payload)
                                                                    or FakeTavily(self.tavily_calls), "")),
-                  patch.dict(os.environ, {"STELLAR_FOLDER_AGENT": "1"})):
+                  patch.dict(os.environ, {"VORMIR_FOLDER_AGENT": "1"})):
             p.start()
             self.addCleanup(p.stop)
 
@@ -293,7 +293,7 @@ class RouteTests(unittest.TestCase):
         self.assertTrue(self.hub.search_page("x" * 5000).endswith("x" * self.A.SEARCH_QUERY_MAX))
 
     def test_the_browser_is_not_closed_under_a_running_turn(self):
-        with patch.object(LB, "close", side_effect=LB.BrowserError("Stellar is using this browser.")):
+        with patch.object(LB, "close", side_effect=LB.BrowserError("Vormir is using this browser.")):
             r = self.client(1).post(self.url("close"))
         self.assertEqual(r.status_code, 409)
 
@@ -302,7 +302,7 @@ class RouteTests(unittest.TestCase):
         r = self.client(1).post(self.url("input"), json={"events": [{"kind": "copy"}]},
                                 environ_base={"REMOTE_ADDR": "203.0.113.9"})
         self.assertEqual(r.status_code, 403)
-        with patch.dict(os.environ, {"STELLAR_FOLDER_AGENT": "0"}):
+        with patch.dict(os.environ, {"VORMIR_FOLDER_AGENT": "0"}):
             self.assertEqual(self.client(1).post(self.url("input"), json={"events": [{}]}).status_code, 404)
 
     def search_url(self, sid=None):

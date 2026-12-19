@@ -16,8 +16,8 @@ class PreviewAppTests(unittest.TestCase):
     setUp = reliability.ReliabilityTests.setUp
 
     def configured(self):
-        self.app.config.update(STELLAR_APP_ORIGIN="https://stellar.example.org",
-            STELLAR_PREVIEW_ORIGIN="https://preview.example.net", BROWSER_CHECKS_ENABLED=True)
+        self.app.config.update(VORMIR_APP_ORIGIN="https://stellar.example.org",
+            VORMIR_PREVIEW_ORIGIN="https://preview.example.net", BROWSER_CHECKS_ENABLED=True)
         with self.app.app_context():
             A.get_db().execute("UPDATE repo_history SET process_id='abcdef123456'")
             A.get_db().commit()

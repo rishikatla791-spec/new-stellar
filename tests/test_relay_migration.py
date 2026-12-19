@@ -27,7 +27,7 @@ class MigrationTests(unittest.TestCase):
             with sqlite3.connect(source / 'db') as db:
                 db.execute('CREATE TABLE records(value TEXT)')
                 db.execute("INSERT INTO records VALUES('hosted database')")
-            with patch.object(relay, "ROOT", root), patch.object(relay, "stop_local_stellar") as stop, patch.dict(os.environ, {}, clear=True):
+            with patch.object(relay, "ROOT", root), patch.object(relay, "stop_local_vormir") as stop, patch.dict(os.environ, {}, clear=True):
                 relay.Mover().install(source)
                 stop.assert_called_once()
                 self.assertEqual(relay.keys_env()["REDIS_URL"], "redis://localhost:6381/0")
@@ -48,7 +48,7 @@ class MigrationTests(unittest.TestCase):
             source.mkdir()
             (root / "keys.env").write_text("RELAY_SECRET=old\n")
             (source / "keys.env").write_text("RELAY_SECRET=new\n")
-            with patch.object(relay, "ROOT", root), patch.object(relay, "stop_local_stellar", side_effect=RuntimeError("busy")):
+            with patch.object(relay, "ROOT", root), patch.object(relay, "stop_local_vormir", side_effect=RuntimeError("busy")):
                 with self.assertRaisesRegex(RuntimeError, "busy"):
                     relay.Mover().install(source)
             self.assertEqual((root / "keys.env").read_text(), "RELAY_SECRET=old\n")
@@ -60,7 +60,7 @@ class MigrationTests(unittest.TestCase):
             source.mkdir()
             (root / 'keys.env').write_text('RELAY_SECRET=old\n')
             (source / 'db').write_bytes(b'not a database')
-            with patch.object(relay, 'ROOT', root), patch.object(relay, 'stop_local_stellar') as stop:
+            with patch.object(relay, 'ROOT', root), patch.object(relay, 'stop_local_vormir') as stop:
                 with self.assertRaises(sqlite3.DatabaseError):
                     relay.Mover().install(source)
                 stop.assert_not_called()
@@ -80,7 +80,7 @@ class MigrationTests(unittest.TestCase):
                 db.execute("INSERT INTO records VALUES('committed in WAL')")
                 db.commit()
                 self.assertTrue((root / 'stellar_local.db-wal').exists())
-                with patch.object(relay, 'ROOT', root), patch.object(relay, 'stop_local_stellar'), patch.dict(os.environ, {}, clear=True):
+                with patch.object(relay, 'ROOT', root), patch.object(relay, 'stop_local_vormir'), patch.dict(os.environ, {}, clear=True):
                     relay.Mover().install(source)
                 # No replacement source DB in this case; checkpoint the old DB
                 # before any later move and verify its committed records survived.
@@ -111,7 +111,7 @@ class MigrationTests(unittest.TestCase):
             return original_resolve(path, *args, **kwargs)
 
         with patch.object(relay.os, "listdir", return_value=list(commands)), patch.object(Path, "read_bytes", read), patch.object(Path, "resolve", resolve), patch.object(Path, "read_text", side_effect=FileNotFoundError), patch.object(relay.os, "kill") as kill:
-            relay.stop_local_stellar()
+            relay.stop_local_vormir()
         kill.assert_called_once_with(10, relay.signal.SIGTERM)
 
 
