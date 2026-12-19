@@ -1,13 +1,13 @@
-/* The bar under the stone (bar.html): shows Helios's state and sends what the user asks. */
+/* The stone and its bar (bar.html): shows Helios's state and sends what the user asks. */
 (function () {
   "use strict";
 
   const vx = window.vxBar;
   const $ = (id) => document.getElementById(id);
-  const bar = $("bar"), ask = $("ask"), word = $("word");
+  const ask = $("ask"), word = $("word"), row = $("row"), stone = $("stone");
   const HINT = "Ask Helios to do anything on this PC";
+  const stage = new window.VormirStage({ seat: $("seat"), canvas: $("view"), pill: $("pill"), row, ring: $("ring") });
   let state = { state: "ready", busy: false };
-  let wanted = false;                // the bar should be open
 
   // Send while there is something to send; otherwise Stop or Resume, when they apply.
   function buttons() {
@@ -18,28 +18,35 @@
   }
   function render(s) {
     state = s;
-    bar.dataset.state = s.state;
+    document.body.dataset.state = s.state;
+    stage.state(s.state, s.stone, s.bye);
     if (word.textContent !== s.label) word.textContent = s.label;
     const says = s.acting || s.line;
     ask.placeholder = says || (s.busy ? "Working on it. Add anything here." : HINT);
     ask.title = says || "";
-    bar.classList.toggle("says", !!says);
+    row.classList.toggle("says", !!says);
     $("close").title = `Switch Desktop off${s.shortcut ? ` (${s.shortcut})` : ""}`;
     buttons();
   }
 
   vx.onState(render);
-  // Opening starts a frame later: the window has only just come on screen.
   vx.onOpen((open) => {
-    if (open) requestAnimationFrame(() => requestAnimationFrame(() => bar.classList.toggle("open", wanted)));
-    else bar.classList.remove("open");
-    wanted = open;
+    stage.open(open);
+    row.inert = !open;
+    stone.setAttribute("aria-expanded", String(open));
+    stone.setAttribute("aria-label", open ? "Close the bar" : "Ask Helios");
+    if (open) ask.focus();             // at once: typing before it has landed is not lost
+    else ask.blur();
   });
-  vx.onFocus(() => ask.focus());
+  vx.onShown((on) => stage.show(on));
+  vx.onNear((on) => stage.point(on));
+  stone.addEventListener("pointermove", (e) => stage.stroke(e.movementX, e.movementY));
+  stone.addEventListener("click", () => vx.press());
+
   ask.addEventListener("input", buttons);
   ask.addEventListener("focus", () => vx.writing(true));
   ask.addEventListener("blur", () => vx.writing(false));
-  bar.addEventListener("submit", (e) => {
+  $("pill").addEventListener("submit", (e) => {
     e.preventDefault();
     const text = ask.value.trim();
     if (!text) return;

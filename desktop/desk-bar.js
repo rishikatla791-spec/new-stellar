@@ -1,189 +1,184 @@
 /* The stone and the bar: how Desktop shows itself over every app while it is on.
 
-   At the top middle of the screen there is only the stone (stone.html), turning, for what
-   Helios is doing. Pointing at it opens the bar under it (bar.html): a box to ask Helios
-   anything, Stop or Resume, and close. The bar goes again when the pointer leaves, unless
-   the user is writing in it. Pressing the stone opens the bar ready to type.
-   They are two windows, each the size of what it shows, so neither blocks the apps around it.
+   At the top middle of the screen floats the stone of what Helios is doing. Pressed, it
+   lands and opens into the bar (bar.html): a box to ask Helios anything, Stop or Resume,
+   and close. It goes back to a stone when the pointer leaves, unless the user is writing,
+   or when the stone is pressed again.
 
-   Both are hidden while Vormir's own window is in front, which has its own message box.
-   Sending gives the focus back to the app the user was in, so Helios types there. Both are
-   kept out of screen captures, and clicks go through them where Helios clicks. */
+   Both live in one clear window, so one becomes the other without a seam. Only the stone,
+   or the open bar, takes the mouse: everywhere else clicks go to the app below.
+
+   It is hidden while Vormir's own window is in front, which has its own message box.
+   Sending gives the focus back to the app the user was in, so Helios types there. It is
+   kept out of screen captures, and clicks go through it where Helios clicks. */
 "use strict";
 
 const path = require("node:path");
 const { BrowserWindow, screen, ipcMain } = require("electron");
 const { FILES, LABELS } = require("./desk-stone");
 
-const STONE = Object.freeze({ width: 84, height: 84 });
-const BAR = Object.freeze({ width: 620, height: 64 });
-const TOP = 2;                       // from the top of the screen to the stone
-const DWELL_MS = 110;                // a pointer only passing over the stone opens nothing
-const WATCH_MS = 120;
+const SIZE = Object.freeze({ width: 660, height: 150 });
+// Where things are in the window: the same numbers as in bar-stage.js.
+const FLOAT_Y = 56, REACH = 38;      // the floating stone's middle, and how far from it counts as on it
+const EDGE = 14, BAR_Y = 64, BAR_H = 56;
+const NEAR_MS = 40, FAR_MS = 150;    // how often the pointer is looked at: close by, and elsewhere
+const CLOSE_BY = 160;
 const LINGER_MS = 450;               // how long the bar stays once the pointer has left
-const SHUT_MS = 180;                 // the bar folding away (bar.css)
-const NEAR = 6;                      // this close to the stone or the bar still counts as on it
-const CLEAR_MS = 1500;               // how long clicks go through after Helios clicks under them
-const GOODBYE_MS = 1400;             // the red stone, before it goes (stone.js)
+const MARGIN = 10;                   // this close to the bar still counts as on it
+const CLEAR_MS = 1500;               // how long clicks go through after Helios clicks under it
+const GOODBYE_MS = 1500;             // the red stone, before it goes (bar-stage.js)
 const MAX_ASK = 8000;
 
-const within = (p, b, by = 0) => p.x >= b.x - by && p.y >= b.y - by && p.x < b.x + b.width + by && p.y < b.y + b.height + by;
+/** Is this point of the window on the stone, or on the open bar? */
+function touches(p, open, width, margin = 0) {
+  if (!open) return Math.hypot(p.x - width / 2, p.y - FLOAT_Y) <= REACH;
+  return p.x >= EDGE - margin && p.x < width - EDGE + margin && p.y >= BAR_Y - margin && p.y < BAR_Y + BAR_H + margin;
+}
 
 class DeskBar {
   constructor({ protect, onAsk, onHalt, onResume, onClose, onOpenApp, onLeave }) {
     this.protect = protect;
     this.onLeave = onLeave;
-    this.stone = null;
-    this.bar = null;
-    this.loaded = new Set();           // the windows whose page is ready
+    this.win = null;
+    this.ready = false;                // its page has loaded
     this.last = null;
     this.covered = false;              // Vormir's own window is in front
     this.open = false;
     this.writing = false;              // the cursor is in the bar's box
-    this.heliosAt = null;              // where Helios last clicked over the stone: not the user pointing at it
-    this.dwell = this.watch = this.shutting = this.clearTimer = this.goodbye = null;
+    this.clearing = false;             // Helios is clicking here
+    this.near = false;
+    this.catching = null;              // the window takes the mouse (null: not set yet)
     this.leftAt = 0;
+    this.watch = this.clearTimer = this.goodbye = null;
 
-    const on = (channel, from, fn) => ipcMain.on(channel, (e, ...args) => {
-      const win = this[from];
-      if (this._alive(win) && e.sender === win.webContents) fn(...args);
+    const on = (channel, fn) => ipcMain.on(channel, (e, ...args) => {
+      if (this._alive() && e.sender === this.win.webContents) fn(...args);
     });
-    on("bar:hover", "stone", (over) => this._hover(over === true));
-    on("bar:press", "stone", () => this._press());
-    on("bar:ask", "bar", (text) => {
+    on("bar:press", () => (this.open ? this._leave() : this._open()));
+    on("bar:ask", (text) => {
       const t = typeof text === "string" ? text.trim().slice(0, MAX_ASK) : "";
       if (t) onAsk(t);
     });
-    on("bar:halt", "bar", () => onHalt());
-    on("bar:resume", "bar", () => onResume());
-    on("bar:close", "bar", () => onClose());
-    on("bar:open-app", "bar", () => onOpenApp());
-    on("bar:leave", "bar", () => this._leave());
-    on("bar:writing", "bar", (yes) => { this.writing = yes === true; });
+    on("bar:halt", () => onHalt());
+    on("bar:resume", () => onResume());
+    on("bar:close", () => onClose());
+    on("bar:open-app", () => onOpenApp());
+    on("bar:leave", () => this._leave());
+    on("bar:writing", (yes) => { this.writing = yes === true; });
     screen.on("display-metrics-changed", () => this._place());
     screen.on("display-removed", () => this._place());
   }
 
-  _alive(win) { return !!win && !win.isDestroyed(); }
-  windows() { return [this.stone, this.bar].filter((w) => this._alive(w)); }
-  isFocused() { return this.windows().some((w) => w.isFocused()); }
+  _alive() { return !!this.win && !this.win.isDestroyed(); }
+  windows() { return this._alive() ? [this.win] : []; }
+  isFocused() { return this._alive() && this.win.isFocused(); }
 
   _place(on) {
-    if (!this._alive(this.stone) || !this._alive(this.bar)) return;
-    const wa = (on || screen.getDisplayMatching(this.stone.getBounds())).workArea;
-    const middle = (width) => Math.round(wa.x + (wa.width - width) / 2);
-    const width = Math.min(BAR.width, wa.width), y = wa.y + TOP;
-    this.stone.setBounds({ x: middle(STONE.width), y, ...STONE });
-    this.bar.setBounds({ x: middle(width), y: y + STONE.height, width, height: BAR.height });
-  }
-
-  _make(page, size, extra) {
-    const win = new BrowserWindow({
-      ...size, show: false, frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
-      fullscreenable: false, skipTaskbar: true, hasShadow: false, alwaysOnTop: true, backgroundColor: "#00000000",
-      type: "toolbar",                 // a tool window: on every virtual desktop, and not in Alt+Tab
-      ...extra,
-      webPreferences: { preload: path.join(__dirname, "bar-preload.js"), sandbox: true, contextIsolation: true, nodeIntegration: false },
-    });
-    win.setAlwaysOnTop(true, "screen-saver");
-    win.setContentProtection(this.protect);
-    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    win.webContents.on("will-navigate", (e) => e.preventDefault());
-    win.webContents.once("did-finish-load", () => { this.loaded.add(win); this._sync(); });
-    win.on("closed", () => this.loaded.delete(win));
-    win.loadFile(path.join(__dirname, page));
-    return win;
+    if (!this._alive()) return;
+    const wa = (on || screen.getDisplayMatching(this.win.getBounds())).workArea;
+    const width = Math.min(SIZE.width, wa.width);
+    this.win.setBounds({ x: Math.round(wa.x + (wa.width - width) / 2), y: wa.y, width, height: SIZE.height });
   }
 
   show() {
     clearTimeout(this.goodbye);
-    if (this._alive(this.stone) && this._alive(this.bar)) { this._sync(); return; }
-    this.destroy();
-    // Pressing the stone must not take the focus from the app in use before the bar is there.
-    this.stone = this._make("stone.html", STONE, { focusable: false, title: "Vormir stone" });
-    this.bar = this._make("bar.html", BAR, { title: "Vormir bar" });
+    if (this._alive()) { this._sync(); return; }
+    const win = this.win = new BrowserWindow({
+      ...SIZE, title: "Vormir stone", show: false, frame: false, transparent: true, resizable: false, movable: false, minimizable: false,
+      maximizable: false, fullscreenable: false, skipTaskbar: true, hasShadow: false, alwaysOnTop: true, backgroundColor: "#00000000",
+      type: "toolbar",                 // a tool window: on every virtual desktop, and not in Alt+Tab
+      webPreferences: { preload: path.join(__dirname, "bar-preload.js"), sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    this.ready = false;
+    this.catching = null;
+    win.setAlwaysOnTop(true, "screen-saver");
+    win.setContentProtection(this.protect);
+    this._catch(false);
+    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    win.webContents.on("will-navigate", (e) => e.preventDefault());
+    win.webContents.once("did-finish-load", () => { if (this.win === win) { this.ready = true; this._sync(); } });
+    win.loadFile(path.join(__dirname, "bar.html"));
     this._place(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()));
   }
 
-  // Put the windows in step with what is known: shown or hidden, and the latest state.
+  // Put the window in step with what is known: shown or hidden, and the latest state.
   _sync() {
-    for (const win of this.windows()) if (this.loaded.has(win) && this.last) win.webContents.send("bar:state", this.last);
-    if (!this._alive(this.stone) || !this.loaded.has(this.stone)) return;
-    if (this.covered) { this._shut(true); this.stone.hide(); }
-    else if (!this.stone.isVisible()) this._raise(this.stone);
+    if (!this._alive() || !this.ready) return;
+    if (this.last) this.win.webContents.send("bar:state", this.last);
+    if (this.covered) {
+      this._fold();
+      this.win.webContents.send("bar:shown", false);
+      this.win.hide();
+      clearTimeout(this.watch);
+    } else if (!this.win.isVisible()) {
+      this.win.webContents.send("bar:shown", true);
+      this.win.showInactive();
+      this.win.setAlwaysOnTop(true, "screen-saver");
+      this._look();
+    }
   }
-  _raise(win) { win.showInactive(); win.setAlwaysOnTop(true, "screen-saver"); }
 
-  /* --- the bar under the stone ------------------------------------------------- */
-  _hover(over) {
-    clearTimeout(this.dwell);
-    if (!over) return;
-    this.dwell = setTimeout(() => {
-      if (!this._alive(this.stone) || !this.stone.isVisible()) return;
-      const p = screen.getCursorScreenPoint(), h = this.heliosAt;
-      if (h && Math.abs(p.x - h.x) < 4 && Math.abs(p.y - h.y) < 4) return;
-      if (within(p, this.stone.getBounds())) this._open();
-    }, DWELL_MS);
+  /* --- the pointer -------------------------------------------------------------- */
+  _catch(on) {
+    if (this.catching === on || !this._alive()) return;
+    this.catching = on;
+    this.win.setIgnoreMouseEvents(!on);
   }
-  _press() {
-    clearTimeout(this.dwell);
-    if (!this._open()) return;
-    this.bar.focus();
-    this.bar.webContents.send("bar:focus");
+  _look() {
+    clearTimeout(this.watch);
+    if (!this._alive() || !this.win.isVisible()) return;
+    const b = this.win.getBounds(), c = screen.getCursorScreenPoint(), p = { x: c.x - b.x, y: c.y - b.y };
+    const over = touches(p, this.open, b.width);
+    this._catch(over && !this.clearing);
+    const near = over && !this.clearing;
+    if (near !== this.near) { this.near = near; this.win.webContents.send("bar:near", near); }
+    if (this.open) this._linger(p, b.width);
+    const far = p.x < -CLOSE_BY || p.y > b.height + CLOSE_BY || p.x > b.width + CLOSE_BY;
+    this.watch = setTimeout(() => this._look(), far ? FAR_MS : NEAR_MS);
   }
-  _open() {
-    if (this.covered || !this._alive(this.bar) || !this.loaded.has(this.bar) || (this.last && this.last.bye)) return false;
-    clearTimeout(this.shutting);
-    if (this.open) return true;
-    this.open = true;
-    this.leftAt = 0;
-    if (!this.bar.isVisible()) this._raise(this.bar);
-    this.bar.webContents.send("bar:open", true);
-    clearInterval(this.watch);
-    this.watch = setInterval(() => this._watch(), WATCH_MS);
-    return true;
-  }
-  // Open while the pointer is on the stone or the bar, or the user is writing.
-  _watch() {
-    if (!this._alive(this.stone) || !this._alive(this.bar)) { clearInterval(this.watch); this.open = false; return; }
-    const p = screen.getCursorScreenPoint();
-    const here = (this.writing && this.bar.isFocused()) || [this.stone, this.bar].some((w) => within(p, w.getBounds(), NEAR));
-    if (here) { this.leftAt = 0; return; }
+  // The bar stays while the pointer is on it or the user is writing.
+  _linger(p, width) {
+    if ((this.writing && this.win.isFocused()) || touches(p, true, width, MARGIN)) { this.leftAt = 0; return; }
     if (!this.leftAt) this.leftAt = Date.now();
     else if (Date.now() - this.leftAt >= LINGER_MS) this._leave();
   }
-  // Give the focus back first: a window that hides while it has it leaves Windows to pick the next one.
-  _leave() {
-    clearInterval(this.watch);
-    if (!this._alive(this.bar) || !this.bar.isFocused()) { this._shut(); return; }
-    Promise.resolve(this.onLeave()).catch(() => {}).then(() => this._shut());
+
+  /* --- the bar ------------------------------------------------------------------ */
+  _open() {
+    if (this.open || this.covered || !this.ready || (this.last && this.last.bye)) return;
+    this.open = true;
+    this.leftAt = 0;
+    this.win.focus();
+    this.win.webContents.focus();
+    this.win.webContents.send("bar:open", true);
+    this._look();
   }
-  _shut(atOnce = false) {
-    clearTimeout(this.dwell);
-    clearInterval(this.watch);
-    if (!this._alive(this.bar)) { this.open = false; return; }
-    if (this.open) this.bar.webContents.send("bar:open", false);
+  _fold() {
+    if (!this.open || !this._alive()) return;
     this.open = false;
-    clearTimeout(this.shutting);
-    const hide = () => { if (this._alive(this.bar) && !this.open) this.bar.hide(); };
-    if (atOnce) hide();
-    else this.shutting = setTimeout(hide, SHUT_MS);
+    this.win.webContents.send("bar:open", false);
+  }
+  // Back to a stone, and the focus back to the app the user was in.
+  _leave() {
+    if (!this.open) return;
+    const focused = this.win.isFocused();
+    this._fold();
+    if (focused) Promise.resolve(this.onLeave()).catch(() => {}).then(() => { if (this.isFocused() && !this.open) this.win.blur(); });
   }
 
   /** The red stone for a moment, then gone. */
   hide() {
-    if (!this._alive(this.stone)) return;
+    if (!this._alive()) return;
     this.state({ state: "terminated", line: "Desktop is off", bye: true });
-    this._shut();
+    this._leave();
     clearTimeout(this.goodbye);
     this.goodbye = setTimeout(() => this.destroy(), GOODBYE_MS);
   }
   destroy() {
-    for (const timer of [this.goodbye, this.dwell, this.shutting, this.clearTimer]) clearTimeout(timer);
-    clearInterval(this.watch);
-    this.open = false;
-    for (const win of this.windows()) win.destroy();
-    this.stone = this.bar = null;
+    for (const timer of [this.goodbye, this.watch, this.clearTimer]) clearTimeout(timer);
+    this.open = this.near = this.writing = this.clearing = this.ready = false;
+    if (this._alive()) this.win.destroy();
+    this.win = null;
   }
 
   /** Vormir's own window came to the front (true), or left it. */
@@ -202,17 +197,20 @@ class DeskBar {
     this._sync();
   }
 
-  /** Helios is about to click at this point (in DIPs): if the stone or the bar is over it, let the click through. */
+  /** Helios is about to click at this point (in DIPs): if the stone or the bar is there, let the click through. */
   clearPath(x, y) {
-    const over = this.windows().filter((w) => w.isVisible() && within({ x, y }, w.getBounds()));
-    if (!over.length) return;
-    this.heliosAt = { x, y };
-    for (const win of over) { win.setIgnoreMouseEvents(true); win.setOpacity(0.35); }
+    if (!this._alive() || !this.win.isVisible()) return;
+    const b = this.win.getBounds();
+    if (!touches({ x: x - b.x, y: y - b.y }, this.open, b.width, MARGIN)) return;
+    this.clearing = true;
+    this._catch(false);
+    this.win.setOpacity(0.35);
     clearTimeout(this.clearTimer);
     this.clearTimer = setTimeout(() => {
-      for (const win of this.windows()) { win.setIgnoreMouseEvents(false); win.setOpacity(1); }
+      this.clearing = false;
+      if (this._alive()) this.win.setOpacity(1);
     }, CLEAR_MS);
   }
 }
 
-module.exports = { DeskBar };
+module.exports = { DeskBar, touches };

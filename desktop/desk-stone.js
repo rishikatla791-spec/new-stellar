@@ -1,4 +1,4 @@
-/* Which Infinity Stone shows what Helios is doing (stone.html).
+/* Which Infinity Stone shows what Helios is doing (bar.html).
 
      space    Ready        switched on, waiting for the user
      mind     Thinking     answering, between steps
@@ -7,8 +7,9 @@
      time     Completed    just finished
      reality  Terminated   just stopped
 
-   assets/helios/stones says which state each stands for, and has a sheet for each: 72
-   pictures of one full turn, 5 degrees apart, 9 to a row, 128 x 128 each.
+   The stones are drawn live, in 3D (gem.js). assets/helios/stones says which state each
+   stands for, and has a picture sheet of each (9 to a row, 8 rows): its first picture is
+   shown on a PC whose graphics can't draw them.
    Pure functions only: easy to test. */
 "use strict";
 

@@ -2,7 +2,7 @@
 
    - One click switches Desktop on with full access, no questions; another switches it
      off. While it is on, Helios's stone is at the top of the screen over every app,
-     and the bar (desktop/bar.html) opens when the user points at it.
+     and the bar (desktop/bar.html) opens when the user presses it.
    - A request written on the bar arrives here and is sent as a message in the current chat.
    - What the chat is doing goes back to the bar: thinking, done (with the reply's
      start), failed. The steps on the screen the app knows itself (desktop/desk-connector.js). */
@@ -27,7 +27,7 @@
     btn.setAttribute("aria-pressed", String(enabled));
     btn.dataset.state = enabled ? s.state : "off";
     btn.title = enabled ? `Desktop is on: Helios is ${NAMES[s.state] || "ready"}. Click to switch it off.`
-      : "Desktop: Helios uses this whole PC for you, with its stone at the top of the screen: point at it to ask";
+      : "Desktop: Helios uses this whole PC for you, with its stone at the top of the screen: click it to ask";
   }
   btn.addEventListener("click", async () => {
     try {
