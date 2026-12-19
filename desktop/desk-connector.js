@@ -527,7 +527,7 @@ class DesktopConnector {
   }
 
   async window({ window_handle: handle, action = "focus", x, y, width, height } = {}) {
-    const act = ["focus", "minimize", "maximize", "restore", "close", "move"].includes(action) ? action : "focus";
+    const act = ["focus", "minimize", "maximize", "restore", "close", "move", "left", "right"].includes(action) ? action : "focus";
     return this.step({
       kind: "window", input: true, details: { action: act },
       target: async () => { const w = await this._window(handle); return { win: w, label: clip(w.title, 60), near: w.bounds ? center(w.bounds) : undefined }; },

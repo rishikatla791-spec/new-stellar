@@ -158,6 +158,14 @@ test("two requests at once run one after the other", async () => {
   assert.equal(instant.running, 0);
 });
 
+test("side by side: only said when the window is really there", async () => {
+  const put = (placed) => ({ window: (a) => ({ handle: a.handle, placed }) });
+  const ok = pc({ on: put(true) });
+  assert.equal((await ok.instant.handle("put notepad on the left")).reply, "Put Notepad on the left.");
+  assert.deepEqual(steps(ok.log), ["left 5"]);
+  assert.match((await pc({ on: put(false) }).instant.handle("put notepad on the right")).note, /didn't take the right half/);
+});
+
 test("a Windows that doesn't answer is not waited for", async () => {
   const { instant } = pc({ on: { windows: () => new Promise((r) => setTimeout(() => r([]), 4000).unref()) } });
   const at = Date.now();

@@ -82,7 +82,7 @@ public static class VxDesk
     const uint WHEEL = 0x0800, HWHEEL = 0x1000;
     const uint EM_REPLACESEL = 0xC2;
     const long ES_MULTILINE = 0x4, ES_READONLY = 0x800;
-    const int HAS_TEXT_MS = 1200, HAS_TEXT_MAX = 500000;
+    const int BOX_WAIT_MS = 2500, HAS_TEXT_MS = 1200, HAS_TEXT_MAX = 500000;
     static readonly IntPtr MARK = new IntPtr(0x564D5852);      // "VMXR": input Vormir made
 
     /* ------------------------------------------------------------- the loop */
@@ -453,7 +453,11 @@ public static class VxDesk
 
     static object TypeText(string text)
     {
+        // A Notepad that just opened has no box yet: wait for it, as keys sent there get lost and mixed up.
+        bool notepad = (string)WindowInfo(GetForegroundWindow())["app"] == "notepad.exe";
+        for (var since = DateTime.UtcNow; notepad && FocusedBox() == IntPtr.Zero && (DateTime.UtcNow - since).TotalMilliseconds < BOX_WAIT_MS;) Thread.Sleep(30);
         if (Insert(text)) return new D { { "typed", text.Length }, { "via", "insert" } };
+        if (notepad) throw new InvalidOperationException("The cursor isn't in Notepad's text, so nothing was typed.");
         var events = new List<INPUT>();
         foreach (char c in text.Replace("\r\n", "\n"))
         {
@@ -725,7 +729,23 @@ public static class VxDesk
                 ShowWindow(h, 9);
                 SetWindowPos(h, IntPtr.Zero, Int(a, "x"), Int(a, "y"), Math.Max(200, Int(a, "width")), Math.Max(120, Int(a, "height")), 0x0004 | 0x0040);
                 break;
-            default: throw new ArgumentException("action is focus, minimize, maximize, restore, close or move");
+            case "left":
+            case "right":
+            {
+                // Put there directly: Win+Left moves on from where the window is, so twice is somewhere else.
+                ShowWindow(h, 9); Focus(h);
+                var area = WF.Screen.FromHandle(h).WorkingArea;
+                int half = area.Width / 2, x = action == "left" ? area.Left : area.Left + half;
+                RECT outer, seen = Bounds(h); GetWindowRect(h, out outer);            // the frame has an unseen edge
+                SetWindowPos(h, IntPtr.Zero, x - (seen.L - outer.L), area.Top - (seen.T - outer.T),
+                    half + (seen.L - outer.L) + (outer.R - seen.R), area.Height + (seen.T - outer.T) + (outer.B - seen.B), 0x0004 | 0x0040);
+                Thread.Sleep(120);
+                var now = Bounds(h);
+                var info = WindowInfo(h);
+                info["placed"] = Math.Abs(action == "left" ? now.L - area.Left : now.R - area.Right) <= 16 && now.R - now.L < area.Width * 3 / 4;
+                return info;
+            }
+            default: throw new ArgumentException("action is focus, minimize, maximize, restore, close, left, right or move");
         }
         Thread.Sleep(120);
         return IsWindow(h) ? (object)WindowInfo(h) : new D { { "closed", true } };

@@ -243,8 +243,8 @@ Instant.prototype.DO = {
   async snap(s, { before }) {
     if (s.front) await this._ready(before);
     const { handles, name } = await this._handles(s.front ? s : { ...s, handles: [s.handle] });
-    await this.desktop.window({ window_handle: String(handles[0]), action: "focus" });
-    await this.desktop.key({ keys: `win+${s.side}` });
+    const { placed } = await this.desktop.window({ window_handle: String(handles[0]), action: s.side });
+    if (!placed) throw new Error(`${name} didn't take the ${s.side} half of the screen.`);
     return `Put ${name} on the ${s.side}.`;
   },
 
