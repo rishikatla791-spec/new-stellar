@@ -15735,6 +15735,14 @@ from flask import Blueprint, request, jsonify, render_template, make_response, R
 
 
 angel_bp = Blueprint("angel", __name__)
+_ANGEL_TESTING = False                  # set by create_app for the test suite
+
+
+def angel_allowed() -> bool:
+    """ANGEL scans sites and shows the secrets it finds, and its pages do not ask who is calling.
+    So it runs in the desktop app (one person, this PC only), never on a public server.
+    Give its routes a sign-in check before switching it on for a server with STELLAR_ANGEL=1."""
+    return _ANGEL_TESTING or "1" in (os.environ.get("VORMIR_DESKTOP"), os.environ.get("STELLAR_ANGEL"))
 
 # Active tasks and streaming queues with concurrency controls
 _ACTIVE_TASKS: dict[str, AssessmentTask] = {}
@@ -16175,6 +16183,8 @@ def angel_security_audit(target_url: str, status: str = "", mode: str = "A", sco
     Returns:
         A Markdown security dossier containing execution sandbox container ID, risk score, breakdown of exposed API keys and credentials (masked), vulnerability findings with CVSS scores and remediations, and links to full reports.
     """
+    if not angel_allowed():
+        return ToolFailure("Project ANGEL only runs in the Vormir desktop app, not on this server.")
     user_id, chat_id = 1, 1
     try:
         user_id, chat_id = _lab_identity()
@@ -21186,7 +21196,9 @@ def register_chat_query(chat_id: int):
         db_m.commit()
 
     # Project ANGEL security intelligence intent detection
-    if not command:
+    if command == "angel" and not angel_allowed():
+        command = None
+    if not command and angel_allowed():
         url_candidate_pattern = r"(?:https?://\S+|/lab/\S*|(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(?:/[^\s]*)?)"
         angel_keyword_pattern = r"(?:the\s+)?angels?'?s?\s*(?:talent|audit|recon)?"
         if re.match(r"(?i)^/angel(?:\s|$)", message):
@@ -23700,7 +23712,10 @@ def create_app(test_config: dict | None = None) -> Flask:
         logger.addHandler(CrashRecorder())           # self-repair notices our own crashes
     if not any(isinstance(h, CrashRecorder) for h in app.logger.handlers):
         app.logger.addHandler(CrashRecorder())       # and unhandled errors in requests
-    app.register_blueprint(angel_bp)
+    global _ANGEL_TESTING
+    _ANGEL_TESTING = bool(app.testing)
+    if angel_allowed():
+        app.register_blueprint(angel_bp)
 
     @app.route("/")
     def index():
@@ -23732,6 +23747,8 @@ def create_app(test_config: dict | None = None) -> Flask:
     def landing_classic():
         """The previous landing page (WebGL silk ribbon), kept after the
         site-craft landing took over at / and /welcome."""
+        if not (PROJECT_ROOT / "templates" / "landing-classic.html").is_file():
+            abort(404)
         resp = make_response(render_template("landing-classic.html"))
         resp.headers["Content-Security-Policy"] = APP_CSP
         resp.headers["Cache-Control"] = "private, no-cache"
